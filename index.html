@@ -58,14 +58,22 @@ transform-origin: top left;
 background: #10141c;
 }
 #stage.rot-cw {
-width: 100vh;
-height: 100vw;
+width: 100dvh;
+height: 100dvw;
 transform: rotate(90deg) translateY(-100%);
+--safe-l: max(48px, env(safe-area-inset-top));
+--safe-r: max(34px, env(safe-area-inset-bottom));
+--safe-t: max(8px, env(safe-area-inset-right));
+--safe-b: max(8px, env(safe-area-inset-left));
 }
 #stage.rot-ccw {
-width: 100vh;
-height: 100vw;
+width: 100dvh;
+height: 100dvw;
 transform: rotate(-90deg) translateX(-100%);
+--safe-l: max(34px, env(safe-area-inset-bottom));
+--safe-r: max(48px, env(safe-area-inset-top));
+--safe-t: max(8px, env(safe-area-inset-left));
+--safe-b: max(8px, env(safe-area-inset-right));
 }
 #gl-canvas {
 position: absolute;
@@ -3928,13 +3936,17 @@ ui.tiltInd.textContent = 'GYRO BỊ CHẶN TRONG KHUNG — CHẠM THỬ LẠI';
 ui.btnSteerQuick.textContent = STEER_LABELS[SETTINGS.steerMode];
 }
 function handleResize() {
-const w = window.innerWidth, h = window.innerHeight;
+const vv = window.visualViewport;
+const w = Math.round(vv ? vv.width : window.innerWidth);
+const h = Math.round(vv ? vv.height : window.innerHeight);
 STATE.rotMode = (SETTINGS.rotOverride === 0) ? ((h > w) ? 1 : 0) : SETTINGS.rotOverride;
 stageEl.classList.toggle('rot-cw', STATE.rotMode === 1);
 stageEl.classList.toggle('rot-ccw', STATE.rotMode === 2);
 const rotated = (STATE.rotMode !== 0);
 STATE.stageW = rotated ? h : w;
 STATE.stageH = rotated ? w : h;
+stageEl.style.width = STATE.stageW + 'px';
+stageEl.style.height = STATE.stageH + 'px';
 if (renderer && camera) {
 renderer.setSize(STATE.stageW, STATE.stageH, false);
 camera.aspect = STATE.stageW / Math.max(1, STATE.stageH);
@@ -4046,7 +4058,8 @@ AUDIO.update(0, 0, 0, false, 0, false);
 renderer.render(scene, camera);
 }
 window.addEventListener('resize', handleResize);
-window.addEventListener('orientationchange', handleResize);
+window.addEventListener('orientationchange', () => { handleResize(); setTimeout(handleResize, 250); });
+if (window.visualViewport) window.visualViewport.addEventListener('resize', handleResize);
 let _booted = false;
 window.onload = function () {
 if (_booted) return;

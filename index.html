@@ -12,7 +12,16 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./icon-192.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
 <title>APEX F1 3D — Full Grand Prix World & Pit Lane (60 FPS)</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+window.__THREE_FAILED__ = false;
+window.__loadLocalThree = function() {
+  var s = document.createElement('script');
+  s.src = './three.min.js';
+  s.onerror = function() { window.__THREE_FAILED__ = true; };
+  document.head.appendChild(s);
+};
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" onerror="window.__loadLocalThree()"></script>
 <style>
 :root {
 --f1-red: #e10600;
@@ -395,12 +404,32 @@ background: rgba(14, 18, 28, 0.98); z-index: 5; padding-top: 2px;
 #minimap-wrap { width: 90px; height: 64px; bottom: calc(var(--safe-b) + 72px); }
 #minimap { width: 88px; height: 62px; }
 }
+#hud-telemetry-strip { display: flex; gap: 6px; padding: 3px 8px; font-size: 9.5px; font-weight: 800; font-variant-numeric: tabular-nums; align-items: center; flex-wrap: wrap; }
+#hud-delta.fast { color: var(--f1-green); }
+#hud-delta.slow { color: #ff5252; }
+#hud-gaps { color: #cbd5e1; }
+#hud-gaps .drs-gap { color: var(--f1-green); }
+#hud-wing-tl { font-size: 9px; font-weight: 800; padding: 2px 7px; border-radius: 5px; display: flex; gap: 8px; }
+#hud-wing-val.dmg { color: #ff9800; }
+#hud-wing-val.crit { color: #ff3b30; }
+#mfd-box { display: flex; align-items: center; gap: 4px; padding: 3px 6px; pointer-events: auto; }
+.mfd-lbl { font-size: 8.5px; font-weight: 800; color: #94a3b8; letter-spacing: 0.5px; }
+.mfd-btn { padding: 3px 7px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.22); background: rgba(15,20,30,0.78); color: #cbd5e1; font-size: 9px; font-weight: 900; cursor: pointer; }
+.mfd-btn.active.soft { border-color: #ff3b30; color: #ff5c53; background: rgba(255,59,48,0.22); }
+.mfd-btn.active.medium { border-color: #ffd600; color: #ffe44d; background: rgba(255,214,0,0.22); }
+.mfd-btn.active.hard { border-color: #f5f7fa; color: #fff; background: rgba(255,255,255,0.22); }
+#tire-temp-lbl { font-size: 8.5px; font-weight: 800; color: #94a3b8; font-variant-numeric: tabular-nums; margin-top: 1px; }
+#boot-error-banner { position: fixed; inset: 0; z-index: 999; display: none; align-items: center; justify-content: center; background: rgba(9,11,16,0.96); padding: 24px; text-align: center; }
+#boot-error-card { max-width: 420px; padding: 20px; border-radius: 14px; background: #141926; border: 1px solid rgba(255,59,48,0.5); }
+#boot-error-card h3 { color: #ff5252; margin-bottom: 8px; font-size: 16px; }
+#boot-error-card p { color: #cbd5e1; font-size: 12px; line-height: 1.5; }
 </style>
 </head>
 <body>
 <div id="stage">
 <canvas id="gl-canvas"></canvas>
 <div id="cinema-vignette"></div>
+<div id="boot-error-banner"><div id="boot-error-card"><h3>Không thể tải thư viện 3D (Three.js)</h3><p>Kết nối CDN đang bị gián đoạn và chưa tìm thấy file <b>three.min.js</b> nội bộ. Hãy kiểm tra mạng hoặc đảm bảo đã tải đầy đủ file trong gói PWA rồi tải lại trang.</p></div></div>
 <!-- Broadcast F1 HUD -->
 <div id="hud">
 <div id="hud-top-left">
@@ -418,6 +447,20 @@ background: rgba(14, 18, 28, 0.98); z-index: 5; padding-top: 2px;
 <div class="hud-glass laptime-strip">
 <span id="hud-laptime">0:00.000</span>
 <span style="color:#9aa4b8" id="hud-bestlap">BEST --:--.---</span>
+</div>
+<div class="hud-glass" id="hud-telemetry-strip">
+<span id="hud-delta">Δ --.---s</span>
+<span id="hud-gaps">▲ -- | ▼ --</span>
+</div>
+<div class="hud-glass" id="hud-wing-tl">
+<span id="hud-wing-val">WING 100%</span>
+<span id="hud-tl-val">TL 0/3</span>
+</div>
+<div class="hud-glass" id="mfd-box">
+<span class="mfd-lbl">PIT:</span>
+<button class="mfd-btn soft active" data-pit="soft" type="button">1·S</button>
+<button class="mfd-btn medium" data-pit="medium" type="button">2·M</button>
+<button class="mfd-btn hard" data-pit="hard" type="button">3·H</button>
 </div>
 <div id="pit-limiter-badge">PIT LIMITER: 80 KM/H</div>
 <div id="penalty-badge">+5.0s JUMP START</div>
@@ -476,6 +519,7 @@ background: rgba(14, 18, 28, 0.98); z-index: 5; padding-top: 2px;
 <div class="tire-mini" id="tb-2"><div class="tire-mini-fill" id="tf-2"></div></div>
 <div class="tire-mini" id="tb-3"><div class="tire-mini-fill" id="tf-3"></div></div>
 </div>
+<div id="tire-temp-lbl">68°C</div>
 </div>
 <div id="speed-gear-box">
 <div id="speed-block">
@@ -540,8 +584,17 @@ background: rgba(14, 18, 28, 0.98); z-index: 5; padding-top: 2px;
 <button class="chip" data-steer="buttons" type="button">Nút Trái/Phải</button>
 <button class="chip" data-steer="tilt" type="button">Nghiêng (Gyro)</button>
 </div>
-<div class="setting-title" style="margin-top:7px;">Số xe trên đường đua</div>
-<div class="chip-row" id="grid-chips">
+<div class="setting-title" style="margin-top:7px;">Chế độ đua & Chất lượng đồ họa</div>
+<div class="chip-row" id="session-chips">
+<button class="chip active" data-session="race" type="button">Đua ngay</button>
+<button class="chip" data-session="quali" type="button">Phân hạng + Đua chính</button>
+</div>
+<div class="chip-row" id="quality-chips" style="margin-top:5px;">
+<button class="chip" data-quality="low" type="button">Đồ họa LOW</button>
+<button class="chip active" data-quality="med" type="button">MEDIUM</button>
+<button class="chip" data-quality="high" type="button">HIGH</button>
+</div>
+<div class="chip-row" id="grid-chips" style="margin-top:5px;">
 <button class="chip active" data-cars="10" type="button">10 Xe</button>
 <button class="chip" data-cars="12" type="button">12 Xe</button>
 <button class="chip" data-cars="8" type="button">8 Xe</button>
@@ -567,7 +620,7 @@ background: rgba(14, 18, 28, 0.98); z-index: 5; padding-top: 2px;
 <button class="toggle-btn" data-assist="brakeAssist" type="button">TẮT</button>
 </div>
 </div>
-<div class="kbd-hint" style="margin-top:7px;">Phím PC: <b>W/S</b> Ga/Phanh • <b>A/D</b> Lái • <b>E</b> ERS • <b>R</b> DRS • <b>C</b> Cam • <b>T</b> Bot</div>
+<div class="kbd-hint" style="margin-top:7px;">PC: <b>W/S</b> Ga/Phanh • <b>A/D</b> Lái • <b>E</b> ERS • <b>R</b> DRS • <b>1/2/3</b> Lốp Pit • <b>C</b> Cam • <b>T</b> Bot</div>
 </div>
 </div>
 </div>
@@ -606,12 +659,12 @@ trackSamples: 420,
 maxDt: 0.033,
 pitSpeedLimit: 80 / 3.6,
 compounds: {
-soft:   { name: 'SOFT',   short: 'S', grip: 1.00, wearRate: 0.0145, color: '#ff3b30', hex: 0xff3b30 },
-medium: { name: 'MEDIUM', short: 'M', grip: 0.94, wearRate: 0.0085, color: '#ffd600', hex: 0xffd600 },
-hard:   { name: 'HARD',   short: 'H', grip: 0.88, wearRate: 0.0048, color: '#f5f7fa', hex: 0xf5f7fa }
+soft:   { name: 'SOFT',   short: 'S', grip: 1.04, wearRate: 0.62,  color: '#ff3b30', hex: 0xff3b30 },
+medium: { name: 'MEDIUM', short: 'M', grip: 0.97, wearRate: 0.38,  color: '#ffd600', hex: 0xffd600 },
+hard:   { name: 'HARD',   short: 'H', grip: 0.91, wearRate: 0.22,  color: '#f5f7fa', hex: 0xf5f7fa }
 },
-gearRatios: [0, 3.35, 2.52, 1.98, 1.58, 1.29, 1.08, 0.92, 0.79],
-finalDrive: 3.42,
+gearRatios: [0, 3.10, 2.46, 2.00, 1.66, 1.41, 1.23, 1.10, 1.00],
+finalDrive: 4.72,
 wheelRadius: 0.35,
 maxRpm: 15000,
 idleRpm: 3800,
@@ -632,12 +685,15 @@ teams: [
 };
 const SETTINGS = {
 compound: 'soft',
+nextPitCompound: 'medium',
+sessionMode: 'race',
+quality: 'med',
 steerMode: 'slider',
 racingLine: true,
 abs: true,
 tc: true,
 brakeAssist: false,
-camMode: 0, // 0: T-Cam (Default), 1: Cockpit (Hidden Halo Pillar), 2: Chase
+camMode: 0,
 muted: false,
 autoTestBot: false,
 rotOverride: 0
@@ -645,12 +701,17 @@ rotOverride: 0
 const STATE = {
 phase: 'menu',
 prevPhase: 'racing',
+isQualifying: false,
+playerGridSlot: 4,
 raceTime: 0,
 countdownTimer: 0,
 lightsOn: 0,
 lightsOutDelay: 1.0,
 jumpStartPenalty: 0,
 hitStopTimer: 0,
+skipNextFrame: false,
+lowFpsTimer: 0,
+particleScale: 0.75,
 rotMode: 0,
 stageW: window.innerWidth,
 stageH: window.innerHeight,
@@ -669,8 +730,9 @@ this.peakKmh = 0; this.maxLatG = 0; this.maxBrkG = 0;
 this.collisions = 0; this.nanFixes = 0; this.stuckFixes = 0;
 },
 recordFrame(rawDt) {
-if (rawDt <= 0 || rawDt > 0.5) return;
-this.frameTimes[this.head] = rawDt;
+if (rawDt <= 0) return;
+if (STATE.skipNextFrame) { STATE.skipNextFrame = false; return; }
+this.frameTimes[this.head] = Math.min(rawDt, 5.0);
 this.head = (this.head + 1) % this.bufSize;
 if (this.count < this.bufSize) this.count++;
 },
@@ -730,6 +792,11 @@ ersPct: document.getElementById('ers-pct'),
 ersFill: document.getElementById('ers-bar-fill'),
 drsInd: document.getElementById('drs-indicator'),
 fpsTag: document.getElementById('fps-tag'),
+delta: document.getElementById('hud-delta'),
+gaps: document.getElementById('hud-gaps'),
+wingVal: document.getElementById('hud-wing-val'),
+tlVal: document.getElementById('hud-tl-val'),
+tireTempLbl: document.getElementById('tire-temp-lbl'),
 btnCam: document.getElementById('btn-cam'),
 btnSteerQuick: document.getElementById('btn-steer-quick'),
 btnBot: document.getElementById('btn-bot'),
@@ -1311,12 +1378,27 @@ ctx.fillRect(16, 102, 2.24 * Math.max(0, Math.min(100, ers)), 10);
 this.tex.needsUpdate = true;
 }
 };
-const _v3a = new THREE.Vector3();
-const _v3b = new THREE.Vector3();
-const _m4 = new THREE.Matrix4();
-const _q = new THREE.Quaternion();
-const _s3 = new THREE.Vector3();
-const _up = new THREE.Vector3(0, 1, 0);
+let _v3a = null, _v3b = null, _m4 = null, _q = null, _s3 = null, _up = null;
+const SCENE_OPT = { lowHide: [], fillLight: null };
+function initThreeScratch() {
+  if (_v3a) return;
+  _v3a = new THREE.Vector3();
+  _v3b = new THREE.Vector3();
+  _m4 = new THREE.Matrix4();
+  _q = new THREE.Quaternion();
+  _s3 = new THREE.Vector3();
+  _up = new THREE.Vector3(0, 1, 0);
+  camCurrentPos = new THREE.Vector3();
+  camCurrentLook = new THREE.Vector3();
+  SHARED_GEO.wheel = new THREE.CylinderGeometry(0.35, 0.35, 0.42, 18);
+  SHARED_GEO.ring = new THREE.TorusGeometry(0.245, 0.032, 6, 18);
+  SHARED_GEO.wishbone = new THREE.BoxGeometry(1.68, 0.04, 0.065);
+  SHARED_GEO.brow = new THREE.BoxGeometry(0.10, 0.24, 0.54);
+  SHARED_GEO.blobShadow = new THREE.PlaneGeometry(2.35, 5.1);
+  SHARED_GEO.wheel.rotateZ(Math.PI / 2);
+  SHARED_GEO.ring.rotateY(Math.PI / 2);
+  SHARED_GEO.blobShadow.rotateX(-Math.PI / 2);
+}
 const _ptScratch = { x: 0, z: 0, tx: 0, tz: 0 };
 const _projA = { idx: 0, lateral: 0, sNorm: 0, tangent: null, right: null, center: null };
 const _projB = { idx: 0, lateral: 0, sNorm: 0, tangent: null, right: null, center: null };
@@ -2515,6 +2597,7 @@ scene.add(sunLight);
 const fillLight = new THREE.DirectionalLight(0x8bb6e8, 0.55);
 fillLight.position.set(140, 62, 150);
 scene.add(fillLight);
+SCENE_OPT.fillLight = fillLight;
 const carbon512 = createCarbon512();
 SHARED_MAT.carbon = new THREE.MeshStandardMaterial({
 map: carbon512.map, bumpMap: carbon512.bump, bumpScale: 0.018,
@@ -2770,16 +2853,7 @@ if (dustDirty) POOL.dustMesh.instanceMatrix.needsUpdate = true;
 /* =========================================================================
 6. HIGH-DETAIL PBR F1 CAR MODEL (512x512 CARBON HALO, OLED WHEEL, DOUBLE-SIDED TIRE RINGS)
 ========================================================================= */
-const SHARED_GEO = {
-wheel: new THREE.CylinderGeometry(0.35, 0.35, 0.42, 18),
-ring: new THREE.TorusGeometry(0.245, 0.032, 6, 18),
-wishbone: new THREE.BoxGeometry(1.68, 0.04, 0.065),
-brow: new THREE.BoxGeometry(0.10, 0.24, 0.54),
-blobShadow: new THREE.PlaneGeometry(2.35, 5.1)
-};
-SHARED_GEO.wheel.rotateZ(Math.PI / 2);
-SHARED_GEO.ring.rotateY(Math.PI / 2);
-SHARED_GEO.blobShadow.rotateX(-Math.PI / 2);
+const SHARED_GEO = {};
 function createF1CarMesh(team, compoundKey, isPlayer) {
 const root = new THREE.Group();
 const chassis = new THREE.Group();
@@ -2841,7 +2915,8 @@ chassis.add(stalk, housing);
 }
 const haloPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, 0.34, 8), carbonMat);
 haloPillar.position.set(0, 0.65, -0.78); haloPillar.rotation.x = -0.56;
-const haloArc = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.036, 8, 22, Math.PI), carbonMat);
+const haloArcMat = isPlayer ? carbonMat.clone() : carbonMat;
+const haloArc = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.036, 8, 22, Math.PI), haloArcMat);
 haloArc.rotation.x = Math.PI / 2; haloArc.rotation.z = Math.PI;
 haloArc.position.set(0, 0.77, -0.30);
 chassis.add(haloPillar, haloArc);
@@ -2852,7 +2927,7 @@ const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 12), SHARED_MA
 helmet.position.set(0, 0.69, -0.12); helmet.rotation.y = Math.PI;
 chassis.add(helmet);
 const steerWheel = new THREE.Group();
-steerWheel.position.set(0, 0.57, -0.56);
+steerWheel.position.set(0, 0.62, -0.49); steerWheel.rotation.x = -0.24;
 const swBody = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.15, 0.042), carbonMat);
 const swScreenMat = isPlayer ? new THREE.MeshBasicMaterial({ map: OLED.tex }) : new THREE.MeshBasicMaterial({ color: 0x00e5ff });
 const swScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.09), swScreenMat);
@@ -2906,7 +2981,7 @@ pivot.add(brow, disc);
 root.add(pivot);
 wheels.push({ pivot, spinGroup, tireMesh: tire, baseY: 0.35, front: wc.front });
 }
-return { root, chassis, wheels, drsFlap, rearLedMat, brakeGlowMat, haloPillar, haloArc, helmet, steerWheel, sidewallMat };
+return { root, chassis, wheels, drsFlap, rearLedMat, brakeGlowMat, haloPillar, haloArc, haloArcMat, tcamBar, helmet, steerWheel, sidewallMat };
 }
 /* =========================================================================
 7. 4-WHEEL F1 VEHICLE DYNAMICS, SMOOTH PIT STOP & AI (100% PRESERVED)
@@ -2936,6 +3011,19 @@ sNorm, lap: 1, lapTime: 0, bestLap: Infinity, sectorMask: 0,
 totalProgress: sNorm - 1, finished: false, finishTime: 0, position: gridSlot + 1,
 aiSkill: 0.91 + (1 - gridSlot / 18) * 0.09 + (Math.random() - 0.5) * 0.025,
 aiLatOffset: lat,
+tireTemp: [78, 78, 78, 78],
+frontWing: 100,
+trackLimitWarnings: 0,
+offTrackTimer: 0,
+wasOffTrack: false,
+timePenalty: 0,
+aiWantsPit: false,
+curLapBins: new Float32Array(100),
+bestLapBins: new Float32Array(100),
+hasBestBins: false,
+deltaSec: 0,
+slipstream: 0,
+dirtyAir: 0,
 inThrottle: 0, inBrake: 0, inSteer: 0
 };
 }
@@ -2949,25 +3037,39 @@ else if (car.sNorm > 0.45 && car.sNorm <= 0.75) car.sectorMask |= 2;
 else if (car.sNorm > 0.75 && car.sNorm <= 0.96) car.sectorMask |= 4;
 if (prevS > 0.85 && car.sNorm < 0.15) {
 if (car.sectorMask === 7 && car.lapTime > 15) {
-if (car.lapTime < car.bestLap) car.bestLap = car.lapTime;
+if (car.lapTime < car.bestLap) {
+  car.bestLap = car.lapTime;
+  car.bestLapBins.set(car.curLapBins);
+  car.hasBestBins = true;
+}
+car.curLapBins.fill(0);
 car.lap++;
 car.lapTime = 0;
 car.sectorMask = 0;
 car.pitDoneThisLap = false;
+if (STATE.isQualifying && car.isPlayer) {
+  finishQualifyingLap(car.bestLap);
+  return;
+}
 if (car.lap > CONFIG.totalLaps && !car.finished) {
-car.finished = true;
-car.finishTime = STATE.raceTime + (car.isPlayer ? STATE.jumpStartPenalty : 0);
-if (car.isPlayer) onPlayerFinish();
+  car.finished = true;
+  car.finishTime = STATE.raceTime + car.timePenalty + (car.isPlayer ? STATE.jumpStartPenalty : 0);
+  if (car.isPlayer) onPlayerFinish();
 }
 }
 }
-if (STATE.phase === 'racing' && !car.finished) car.lapTime += dt;
+if (STATE.phase === 'racing' && !car.finished) {
+  car.lapTime += dt;
+  const bIdx = Math.min(99, Math.max(0, Math.floor(car.sNorm * 100)));
+  if (car.curLapBins[bIdx] === 0) car.curLapBins[bIdx] = car.lapTime;
+  if (car.hasBestBins && car.bestLapBins[bIdx] > 0) car.deltaSec = car.lapTime - car.bestLapBins[bIdx];
+}
 let sForProg = car.sNorm;
 if (car.lap === 1 && sForProg > 0.82 && car.totalProgress < 0.1) sForProg -= 1;
 car.totalProgress = (car.lap - 1) + sForProg;
 const halfW = CONFIG.trackWidth * 0.5;
 car.inPitLane = TRACK.isInPitRange(car.sNorm) && proj.lateral < -(halfW + 1.5) && proj.lateral > -25;
-if (car.isPlayer && !car.pitDoneThisLap && !car.pitting) {
+if ((car.isPlayer || car.aiWantsPit) && !car.pitDoneThisLap && !car.pitting) {
 const box = TRACK.pitBoxPos;
 const dx = car.x - box.x;
 const dz = car.z - box.z;
@@ -2975,18 +3077,27 @@ const alongPit = dx * box.tx + dz * box.tz;
 const acrossPit = dx * (-box.tz) + dz * box.tx;
 const curKmh = Math.hypot(car.vx, car.vz) * 3.6;
 if (Math.abs(acrossPit) <= 6.8 && Math.abs(alongPit) <= 9.0 && curKmh < 88) {
-car.pitting = true;
-car.pitDuration = 2.4;
-car.pitTimer = 0;
-car.pitStartX = car.x;
-car.pitStartZ = car.z;
-car.pitStartHeading = car.heading;
-car.pitMidGunPlayed = false;
-car.vx = 0; car.vz = 0; car.speed = 0; car.yawRate = 0;
-AUDIO.pitGun();
-ui.pitPanel.style.display = 'flex';
-ui.pitTitle.textContent = 'ĐANG THAY LỐP MỚI... 2.4s';
-ui.pitSub.textContent = 'BỘ LỐP: ' + CONFIG.compounds[SETTINGS.compound].name + ' • PHỤC HỒI 100%';
+  const needsWing = car.frontWing < 85;
+  const servePen = car.timePenalty + (car.isPlayer ? STATE.jumpStartPenalty : 0);
+  car.pitting = true;
+  car.pitDuration = 2.4 + (needsWing ? 5.0 : 0) + servePen;
+  car.pitTimer = 0;
+  car.pitStartX = car.x;
+  car.pitStartZ = car.z;
+  car.pitStartHeading = car.heading;
+  car.pitMidGunPlayed = false;
+  car.pitRepairedWing = needsWing;
+  car.pitServedPen = servePen;
+  car.vx = 0; car.vz = 0; car.speed = 0; car.yawRate = 0;
+  const nextComp = car.isPlayer ? SETTINGS.nextPitCompound : ((CONFIG.totalLaps - car.lap) <= 2 ? 'soft' : 'medium');
+  car.pendingPitCompound = nextComp;
+  if (car.isPlayer) {
+    AUDIO.pitGun();
+    ui.pitPanel.style.display = 'flex';
+    const extras = (needsWing ? ' + THAY CÁNH (+5s)' : '') + (servePen > 0 ? ' + TRẢ PHẠT (+' + servePen.toFixed(0) + 's)' : '');
+    ui.pitTitle.textContent = 'PIT STOP... ' + car.pitDuration.toFixed(1) + 's';
+    ui.pitSub.textContent = 'LỐP: ' + CONFIG.compounds[nextComp].name + extras;
+  }
 }
 }
 if (car.pitting) {
@@ -3002,20 +3113,26 @@ let dHead = box.yaw - car.pitStartHeading;
 while (dHead > Math.PI) dHead -= Math.PI * 2;
 while (dHead < -Math.PI) dHead += Math.PI * 2;
 car.heading = car.pitStartHeading + dHead * easePull;
-if (!car.pitMidGunPlayed && car.pitTimer >= 1.15) {
-car.pitMidGunPlayed = true;
-AUDIO.pitGun();
+if (car.isPlayer) {
+  if (!car.pitMidGunPlayed && car.pitTimer >= 1.15) {
+    car.pitMidGunPlayed = true;
+    AUDIO.pitGun();
+  }
+  ui.pitFill.style.width = (pct * 100).toFixed(0) + '%';
+  ui.pitTitle.textContent = 'PIT STOP... ' + remain.toFixed(1) + 's';
 }
-ui.pitFill.style.width = (pct * 100).toFixed(0) + '%';
-ui.pitTitle.textContent = `ĐANG THAY LỐP MỚI... ${remain.toFixed(1)}s`;
-ui.pitSub.textContent = 'BỘ LỐP: ' + CONFIG.compounds[SETTINGS.compound].name + ' • ĐANG KHÓA XE';
 car.vx = 0; car.vz = 0; car.speed = 0; car.rpm = 6500;
 car.mesh.chassis.position.y = Math.sin(pct * Math.PI) * 0.14;
 if (car.pitTimer >= car.pitDuration) {
 car.pitting = false;
 car.pitDoneThisLap = true;
-car.compound = SETTINGS.compound;
+car.aiWantsPit = false;
+car.compound = car.pendingPitCompound || (car.isPlayer ? SETTINGS.nextPitCompound : 'medium');
 car.tireWear[0] = car.tireWear[1] = car.tireWear[2] = car.tireWear[3] = 100;
+car.tireTemp[0] = car.tireTemp[1] = car.tireTemp[2] = car.tireTemp[3] = 70;
+car.frontWing = 100;
+car.timePenalty = 0;
+if (car.isPlayer && STATE.jumpStartPenalty > 0) { STATE.jumpStartPenalty = 0; ui.penalty.style.display = 'none'; }
 car.mesh.sidewallMat.color.setHex(CONFIG.compounds[car.compound].hex);
 const newSw = SHARED_MAT.tireSidewalls[car.compound] || SHARED_MAT.tireSidewalls.soft;
 for (let w = 0; w < car.mesh.wheels.length; w++) {
@@ -3023,16 +3140,18 @@ car.mesh.wheels[w].tireMesh.material = [SHARED_MAT.tire, newSw, newSw];
 }
 car.mesh.chassis.position.y = 0;
 car.x = box.x; car.z = box.z; car.heading = box.yaw;
-const exitSpeed = 18.0; // ~65 km/h smooth push toward Pit Exit
+const exitSpeed = 18.0;
 car.vx = box.tx * exitSpeed;
 car.vz = box.tz * exitSpeed;
 car.speed = exitSpeed;
 car.vLong = exitSpeed;
 car.vLat = 0;
 car.gear = 2;
-ui.pitPanel.style.display = 'none';
-AUDIO.pitGun();
-showBanner('PIT STOP HOÀN TẤT (2.4s) — LỐP ' + CONFIG.compounds[car.compound].name + ' 100%', 2.6, '#00e676');
+if (car.isPlayer) {
+  ui.pitPanel.style.display = 'none';
+  AUDIO.pitGun();
+  showBanner('PIT HOÀN TẤT (' + car.pitDuration.toFixed(1) + 's) — LỐP ' + CONFIG.compounds[car.compound].name + ' 100%', 2.6, '#00e676');
+}
 }
 syncCarVisuals(car, dt);
 return;
@@ -3081,54 +3200,93 @@ car.drsActive = withinDrs && brake < 0.1;
 const maxSteer = 0.44 / (1 + speed * 0.024);
 const targetSteer = steerInput * maxSteer;
 car.steerAngle += (targetSteer - car.steerAngle) * Math.min(1, dt * 13.5);
+// Slipstream (Tow < 35m) & Dirty Air (< 22m in corners)
+let slipK = 0, dirtyK = 0;
+if (speed > 20 && cars.length > 1) {
+  for (let j = 0; j < cars.length; j++) {
+    const o = cars[j];
+    if (o === car || o.pitting) continue;
+    const dx = o.x - car.x, dz = o.z - car.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < 1225 && d2 > 9) {
+      const ahead = dx * fwdX + dz * fwdZ;
+      const side = Math.abs(dx * rgtX + dz * rgtZ);
+      if (ahead > 3 && ahead < 35 && side < 2.6) {
+        const sVal = (1 - ahead / 35) * (1 - side / 2.6);
+        if (sVal > slipK) slipK = sVal;
+        if (ahead < 22 && Math.abs(car.ay) > 4.5) {
+          const dVal = (1 - ahead / 22);
+          if (dVal > dirtyK) dirtyK = dVal;
+        }
+      }
+    }
+  }
+}
+car.slipstream = slipK;
+car.dirtyAir = dirtyK;
+
 const mass = 798, g = 9.81;
-const downforceCoeff = car.drsActive ? 1.55 : 2.18;
-const dragCoeff = car.drsActive ? 0.44 : 0.61;
+const wingAero = 0.62 + 0.38 * (car.frontWing / 100);
+const downforceCoeff = (car.drsActive ? 1.62 : 2.22) * (1 - dirtyK * 0.20);
+const dragCoeff = (car.drsActive ? 0.85 : 0.89) * (1 - slipK * 0.14);
 const downforce = downforceCoeff * speed * speed;
 const dragForce = dragCoeff * speed * speed;
 const baseFz = mass * g + downforce;
 const longTransfer = Math.max(-3400, Math.min(3400, car.ax * mass * 0.088));
-const fzFront = Math.max(1200, baseFz * 0.46 - longTransfer);
+const fzFront = Math.max(1200, (baseFz * 0.46 * wingAero) - longTransfer);
 const fzRear  = Math.max(1200, baseFz * 0.54 + longTransfer);
+
+// Tire wear cliff (< 35%) + 4-wheel thermal window (85-105°C)
 const comp = CONFIG.compounds[car.compound];
 const avgWear = (car.tireWear[0] + car.tireWear[1] + car.tireWear[2] + car.tireWear[3]) * 0.25;
-const wearMult = 0.64 + 0.36 * (avgWear / 100);
+const cliffLoss = avgWear < 35 ? (35 - avgWear) * 0.011 : 0;
+const wearMult = Math.max(0.45, (0.76 + 0.24 * (avgWear / 100)) - cliffLoss);
+const avgTemp = (car.tireTemp[0] + car.tireTemp[1] + car.tireTemp[2] + car.tireTemp[3]) * 0.25;
+let tempMult = 1.0;
+if (avgTemp < 85) tempMult = 1.0 - Math.min(0.14, (85 - avgTemp) * 0.0045);
+else if (avgTemp > 115) tempMult = 1.0 - Math.min(0.18, (avgTemp - 115) * 0.008);
 const surfMult = car.offTrack ? 0.54 : (car.onCurb ? 0.90 : 1.0);
-const mu = 1.65 * comp.grip * wearMult * surfMult;
+const mu = 1.68 * comp.grip * wearMult * tempMult * surfMult;
+
 const lf = 1.65, lr = 1.65;
 let fyFront = 0, fyRear = 0;
 if (speed > 0.6) {
-const denom = Math.max(Math.abs(vLong), 2.5);
-const alphaF = Math.atan2(vLat - car.yawRate * lf, denom) - car.steerAngle * Math.sign(vLong || 1);
-const alphaR = Math.atan2(vLat + car.yawRate * lr, denom);
-const maxFyF = mu * fzFront * 1.12;
-const maxFyR = mu * fzRear  * 1.18;
-fyFront = -maxFyF * Math.sin(1.42 * Math.atan(6.2 * alphaF));
-fyRear  = -maxFyR * Math.sin(1.42 * Math.atan(6.8 * alphaR));
-car.slipRatio = Math.max(Math.abs(alphaF), Math.abs(alphaR));
-car.slipDeg = car.slipRatio * 57.2958;
+  const denom = Math.max(Math.abs(vLong), 2.5);
+  const alphaF = Math.atan2(vLat - car.yawRate * lf, denom) - car.steerAngle * Math.sign(vLong || 1);
+  const alphaR = Math.atan2(vLat + car.yawRate * lr, denom);
+  const maxFyF = mu * fzFront * 1.12;
+  const maxFyR = mu * fzRear  * 1.18 * (avgTemp > 118 ? 0.90 : 1.0);
+  fyFront = -maxFyF * Math.sin(1.42 * Math.atan(6.2 * alphaF));
+  fyRear  = -maxFyR * Math.sin(1.42 * Math.atan(6.8 * alphaR));
+  car.slipRatio = Math.max(Math.abs(alphaF), Math.abs(alphaR));
+  car.slipDeg = car.slipRatio * 57.2958;
 } else { car.slipRatio = 0; car.slipDeg = 0; }
+
 if (car.shiftCooldown > 0) car.shiftCooldown -= dt;
 const wheelRpm = (Math.abs(vLong) / (2 * Math.PI * CONFIG.wheelRadius)) * 60;
 const ratio = CONFIG.gearRatios[Math.max(1, car.gear)] * CONFIG.finalDrive;
-const targetRpm = Math.max(CONFIG.idleRpm, Math.min(CONFIG.maxRpm, wheelRpm * ratio + throttle * 1650));
+const targetRpm = Math.max(CONFIG.idleRpm, Math.min(CONFIG.maxRpm, wheelRpm * ratio + throttle * 350));
 car.rpm += (targetRpm - car.rpm) * Math.min(1, dt * 16);
 if (car.shiftCooldown <= 0) {
-if (car.rpm > 14250 && car.gear < 8 && vLong > 10) { car.gear++; car.shiftCooldown = 0.14; }
-else if (car.rpm < 8600 && car.gear > 1) { car.gear--; car.shiftCooldown = 0.12; }
+  if (car.rpm > 13800 && car.gear < 8 && vLong > 10) { car.gear++; car.shiftCooldown = 0.13; }
+  else if (car.rpm < 8800 && car.gear > 1) { car.gear--; car.shiftCooldown = 0.11; }
 }
+
 car.ersHarvesting = brake > 0.12 && speed > 12 && car.ers < 100;
 if (car.ersHarvesting) car.ers = Math.min(100, car.ers + brake * 12.0 * dt);
-let ersPowerBoost = 0;
+let ersPowerW = 0;
 if (car.ersActive && throttle > 0.25 && car.ers > 0.5) {
-ersPowerBoost = 2500;
-car.ers = Math.max(0, car.ers - 14.0 * dt);
-if (car.ers <= 0.5) car.ersActive = false;
+  ersPowerW = 120000;
+  car.ers = Math.max(0, car.ers - 14.0 * dt);
+  if (car.ers <= 0.5) car.ersActive = false;
 }
 const rpmNorm = Math.max(0, Math.min(1, (car.rpm - 3500) / 11500));
-const torqueCurve = 0.74 + 0.34 * Math.sin(rpmNorm * Math.PI * 0.85);
+const torqueCurve = 0.88 + 0.14 * Math.sin(rpmNorm * Math.PI * 0.85);
 const shiftCut = car.shiftCooldown > 0.08 ? 0.38 : 1.0;
-let fDrive = throttle * (12800 * torqueCurve * shiftCut * (1 + (8 - car.gear) * 0.068) + ersPowerBoost);
+const revLim = car.rpm > 14700 ? Math.max(0, 1 - (car.rpm - 14700) / 300) : 1.0;
+const powerTotalW = 735000 + ersPowerW;
+const rawDrive = Math.min(16500, powerTotalW / Math.max(speed, 10));
+let fDrive = throttle * rawDrive * torqueCurve * shiftCut * revLim;
 if (car.inPitLane && vLong > CONFIG.pitSpeedLimit) { fDrive = 0; brake = Math.max(brake, 0.50); }
 const maxRearTraction = mu * fzRear * 1.06;
 if (fDrive > maxRearTraction) {
@@ -3216,20 +3374,20 @@ car.vx -= postProj.right.x * vn * 1.03;
 car.vz -= postProj.right.z * vn * 1.03;
 const scrapeDamp = Math.max(0.88, 1 - dt * 1.6);
 car.vx *= scrapeDamp; car.vz *= scrapeDamp;
+if (Math.abs(vn) > 6.5) {
+  const dmg = Math.min(35, (Math.abs(vn) - 5.5) * 2.4);
+  car.frontWing = Math.max(0, car.frontWing - dmg);
+  if (car.isPlayer && dmg >= 6) showBanner('HỎNG CÁNH GIÓ TRƯỚC (' + Math.round(car.frontWing) + '%) — VÀO PIT ĐỂ THAY!', 2.2, '#ff9800');
+}
 if (car.isPlayer && Math.abs(vn) > 2.5) {
-DIAG.collisions++;
-const impK = Math.min(1, Math.abs(vn) / 18);
-addCameraTrauma(0.28 + impK * 0.62);
-AUDIO.impact(impK);
-if (Math.abs(vn) > 11.5) STATE.hitStopTimer = 0.032;
-for (let sp = 0; sp < 4; sp++) spawnSpark(car.x, 0.35, car.z, car.vx, car.vz, car.heading);
+  DIAG.collisions++;
+  const impK = Math.min(1, Math.abs(vn) / 18);
+  addCameraTrauma(0.28 + impK * 0.62);
+  AUDIO.impact(impK);
+  if (Math.abs(vn) > 11.5) STATE.hitStopTimer = 0.032;
+  for (let sp = 0; sp < 4; sp++) spawnSpark(car.x, 0.35, car.z, car.vx, car.vz, car.heading);
 }
 }
-const trackYaw = Math.atan2(-postProj.tangent.x, -postProj.tangent.z);
-let dYaw = trackYaw - car.heading;
-while (dYaw > Math.PI) dYaw -= Math.PI * 2;
-while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-car.heading += dYaw * Math.min(1, dt * 2.2);
 }
 if (!isFinite(car.x) || !isFinite(car.z) || !isFinite(car.vx) || !isFinite(car.vz) || !isFinite(car.heading)) {
 const safeP = TRACK.points[car.trackIdx % CONFIG.trackSamples];
@@ -3248,14 +3406,52 @@ car.heading = Math.atan2(-safeT.x, -safeT.z); car.stuckTimer = 0;
 if (car.isPlayer) DIAG.stuckFixes++;
 }
 } else { car.stuckTimer = 0; }
-if (STATE.phase === 'racing' && speed > 4) {
-const baseWear = comp.wearRate * (speed / 60) * dt * (1 + car.slipRatio * 2.4);
-car.tireWear[0] = Math.max(5, car.tireWear[0] - baseWear * (1 + brake * 0.8 + Math.max(0, car.ay) * 0.03));
-car.tireWear[1] = Math.max(5, car.tireWear[1] - baseWear * (1 + brake * 0.8 + Math.max(0, -car.ay) * 0.03));
-car.tireWear[2] = Math.max(5, car.tireWear[2] - baseWear * (1 + throttle * 0.7));
-car.tireWear[3] = Math.max(5, car.tireWear[3] - baseWear * (1 + throttle * 0.7));
+// Track Limits: 3 off-track excursions -> +5.0s penalty (not in Pit Lane)
+if (STATE.phase === 'racing' && !car.inPitLane && !car.pitting && !car.finished) {
+  if (car.offTrack && speed > 12) {
+    car.offTrackTimer += dt;
+    if (!car.wasOffTrack && car.offTrackTimer > 0.40) {
+      car.wasOffTrack = true;
+      car.trackLimitWarnings++;
+      if (car.isPlayer && !SETTINGS.autoTestBot) {
+        if (car.trackLimitWarnings % 3 === 0) {
+          car.timePenalty += 5.0;
+          ui.penalty.textContent = '+' + (car.timePenalty + STATE.jumpStartPenalty).toFixed(1) + 's PENALTY';
+          ui.penalty.style.display = 'block';
+          AUDIO.beep(260, 0.35);
+          showBanner('PHẠT +5.0s TRACK LIMITS! (Trả khi vào Pit)', 2.6, '#ff3b30');
+        } else {
+          showBanner('CẢNH BÁO TRACK LIMITS (' + (car.trackLimitWarnings % 3) + '/3)', 1.6, '#ffd600');
+        }
+      } else if (!car.isPlayer && car.trackLimitWarnings % 3 === 0) {
+        car.timePenalty += 5.0;
+      }
+    }
+  } else {
+    car.offTrackTimer = 0;
+    car.wasOffTrack = false;
+  }
 }
-if (car.slipRatio > 0.26 && speed > 14 && !car.offTrack) {
+
+// 4-Wheel Thermal Window (85-105°C) + Strategic Tire Wear
+if (STATE.phase === 'racing' && speed > 2) {
+  const slipExcess = Math.max(0, car.slipRatio - 0.12);
+  const heatBase = (speed / 75) * 4.2 + Math.abs(car.ay) * 0.20 + slipExcess * 26.0;
+  const frontHeat = heatBase + brake * 4.5;
+  const rearHeat  = heatBase + throttle * 1.8;
+  for (let wi = 0; wi < 4; wi++) {
+    const hIn = wi < 2 ? frontHeat : rearHeat;
+    const cool = (car.tireTemp[wi] - 32) * (0.072 + (speed / 95) * 0.055);
+    car.tireTemp[wi] = Math.max(35, Math.min(138, car.tireTemp[wi] + (hIn - cool) * dt));
+  }
+  const overHeatMult = avgTemp > 115 ? 1.55 : 1.0;
+  const baseWear = comp.wearRate * (speed / 65) * dt * (1 + car.slipRatio * 1.9) * overHeatMult;
+  car.tireWear[0] = Math.max(5, car.tireWear[0] - baseWear * (1 + brake * 0.5 + Math.max(0, car.ay) * 0.02));
+  car.tireWear[1] = Math.max(5, car.tireWear[1] - baseWear * (1 + brake * 0.5 + Math.max(0, -car.ay) * 0.02));
+  car.tireWear[2] = Math.max(5, car.tireWear[2] - baseWear * (1 + throttle * 0.45));
+  car.tireWear[3] = Math.max(5, car.tireWear[3] - baseWear * (1 + throttle * 0.45));
+}
+if (car.slipRatio > 0.26 && speed > 14 && !car.offTrack && Math.random() < STATE.particleScale) {
 const rearX = car.x - fwdX * 1.45, rearZ = car.z - fwdZ * 1.45;
 spawnSkidmark(rearX - rgtX * 0.9, rearZ - rgtZ * 0.9, car.heading);
 spawnSkidmark(rearX + rgtX * 0.9, rearZ + rgtZ * 0.9, car.heading);
@@ -3264,7 +3460,7 @@ if (Math.random() < 0.45) spawnSmoke(rearX + (Math.random() - 0.5) * 1.6, 0.25, 
 if (speed > 74 && Math.random() < 0.28) {
 spawnSpark(car.x - fwdX * 1.2, 0.14, car.z - fwdZ * 1.2, car.vx, car.vz, car.heading);
 }
-if (car.offTrack && speed > 10 && Math.random() < 0.55) {
+if (car.offTrack && speed > 10 && Math.random() < 0.55 * STATE.particleScale) {
 const rearX = car.x - fwdX * 1.5, rearZ = car.z - fwdZ * 1.5;
 spawnDust(rearX + (Math.random() - 0.5) * 1.6, 0.24, rearZ + (Math.random() - 0.5) * 1.6, car.vx, car.vz);
 }
@@ -3306,20 +3502,49 @@ const N = CONFIG.trackSamples;
 const lookSteps = Math.max(6, Math.min(20, Math.floor(car.speed * 0.24)));
 const targetIdx = (car.trackIdx + lookSteps) % N;
 let desiredLat = TRACK.optOffsets[targetIdx];
-for (let j = 0; j < cars.length; j++) {
-const other = cars[j];
-if (other === car) continue;
-const dx = other.x - car.x, dz = other.z - car.z;
-if (dx * dx + dz * dz < 240) {
-const fwdX = -Math.sin(car.heading), fwdZ = -Math.cos(car.heading);
-const rgtX = Math.cos(car.heading),  rgtZ = -Math.sin(car.heading);
-const ahead = dx * fwdX + dz * fwdZ;
-const side  = dx * rgtX + dz * rgtZ;
-if (ahead > 1.5 && ahead < 16 && Math.abs(side) < 3.4) {
-desiredLat += (side >= 0 ? -3.4 : 3.4);
-desiredLat = Math.max(-5.5, Math.min(5.5, desiredLat));
+let blueFlagYield = false;
+
+// AI Pit Strategy: box when tire wear < 35% (or heavy wing damage) and not on final lap
+const avgW = (car.tireWear[0] + car.tireWear[1] + car.tireWear[2] + car.tireWear[3]) * 0.25;
+if (!car.isPlayer && !car.pitDoneThisLap && !car.pitting && car.lap < CONFIG.totalLaps && (avgW < 35 || car.frontWing < 55)) {
+  car.aiWantsPit = true;
 }
-}
+if (car.aiWantsPit && (car.sNorm >= 0.92 || car.sNorm <= 0.08)) {
+  const pitProg = car.sNorm >= 0.92 ? (car.sNorm - 0.92) / 0.06 : 1.0;
+  desiredLat = -5.5 - 10.4 * Math.min(1, Math.max(0.2, pitProg));
+} else {
+  const fwdX = -Math.sin(car.heading), fwdZ = -Math.cos(car.heading);
+  const rgtX = Math.cos(car.heading),  rgtZ = -Math.sin(car.heading);
+  const approachingBrake = TRACK.recSpeeds[(car.trackIdx + 12) % N] < car.speed - 5;
+  for (let j = 0; j < cars.length; j++) {
+    const other = cars[j];
+    if (other === car || other.pitting) continue;
+    const dx = other.x - car.x, dz = other.z - car.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < 784) {
+      const ahead = dx * fwdX + dz * fwdZ;
+      const side  = dx * rgtX + dz * rgtZ;
+      // 1. Blue Flags: lapped car yields off-line & lifts throttle
+      if (!car.isPlayer && (other.totalProgress - car.totalProgress) > 0.85 && ahead < 0 && ahead > -28) {
+        desiredLat = (side >= 0) ? -4.8 : 4.8;
+        blueFlagYield = true;
+      }
+      // 2. Side-by-side: ALWAYS leave at least 1 car width (2.4m)
+      else if (Math.abs(ahead) <= 5.5 && Math.abs(side) < 3.4) {
+        desiredLat += (side >= 0 ? -2.4 : 2.4);
+      }
+      // 3. Overtaking car ahead
+      else if (ahead > 5.5 && ahead < 18 && Math.abs(side) < 2.6) {
+        desiredLat += (side >= 0 ? -3.0 : 3.0);
+      }
+      // 4. Inside line defense before braking zone when rival < 12m behind
+      else if (!car.isPlayer && approachingBrake && ahead < -2.0 && ahead > -12.0 && Math.abs(side) < 3.2) {
+        const apexSide = Math.sign(TRACK.optOffsets[(car.trackIdx + 16) % N] || 1);
+        desiredLat = apexSide * 3.2;
+      }
+    }
+  }
+  desiredLat = Math.max(-5.2, Math.min(5.2, desiredLat));
 }
 car.aiLatOffset += (desiredLat - car.aiLatOffset) * Math.min(1, dt * 3.8);
 const tp = TRACK.points[targetIdx], tr = TRACK.rights[targetIdx];
@@ -3330,8 +3555,15 @@ while (diff > Math.PI) diff -= Math.PI * 2;
 while (diff < -Math.PI) diff += Math.PI * 2;
 car.inSteer = Math.max(-1, Math.min(1, -diff * 2.65));
 const skill = skillOverride || car.aiSkill;
-const brakeLookIdx = (car.trackIdx + Math.min(26, Math.floor(car.speed * 0.35))) % N;
-const targetSpeed = TRACK.recSpeeds[brakeLookIdx] * skill;
+const maxLook = Math.min(34, Math.max(10, Math.floor(car.speed * 0.44)));
+let minRec = 120;
+for (let k = 4; k <= maxLook; k += 2) {
+  const rv = TRACK.recSpeeds[(car.trackIdx + k) % N];
+  if (rv < minRec) minRec = rv;
+}
+const aiGripK = Math.max(0.65, Math.min(1.02, Math.sqrt((0.76 + 0.24 * (avgW / 100) - (avgW < 35 ? (35 - avgW) * 0.011 : 0)) * (0.62 + 0.38 * (car.frontWing / 100)) * CONFIG.compounds[car.compound].grip)));
+const cornerSafe = minRec < 72 ? 0.84 : 1.0;
+const targetSpeed = (car.aiWantsPit && (car.sNorm >= 0.92 || car.sNorm <= 0.06)) ? (CONFIG.pitSpeedLimit * 0.92) : (minRec * cornerSafe * skill * aiGripK * (blueFlagYield ? 0.72 : 1.0));
 if (car.speed > targetSpeed + 1.8) {
 car.inThrottle = 0;
 car.inBrake = Math.min(1, (car.speed - targetSpeed) * 0.16);
@@ -3362,13 +3594,18 @@ if (vn < 0) {
 const imp = -vn * 0.55;
 a.vx -= nx * imp; a.vz -= nz * imp;
 b.vx += nx * imp; b.vz += nz * imp;
+if (Math.abs(vn) > 7.5) {
+  const dmg = Math.min(25, (Math.abs(vn) - 6.5) * 2.0);
+  a.frontWing = Math.max(0, a.frontWing - dmg);
+  b.frontWing = Math.max(0, b.frontWing - dmg);
+}
 if ((a.isPlayer || b.isPlayer) && Math.abs(vn) > 2.2) {
-DIAG.collisions++;
-const impK = Math.min(1, Math.abs(vn) / 14);
-addCameraTrauma(0.22 + impK * 0.50);
-AUDIO.impact(impK);
-if (Math.abs(vn) > 10.0) STATE.hitStopTimer = 0.028;
-spawnSpark((a.x + b.x) * 0.5, 0.4, (a.z + b.z) * 0.5, a.vx, a.vz, a.heading);
+  DIAG.collisions++;
+  const impK = Math.min(1, Math.abs(vn) / 14);
+  addCameraTrauma(0.22 + impK * 0.50);
+  AUDIO.impact(impK);
+  if (Math.abs(vn) > 10.0) STATE.hitStopTimer = 0.028;
+  spawnSpark((a.x + b.x) * 0.5, 0.4, (a.z + b.z) * 0.5, a.vx, a.vz, a.heading);
 }
 }
 }
@@ -3411,8 +3648,8 @@ arr[o+3] = r; arr[o+4] = g; arr[o+5] = b;
 racingLineGeo.attributes.color.needsUpdate = true;
 }
 const CAM_NAMES = ['T-CAM', 'COCKPIT', 'CHASE'];
-const camCurrentPos = new THREE.Vector3();
-const camCurrentLook = new THREE.Vector3();
+let camCurrentPos = null;
+let camCurrentLook = null;
 let camTrauma = 0;
 let camSpringRoll = 0;
 function addCameraTrauma(amount) { camTrauma = Math.min(1.0, camTrauma + amount); }
@@ -3425,25 +3662,34 @@ const rgtX = cosH,  rgtZ = -sinH;
 if (skyDomeMesh) skyDomeMesh.position.set(c.x, 0, c.z);
 c.mesh.haloPillar.visible = (SETTINGS.camMode !== 1);
 c.mesh.helmet.visible = (SETTINGS.camMode !== 1);
+if (c.mesh.tcamBar) c.mesh.tcamBar.visible = (SETTINGS.camMode === 2);
+if (c.mesh.haloArcMat) {
+  const isCockpit = (SETTINGS.camMode === 1);
+  c.mesh.haloArcMat.transparent = isCockpit;
+  c.mesh.haloArcMat.opacity = isCockpit ? 0.14 : 1.0;
+  c.mesh.haloArcMat.depthWrite = !isCockpit;
+}
 camTrauma = Math.max(0, camTrauma - dt * 2.4);
 const shake = camTrauma * camTrauma;
 const tNow = STATE.raceTime * 42;
 const shakeX = shake * Math.sin(tNow * 1.7) * 0.18;
 const shakeY = shake * Math.cos(tNow * 2.3) * 0.14;
 const curbVib = (c.onCurb && c.speed > 10) ? (Math.sin(STATE.raceTime * 58) * 0.022) : 0;
-const speedRatio = Math.min(1, (c.speed * 3.6) / 320);
+const speedRatio = Math.min(1, (c.speed * 3.6) / 335);
 const breath = Math.sin(STATE.raceTime * 18) * (0.004 + speedRatio * 0.008);
 const ersSurge = (c.ersActive || c.drsActive) ? 2.8 : 0;
 const targetRoll = Math.max(-0.045, Math.min(0.045, -c.ay * 0.0011));
 camSpringRoll += (targetRoll - camSpringRoll) * Math.min(1, dt * 8.5);
 if (SETTINGS.camMode === 0) {
-_v3a.set(c.x - fwdX * 0.12 + rgtX * shakeX, 1.18 + curbVib + breath + shakeY, c.z - fwdZ * 0.12 + rgtZ * shakeX);
-_v3b.set(c.x + fwdX * 15 + rgtX * (c.steerAngle * 4.5), 1.18 - 15 * 0.11, c.z + fwdZ * 15 + rgtZ * (c.steerAngle * 4.5));
-camera.fov += ((72 + speedRatio * 12 + ersSurge) - camera.fov) * Math.min(1, dt * 7);
+  // Broadcast T-Cam elevated cleanly above airbox/roll-hoop (y = 1.50m)
+  _v3a.set(c.x - fwdX * 0.08 + rgtX * shakeX, 1.50 + curbVib + breath + shakeY, c.z - fwdZ * 0.08 + rgtZ * shakeX);
+  _v3b.set(c.x + fwdX * 18 + rgtX * (c.steerAngle * 4.5), 1.50 - 18 * 0.125, c.z + fwdZ * 18 + rgtZ * (c.steerAngle * 4.5));
+  camera.fov += ((70 + speedRatio * 12 + ersSurge) - camera.fov) * Math.min(1, dt * 7);
 } else if (SETTINGS.camMode === 1) {
-_v3a.set(c.x + fwdX * 0.06 + rgtX * shakeX, 0.88 + curbVib + breath + shakeY, c.z + fwdZ * 0.06 + rgtZ * shakeX);
-_v3b.set(c.x + fwdX * 20 + rgtX * (c.steerAngle * 5.0), 0.44, c.z + fwdZ * 20 + rgtZ * (c.steerAngle * 5.0));
-camera.fov += ((70 + speedRatio * 12 + ersSurge) - camera.fov) * Math.min(1, dt * 7);
+  // Cockpit Eye View (y = 0.80m): transparent Halo arc + clear live OLED steering wheel at lower center
+  _v3a.set(c.x + fwdX * 0.08 + rgtX * shakeX, 0.80 + curbVib + breath + shakeY, c.z + fwdZ * 0.08 + rgtZ * shakeX);
+  _v3b.set(c.x + fwdX * 18 + rgtX * (c.steerAngle * 5.0), 0.50, c.z + fwdZ * 18 + rgtZ * (c.steerAngle * 5.0));
+  camera.fov += ((68 + speedRatio * 11 + ersSurge) - camera.fov) * Math.min(1, dt * 7);
 } else {
 const pull = 6.0 + speedRatio * 2.1;
 _v3a.set(c.x - fwdX * pull + rgtX * shakeX, 2.45 + curbVib + shakeY, c.z - fwdZ * pull + rgtZ * shakeX);
@@ -3529,6 +3775,9 @@ if (k === 'KeyT') toggleAutoTestBot();
 if (k === 'KeyP' || k === 'Escape') togglePause();
 if (k === 'KeyE' && playerCar) playerCar.ersActive = !playerCar.ersActive;
 if (k === 'KeyR' && playerCar && playerCar.drsReady) playerCar.drsActive = !playerCar.drsActive;
+if (k === 'Digit1') selectNextPitCompound('soft');
+if (k === 'Digit2') selectNextPitCompound('medium');
+if (k === 'Digit3') selectNextPitCompound('hard');
 } else if (STATE.phase === 'paused' && (k === 'KeyP' || k === 'Escape')) {
 togglePause();
 }
@@ -3697,8 +3946,44 @@ if (!playerCar) return;
 const c = playerCar;
 sortStandingsInPlace();
 DIAG.computeFpsStats();
-ui.pos.textContent = `${c.position}/${cars.length}`;
-ui.lap.textContent = `${Math.min(c.lap, CONFIG.totalLaps)}/${CONFIG.totalLaps}`;
+ui.pos.textContent = STATE.isQualifying ? 'QUALI' : `${c.position}/${cars.length}`;
+ui.lap.textContent = STATE.isQualifying ? '1/1' : `${Math.min(c.lap, CONFIG.totalLaps)}/${CONFIG.totalLaps}`;
+if (ui.delta) {
+  if (c.hasBestBins && STATE.phase === 'racing') {
+    const dStr = (c.deltaSec >= 0 ? '+' : '') + c.deltaSec.toFixed(3) + 's';
+    ui.delta.textContent = 'Δ ' + dStr;
+    ui.delta.className = c.deltaSec <= 0 ? 'fast' : 'slow';
+  } else { ui.delta.textContent = 'Δ --.---s'; ui.delta.className = ''; }
+}
+if (ui.gaps) {
+  const myIdx = sortedCars.indexOf(c);
+  const estLap = isFinite(c.bestLap) ? c.bestLap : 50.0;
+  let aheadTxt = '▲ --', behindTxt = '▼ --';
+  if (myIdx > 0) {
+    const gA = Math.max(0.05, (sortedCars[myIdx - 1].totalProgress - c.totalProgress) * estLap);
+    aheadTxt = gA <= 1.0 ? ('<span class="drs-gap">▲ -' + gA.toFixed(1) + 's</span>') : ('▲ -' + gA.toFixed(1) + 's');
+  }
+  if (myIdx >= 0 && myIdx < sortedCars.length - 1) {
+    const gB = Math.max(0.05, (c.totalProgress - sortedCars[myIdx + 1].totalProgress) * estLap);
+    behindTxt = '▼ +' + gB.toFixed(1) + 's';
+  }
+  ui.gaps.innerHTML = aheadTxt + ' | ' + behindTxt;
+}
+if (ui.wingVal) {
+  const wPct = Math.round(c.frontWing);
+  ui.wingVal.textContent = 'WING ' + wPct + '%';
+  ui.wingVal.className = wPct < 55 ? 'crit' : (wPct < 85 ? 'dmg' : '');
+}
+if (ui.tlVal) {
+  const penTot = c.timePenalty + STATE.jumpStartPenalty;
+  ui.tlVal.textContent = penTot > 0 ? ('PEN +' + penTot.toFixed(0) + 's') : ('TL ' + (c.trackLimitWarnings % 3) + '/3');
+  ui.tlVal.style.color = penTot > 0 ? '#ff5252' : '#cbd5e1';
+}
+if (ui.tireTempLbl) {
+  const avgT = Math.round((c.tireTemp[0] + c.tireTemp[1] + c.tireTemp[2] + c.tireTemp[3]) * 0.25);
+  ui.tireTempLbl.textContent = avgT + '°C';
+  ui.tireTempLbl.style.color = avgT > 115 ? '#ff5252' : (avgT < 85 ? '#38bdf8' : '#00e676');
+}
 ui.lapTime.textContent = formatTime(c.lapTime);
 ui.bestLap.textContent = isFinite(c.bestLap) ? ('BEST ' + formatTime(c.bestLap)) : 'BEST --:--.---';
 ui.pitLimiter.style.display = c.inPitLane ? 'block' : 'none';
@@ -3804,14 +4089,29 @@ ctx.stroke();
 /* =========================================================================
 11. RACE LIFECYCLE, SYNCHRONIZED 3D GANTRY LIGHTS & SHADER PRECOMPILE
 ========================================================================= */
-function startNewRace(enableBot) {
+function finishQualifyingLap(playerQualiTime) {
+  STATE.isQualifying = false;
+  const count = CONFIG.totalCars;
+  // Generate realistic AI qualifying times (47.8s - 52.8s)
+  const aiTimes = [];
+  for (let i = 0; i < count - 1; i++) aiTimes.push(47.8 + i * 0.52 + (Math.random() - 0.5) * 0.4);
+  let slot = 0;
+  for (let i = 0; i < aiTimes.length; i++) if (playerQualiTime > aiTimes[i]) slot++;
+  STATE.playerGridSlot = Math.min(count - 1, slot);
+  showBanner('PHÂN HẠNG: ' + formatTime(playerQualiTime) + ' → XUẤT PHÁT P' + (STATE.playerGridSlot + 1) + '/' + count + '!', 3.2, '#00e676');
+  setTimeout(() => startNewRace(SETTINGS.autoTestBot, true), 2600);
+}
+
+function startNewRace(enableBot, skipQuali) {
 AUDIO.init();
 tryRequestLandscapeFullscreen();
 DIAG.reset();
 for (let i = 0; i < cars.length; i++) scene.remove(cars[i].mesh.root);
 cars = [];
-const count = CONFIG.totalCars;
-const playerSlot = Math.min(4, count - 1);
+const runQuali = (!skipQuali && !enableBot && SETTINGS.sessionMode === 'quali');
+STATE.isQualifying = runQuali;
+const count = runQuali ? 1 : CONFIG.totalCars;
+const playerSlot = runQuali ? 0 : (skipQuali ? STATE.playerGridSlot : Math.min(4, count - 1));
 for (let slot = 0; slot < count; slot++) {
 const isPlayer = (slot === playerSlot);
 const teamIdx = isPlayer ? 0 : (slot < playerSlot ? slot + 1 : slot);
@@ -3858,10 +4158,10 @@ AUDIO.beep(520, 0.16);
 }
 if (STATE.countdownTimer >= 5 * 0.95 + STATE.lightsOutDelay) {
 STATE.phase = 'racing';
-ui.lightPods.forEach(p => { p.className = 'light-pod go'; });
-for (let i = 0; i < gantryLightMats.length; i++) gantryLightMats[i].color.setHex(0x00e676);
-AUDIO.beep(980, 0.32);
-showBanner('LIGHTS OUT — XUẤT PHÁT!', 1.8, '#00e676');
+ui.lightPods.forEach(p => { p.className = 'light-pod'; });
+for (let i = 0; i < gantryLightMats.length; i++) gantryLightMats[i].color.setHex(0x160909);
+AUDIO.beep(980, 0.28);
+showBanner('LIGHTS OUT — XUẤT PHÁT!', 1.8, '#ff3b30');
 setTimeout(() => { ui.startLights.style.display = 'none'; }, 900);
 }
 }
@@ -3874,7 +4174,9 @@ for (let i = 0; i < sortedCars.length; i++) {
 const c = sortedCars[i];
 const tr = document.createElement('tr');
 if (c.isPlayer) tr.className = 'player-row';
-const totalT = c.finished ? formatTime(c.finishTime) : ('+' + ((playerCar.totalProgress - c.totalProgress) * 60).toFixed(1) + 's');
+const refLap = isFinite(playerCar.bestLap) ? (playerCar.bestLap * 1.02) : Math.max(38, STATE.raceTime / Math.max(0.25, playerCar.totalProgress));
+const lapDiff = playerCar.totalProgress - c.totalProgress;
+const totalT = c.finished ? formatTime(c.finishTime) : (lapDiff >= 1.0 ? ('+' + Math.floor(lapDiff) + ' LAP') : ('+' + Math.max(0.1, lapDiff * refLap).toFixed(1) + 's'));
 tr.innerHTML = `<td>P${i + 1}</td><td>${c.isPlayer ? 'BẠN (' + c.team.name + ')' : c.team.driver + ' • ' + c.team.name}</td><td>${CONFIG.compounds[c.compound].name}</td><td>${isFinite(c.bestLap) ? formatTime(c.bestLap) : '--'}</td><td>${totalT}</td>`;
 tbody.appendChild(tr);
 }
@@ -3939,7 +4241,8 @@ function handleResize() {
 const vv = window.visualViewport;
 const w = Math.round(vv ? vv.width : window.innerWidth);
 const h = Math.round(vv ? vv.height : window.innerHeight);
-STATE.rotMode = (SETTINGS.rotOverride === 0) ? ((h > w) ? 1 : 0) : SETTINGS.rotOverride;
+const isCoarseTouch = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window && Math.min(w, h) < 768);
+STATE.rotMode = (SETTINGS.rotOverride === 0) ? ((isCoarseTouch && h > w) ? 1 : 0) : SETTINGS.rotOverride;
 stageEl.classList.toggle('rot-cw', STATE.rotMode === 1);
 stageEl.classList.toggle('rot-ccw', STATE.rotMode === 2);
 const rotated = (STATE.rotMode !== 0);
@@ -4007,6 +4310,41 @@ ui.btnBot.addEventListener('click', toggleAutoTestBot);
 ui.btnRotate.addEventListener('click', cycleRotationOverride);
 ui.btnMute.addEventListener('click', () => { AUDIO.init(); AUDIO.setMuted(!SETTINGS.muted); });
 ui.btnPause.addEventListener('click', togglePause);
+document.querySelectorAll('#session-chips .chip').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#session-chips .chip').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    SETTINGS.sessionMode = btn.dataset.session;
+  });
+});
+document.querySelectorAll('#quality-chips .chip').forEach(btn => {
+  btn.addEventListener('click', () => applyGraphicsQuality(btn.dataset.quality));
+});
+document.querySelectorAll('#mfd-box .mfd-btn').forEach(btn => {
+  const sel = () => selectNextPitCompound(btn.dataset.pit);
+  btn.addEventListener('touchstart', (e) => { e.preventDefault(); sel(); }, { passive: false });
+  btn.addEventListener('click', sel);
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) STATE.skipNextFrame = true; });
+}
+
+function selectNextPitCompound(compKey) {
+  if (!CONFIG.compounds[compKey]) return;
+  SETTINGS.nextPitCompound = compKey;
+  document.querySelectorAll('#mfd-box .mfd-btn').forEach(b => b.classList.toggle('active', b.dataset.pit === compKey));
+  if (STATE.phase === 'racing') showBanner('LỐP PIT TIẾP THEO: ' + CONFIG.compounds[compKey].name, 1.4, CONFIG.compounds[compKey].color);
+}
+
+function applyGraphicsQuality(q) {
+  SETTINGS.quality = q;
+  document.querySelectorAll('#quality-chips .chip').forEach(b => b.classList.toggle('active', b.dataset.quality === q));
+  const isLow = (q === 'low');
+  STATE.particleScale = isLow ? 0.35 : (q === 'med' ? 0.75 : 1.0);
+  if (renderer) renderer.setPixelRatio(q === 'high' ? Math.min(2, window.devicePixelRatio || 1) : 1);
+  if (SCENE_OPT.fillLight) SCENE_OPT.fillLight.visible = !isLow;
+  for (let i = 0; i < SCENE_OPT.lowHide.length; i++) {
+    if (SCENE_OPT.lowHide[i]) SCENE_OPT.lowHide[i].visible = !isLow;
+  }
 }
 /* =========================================================================
 12. MAIN 60 FPS RENDER & PHYSICS LOOP (ZERO ALLOCATIONS)
@@ -4045,6 +4383,14 @@ updateCamera(dt, false);
 AUDIO.update(playerCar.rpm, playerCar.inThrottle, playerCar.slipRatio, playerCar.onCurb, playerCar.speed, true, playerCar.gear, playerCar.ersActive);
 hudAccum += dt;
 if (hudAccum >= 0.06) { hudAccum = 0; updateHUD(); }
+if (STATE.phase === 'racing' && SETTINGS.quality !== 'low' && DIAG.count >= 60 && DIAG.avgFps < 20) {
+  STATE.lowFpsTimer += dt;
+  if (STATE.lowFpsTimer > 4.0) {
+    STATE.lowFpsTimer = 0;
+    applyGraphicsQuality('low');
+    showBanner('TỰ ĐỘNG HẠ ĐỒ HỌA XUỐNG LOW ĐỂ TỐI ƯU FPS', 2.4, '#ffd600');
+  }
+} else { STATE.lowFpsTimer = 0; }
 rlAccum += dt;
 if (rlAccum >= 0.1) { rlAccum = 0; updateRacingLineColors(); }
 } else if (STATE.phase === 'menu') {
@@ -4060,16 +4406,27 @@ renderer.render(scene, camera);
 window.addEventListener('resize', handleResize);
 window.addEventListener('orientationchange', () => { handleResize(); setTimeout(handleResize, 250); });
 if (window.visualViewport) window.visualViewport.addEventListener('resize', handleResize);
-let _booted = false;
+let _booted = false, _bootTries = 0;
 window.onload = function () {
 if (_booted) return;
-if (typeof THREE === 'undefined') { setTimeout(window.onload, 60); return; }
+if (typeof THREE === 'undefined') {
+  _bootTries++;
+  if (window.__THREE_FAILED__ || _bootTries > 85) {
+    const eb = document.getElementById('boot-error-banner');
+    if (eb) eb.style.display = 'flex';
+    return;
+  }
+  setTimeout(window.onload, 60);
+  return;
+}
 _booted = true;
 try {
+initThreeScratch();
 TRACK.build();
 initScene();
 INPUT.init();
 bindMenuEvents();
+applyGraphicsQuality(SETTINGS.quality);
     handleResize();
     requestAnimationFrame(animate);
 } catch (err) {

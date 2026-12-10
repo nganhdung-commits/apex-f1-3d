@@ -1,10 +1,11 @@
-const CACHE_NAME = 'apex-f1-3d-v2';
+const CACHE_NAME = 'apex-f1-3d-v3';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
+  './three.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'
 ];
 

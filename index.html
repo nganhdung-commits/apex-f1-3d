@@ -401,9 +401,45 @@ background: rgba(14, 18, 28, 0.98); z-index: 5; padding-top: 2px;
 #hud-dash { min-width: 236px; padding: 4px 10px 5px; }
 #speed-display { font-size: 20px; }
 #gear-display { font-size: 23px; }
-#minimap-wrap { width: 90px; height: 64px; bottom: calc(var(--safe-b) + 72px); }
-#minimap { width: 88px; height: 62px; }
+#minimap-wrap { width: 86px; height: 60px; }
+#minimap { width: 84px; height: 58px; }
 }
+@media (max-height: 430px) {
+#hud-top-left { gap: 2px; }
+#pos-lap-box { padding: 3px 7px; gap: 7px; }
+.hud-big { font-size: 14px; }
+#lap-time-box { padding: 2px 7px; font-size: 9.5px; }
+#hud-telemetry-strip { padding: 2px 6px; font-size: 8.5px; gap: 4px; }
+#hud-wing-tl { padding: 1px 6px; font-size: 8.5px; gap: 6px; }
+#mfd-box { padding: 2px 5px; gap: 3px; }
+.mfd-btn, #btn-pitlim { padding: 2px 6px; font-size: 8.5px; }
+#diag-panel { padding: 3px 6px; min-width: 175px; max-width: 198px; }
+.diag-head { font-size: 8px; margin-bottom: 2px; padding-bottom: 1px; gap: 8px; }
+.diag-grid { font-size: 8px; gap: 1px 6px; }
+#minimap-wrap { top: calc(var(--safe-t) + 42px); right: var(--safe-r); bottom: auto; left: auto; width: 76px; height: 54px; }
+#minimap { width: 74px; height: 52px; }
+#quali-board { top: calc(var(--safe-t) + 100px); width: 138px; padding: 3px 6px; font-size: 8px; }
+#steer-slider-pad { width: 144px; height: 54px; }
+#steer-knob { width: 36px; height: 36px; font-size: 8.5px; }
+#controls-right { gap: 4px; }
+#boost-row { margin-bottom: 2px; margin-right: 4px; gap: 6px; }
+.boost-btn { width: 52px; height: 26px; font-size: 9px; }
+.pedal-btn { width: 56px; height: 68px; font-size: 9px; }
+#hud-dash { bottom: 4px; transform: translateX(-50%) scale(0.76); }
+#quick-btns { gap: 3px; }
+.hud-btn { font-size: 8.5px; padding: 4px 5px; }
+#start-lights { padding: 4px 7px; gap: 5px; }
+.light-pod { width: 13px; height: 13px; }
+}
+#stage.rot-cw #diag-panel { padding: 3px 6px; min-width: 175px; max-width: 198px; }
+#stage.rot-cw .diag-head { font-size: 8px; margin-bottom: 2px; }
+#stage.rot-cw .diag-grid { font-size: 8px; gap: 1px 6px; }
+#stage.rot-cw #minimap-wrap { top: calc(var(--safe-t) + 42px); right: var(--safe-r); bottom: auto; left: auto; width: 76px; height: 54px; }
+#stage.rot-cw #minimap { width: 74px; height: 52px; }
+#stage.rot-cw #controls-right { gap: 4px; }
+#stage.rot-cw #boost-row { margin-bottom: 2px; margin-right: 4px; gap: 6px; }
+#stage.rot-cw .boost-btn { width: 52px; height: 26px; font-size: 9px; }
+#stage.rot-cw .pedal-btn { width: 56px; height: 68px; font-size: 9px; }
 #hud-telemetry-strip { display: flex; gap: 6px; padding: 3px 8px; font-size: 9.5px; font-weight: 800; font-variant-numeric: tabular-nums; align-items: center; flex-wrap: wrap; }
 #hud-delta.fast { color: var(--f1-green); }
 #hud-delta.slow { color: #ff5252; }
@@ -2938,20 +2974,20 @@ function applyLightingTheme(theme) {
     }
   }
   if (scene && scene.fog) {
-    scene.fog.color.setHex(isNight ? 0x060913 : (isDay ? 0xc8dff4 : 0xdfd0bc));
-    scene.fog.density = isNight ? 0.00120 : (isDay ? 0.00055 : 0.00085);
-    scene.background.setHex(isNight ? 0x04070f : (isDay ? 0x87b8e8 : 0xd9c3a3));
+    scene.fog.color.setHex(isNight ? 0x04070e : (isDay ? 0xc8dff4 : 0xdfd0bc));
+    scene.fog.density = isNight ? 0.00145 : (isDay ? 0.00055 : 0.00085);
+    scene.background.setHex(isNight ? 0x02040a : (isDay ? 0x87b8e8 : 0xd9c3a3));
   }
   if (sunLight) {
-    sunLight.color.setHex(isNight ? 0x9ec5ff : (isDay ? 0xfffbf0 : 0xffe0b2));
-    sunLight.intensity = isNight ? 0.95 : (isDay ? 2.95 : 2.65);
+    sunLight.color.setHex(isNight ? 0x8ab8ff : (isDay ? 0xfffbf0 : 0xffe0b2));
+    sunLight.intensity = isNight ? 0.62 : (isDay ? 2.95 : 2.65);
   }
   if (SCENE_OPT.hemiLight) {
-    SCENE_OPT.hemiLight.color.setHex(isNight ? 0x3b5280 : (isDay ? 0xe0f2fe : 0xffebd0));
-    SCENE_OPT.hemiLight.groundColor.setHex(isNight ? 0x0a0e18 : 0x3b492f);
-    SCENE_OPT.hemiLight.intensity = isNight ? 0.36 : (isDay ? 1.05 : 0.92);
+    SCENE_OPT.hemiLight.color.setHex(isNight ? 0x26385e : (isDay ? 0xe0f2fe : 0xffebd0));
+    SCENE_OPT.hemiLight.groundColor.setHex(isNight ? 0x05070d : 0x3b492f);
+    SCENE_OPT.hemiLight.intensity = isNight ? 0.18 : (isDay ? 1.05 : 0.92);
   }
-  if (renderer) renderer.toneMappingExposure = isNight ? 1.05 : (isDay ? 1.08 : 1.18);
+  if (renderer) renderer.toneMappingExposure = isNight ? 0.92 : (isDay ? 1.08 : 1.18);
   const showNight = isNight && (SETTINGS.quality !== 'low');
   for (let i = 0; i < SCENE_OPT.nightOnly.length; i++) SCENE_OPT.nightOnly[i].visible = showNight;
 }
@@ -3554,7 +3590,7 @@ if (STATE.phase === 'racing' && !car.pitting && !car.finished) {
 const mass = 798 + car.fuelKg, g = 9.81;
 const wingAero = 0.62 + 0.38 * (car.frontWing / 100);
 const downforceCoeff = (car.drsActive ? 1.60 : 2.22) * (1 - dirtyK * 0.20);
-const dragCoeff = (car.drsActive ? 0.71 : 0.89) * (1 - slipK * 0.14);
+const dragCoeff = (car.drsActive ? 0.75 : 0.89) * (1 - slipK * 0.14);
 const downforce = downforceCoeff * speed * speed;
 const dragForce = dragCoeff * speed * speed;
 const baseFz = mass * g + downforce;
@@ -4301,7 +4337,9 @@ for (let i = 0; i < sortedCars.length; i++) sortedCars[i].position = i + 1;
 }
 function updateHUD() {
 if (!playerCar) return;
+try {
 const c = playerCar;
+const kmh = Math.round(Math.abs(c.speed) * 3.6);
 sortStandingsInPlace();
 DIAG.computeFpsStats();
 ui.pos.textContent = STATE.isQualifying ? 'QUALI' : `${c.position}/${cars.length}`;
@@ -4375,7 +4413,6 @@ if (ui.tireTempLbl) {
 ui.lapTime.textContent = formatTime(c.lapTime);
 ui.bestLap.textContent = isFinite(c.bestLap) ? ('BEST ' + formatTime(c.bestLap)) : 'BEST --:--.---';
 ui.pitLimiter.style.display = c.inPitLane ? 'block' : 'none';
-const kmh = Math.round(Math.abs(c.speed) * 3.6);
 const gearText = (STATE.phase === 'countdown') ? 'N' : (c.vLong < -0.5 ? 'R' : c.gear);
 ui.speed.textContent = kmh;
 const dashEl = document.getElementById('hud-dash');
@@ -4426,6 +4463,7 @@ STATE.bannerTimer -= 0.06;
 if (STATE.bannerTimer <= 0) ui.banner.style.display = 'none';
 }
 drawMinimap();
+} catch (e) { console.error('updateHUD error:', e); }
 }
 function drawMinimap() {
 const ctx = minimapCtx;

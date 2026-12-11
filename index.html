@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#07090e" />
-  <title>APEX F1 3D — Modular PBR Sim (v6)</title>
+  <title>APEX F1 3D — Modular PBR Sim (v7)</title>
   <link rel="icon" type="image/png" href="./icon-192.png" />
   <script type="module" crossorigin src="./assets/app.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/three.js">
@@ -27,12 +27,18 @@
     </div>
 
     <div id="hud">
-      <!-- TOP LEFT: Position, Lap, Timing, Telemetry, MFD, Penalty -->
+      <!-- TOP LEFT: Position, Lap, Timing, Sectors, Telemetry, MFD, Flags & Penalty -->
       <div id="hud-top-left">
         <div id="pos-lap-box" class="hud-glass">
           <div class="stat-col"><span class="hud-lbl">POS</span><span id="hud-pos" class="hud-big">1/10</span></div>
           <div class="stat-div"></div>
           <div class="stat-col"><span class="hud-lbl">LAP</span><span id="hud-lap" class="hud-big">1/5</span></div>
+          <div class="stat-div"></div>
+          <div id="hud-sectors">
+            <span id="sec-1" class="sec-chip">S1</span>
+            <span id="sec-2" class="sec-chip">S2</span>
+            <span id="sec-3" class="sec-chip">S3</span>
+          </div>
         </div>
         <div id="lap-time-box" class="hud-glass">
           <span id="hud-laptime">0:00.000</span>
@@ -58,6 +64,7 @@
         </div>
         <div id="pit-limiter-badge">PIT LIMITER 80 KM/H</div>
         <div id="penalty-badge">+5.0s PENALTY</div>
+        <div id="blue-flag-badge">BLUE FLAG — NHƯỜNG ĐƯỜNG</div>
       </div>
 
       <!-- TOP CENTER: FIA 5-Red Lights Out + Race Banner + DIAG -->
@@ -136,7 +143,7 @@
               <div class="t-bar"><div id="tf-2" class="t-fill"></div></div>
               <div class="t-bar"><div id="tf-3" class="t-fill"></div></div>
             </div>
-            <span id="tire-temp-lbl">78°C</span>
+            <span id="tire-temp-lbl">84°C</span>
           </div>
           <div class="dash-center">
             <span id="speed-display">0</span>
@@ -164,12 +171,13 @@
       </div>
     </div>
 
-    <!-- START MENU OVERLAY -->
+    <!-- START / PAUSE MENU OVERLAY -->
     <div id="menu-overlay">
       <div class="menu-card">
         <div class="menu-header">
-          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v6 PBR</span></div>
+          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v7 PBR</span></div>
           <div class="menu-actions">
+            <button id="btn-resume" class="resume-btn" type="button" style="display:none;">▶ TIẾP TỤC</button>
             <button id="btn-start-bot" class="bot-start-btn" type="button">AUTO-TEST BOT</button>
             <button id="btn-start-race" class="primary-btn" type="button">▶ XUẤT PHÁT</button>
           </div>
@@ -184,10 +192,15 @@
               <button class="chip inter" data-compound="inter" type="button">Inter</button>
               <button class="chip wet" data-compound="wet" type="button">Wet</button>
             </div>
-            <div class="sec-lbl">CHẾ ĐỘ ĐUA &amp; CHẤT LƯỢNG ĐỒ HỌA</div>
+            <div class="sec-lbl">CHẾ ĐỘ ĐUA • SỐ LƯỢNG XE • ĐỒ HỌA</div>
             <div class="chip-row" id="session-chips">
               <button class="chip active" data-session="race" type="button">Đua ngay</button>
-              <button class="chip" data-session="quali" type="button">Phân hạng + Đua chính</button>
+              <button class="chip" data-session="quali" type="button">Phân hạng + Đua</button>
+            </div>
+            <div class="chip-row" id="grid-chips">
+              <button class="chip" data-cars="8" type="button">8 Xe</button>
+              <button class="chip active" data-cars="10" type="button">10 Xe</button>
+              <button class="chip" data-cars="12" type="button">12 Xe</button>
             </div>
             <div class="chip-row" id="quality-chips">
               <button class="chip" data-quality="low" type="button">LOW</button>
@@ -201,6 +214,12 @@
             </div>
           </div>
           <div class="menu-col">
+            <div class="sec-lbl">CHẾ ĐỘ LÁI CẢM ỨNG</div>
+            <div class="chip-row" id="ctrl-chips">
+              <button class="chip active" data-ctrl="slider" type="button">Trượt tuyến tính</button>
+              <button class="chip" data-ctrl="buttons" type="button">Nút Trái/Phải</button>
+              <button class="chip" data-ctrl="gyro" type="button">Nghiêng Gyro</button>
+            </div>
             <div class="sec-lbl">HỖ TRỢ LÁI &amp; ĐIỀU KHIỂN</div>
             <div class="toggle-list">
               <div class="toggle-row"><span>Vạch dẫn đường 3D</span><button id="tog-line" class="toggle-btn on" type="button">BẬT</button></div>
@@ -215,7 +234,7 @@
       </div>
     </div>
 
-    <!-- PAUSE / RESULTS OVERLAY -->
+    <!-- RESULTS OVERLAY -->
     <div id="results-overlay" style="display:none;">
       <div class="menu-card results-card">
         <div class="menu-header">
@@ -225,8 +244,9 @@
             <button id="btn-res-restart" class="primary-btn" type="button">ĐUA LẠI</button>
           </div>
         </div>
+        <div id="res-summary" class="res-summary"></div>
         <table id="results-table">
-          <thead><tr><th>POS</th><th>TAY ĐUA</th><th>ĐỘI</th><th>LỐP</th><th>GAP / THỜI GIAN</th></tr></thead>
+          <thead><tr><th>POS</th><th>TAY ĐUA</th><th>ĐỘI</th><th>LỐP</th><th>BEST LAP</th><th>GAP / THỜI GIAN</th></tr></thead>
           <tbody id="results-body"></tbody>
         </table>
       </div>

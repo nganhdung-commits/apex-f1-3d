@@ -1,4 +1,4 @@
-const CACHE_NAME = 'apex-f1-3d-v4.2';
+const CACHE_NAME = 'apex-f1-3d-v5';
 const CORE_ASSETS = [
   './',
   './index.html',

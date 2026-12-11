@@ -6,17 +6,25 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#07090e" />
-  <title>APEX F1 3D — Modular PBR Sim (v5)</title>
+  <title>APEX F1 3D — Modular PBR Sim (v6)</title>
   <link rel="icon" type="image/png" href="./icon-192.png" />
-  <script type="module" crossorigin src="./assets/index-BWwT5FPs.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/three-D3lgdaQB.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-odRMWH0X.css">
+  <script type="module" crossorigin src="./assets/app.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/three.js">
+  <link rel="stylesheet" crossorigin href="./assets/app.css">
 <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
 <body>
   <div id="stage">
     <canvas id="gl-canvas"></canvas>
     <div id="cinema-vignette"></div>
     <div id="speed-lines"></div>
+
+    <!-- NON-BLOCKING PORTRAIT SUGGESTION BANNER -->
+    <div id="portrait-banner" class="hud-glass" style="display:none;">
+      <div class="pb-text">
+        <strong>Xoay ngang điện thoại</strong> để góc nhìn F1 rộng &amp; thao tác chuẩn nhất
+      </div>
+      <button id="btn-play-portrait" class="pb-btn" type="button">Chơi dọc luôn</button>
+    </div>
 
     <div id="hud">
       <!-- TOP LEFT: Position, Lap, Timing, Telemetry, MFD, Penalty -->
@@ -160,7 +168,7 @@
     <div id="menu-overlay">
       <div class="menu-card">
         <div class="menu-header">
-          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v5 PBR</span></div>
+          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v6 PBR</span></div>
           <div class="menu-actions">
             <button id="btn-start-bot" class="bot-start-btn" type="button">AUTO-TEST BOT</button>
             <button id="btn-start-race" class="primary-btn" type="button">▶ XUẤT PHÁT</button>
@@ -200,7 +208,7 @@
               <div class="toggle-row"><span>Kiểm soát lực kéo (TC)</span><button id="tog-tc" class="toggle-btn on" type="button">BẬT</button></div>
               <div class="toggle-row"><span>Phanh tự động (Brake Assist)</span><button id="tog-ba" class="toggle-btn" type="button">TẮT</button></div>
             </div>
-            <div class="kbd-hint">PC: <b>W/S</b> Ga/Phanh • <b>A/D</b> Lái • <b>E</b> ERS • <b>R</b> DRS • <b>L</b> Pit Lim • <b>1-5</b> Lốp • <b>C</b> Cam • <b>T</b> Bot</div>
+            <div class="kbd-hint">PC: <b>W/S</b> Ga/Phanh (Giữ S để lùi) • <b>A/D</b> Lái • <b>E</b> ERS • <b>R</b> DRS • <b>L</b> Pit Lim • <b>1-5</b> Lốp • <b>C</b> Cam • <b>T</b> Bot</div>
             <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready</div>
           </div>
         </div>

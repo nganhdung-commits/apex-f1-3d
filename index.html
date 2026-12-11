@@ -8,9 +8,9 @@
   <meta name="theme-color" content="#07090e" />
   <title>APEX F1 3D — Modular PBR Sim (v7)</title>
   <link rel="icon" type="image/png" href="./icon-192.png" />
-  <script type="module" crossorigin src="./assets/app.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/three.js">
-  <link rel="stylesheet" crossorigin href="./assets/app.css">
+  <script type="module" crossorigin src="./assets/index-CJShQrEn.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/three-C7yOJud-.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-kLWC1lPX.css">
 <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
 <body>
   <div id="stage">
@@ -252,5 +252,104 @@
       </div>
     </div>
   </div>
+    <!-- BOOT SELF-RESCUE & ERROR BANNER (works even if CSS/JS modules fail) -->
+  <div id="boot-error-banner" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(7,9,14,0.92);color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;align-items:center;justify-content:center;padding:18px;pointer-events:auto;touch-action:manipulation;">
+    <div style="max-width:420px;width:100%;background:#111827;border:2px solid #ef4444;border-radius:14px;padding:18px;box-shadow:0 16px 40px rgba(0,0,0,0.65);text-align:center;">
+      <div style="font-size:15px;font-weight:900;color:#f87171;margin-bottom:8px;">LỖI KHỞI ĐỘNG / LỆCH CACHE</div>
+      <div id="boot-error-msg" style="font-size:12.5px;line-height:1.45;color:#e2e8f0;margin-bottom:14px;word-break:break-word;">Game chưa thể khởi động sau 4 giây (có thể do cache bản cũ trên iPhone/PWA).</div>
+      <button id="btn-hard-reset" type="button" style="width:100%;padding:11px 16px;border:none;border-radius:9px;background:linear-gradient(135deg,#ef4444,#b91c1c);color:#fff;font-size:13px;font-weight:900;cursor:pointer;touch-action:manipulation;">XÓA CACHE &amp; TẢI LẠI</button>
+    </div>
+  </div>
+  <script>
+    (function () {
+      window.__APEX_BOOTED__ = false;
+      var banner = document.getElementById('boot-error-banner');
+      var msgEl = document.getElementById('boot-error-msg');
+      var resetBtn = document.getElementById('btn-hard-reset');
+      var shown = false;
+
+      function showBootError(reason) {
+        if (window.__APEX_BOOTED__ || shown) return;
+        shown = true;
+        if (msgEl && reason) msgEl.textContent = String(reason);
+        if (banner) banner.style.display = 'flex';
+      }
+
+      window.__APEX_HARD_RESET__ = function () {
+        var jobs = [];
+        try { sessionStorage.removeItem('apex_sw_reloaded'); } catch (e) {}
+        if ('caches' in window) {
+          jobs.push(
+            caches.keys().then(function (keys) {
+              return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+            }).catch(function () {})
+          );
+        }
+        if ('serviceWorker' in navigator) {
+          jobs.push(
+            navigator.serviceWorker.getRegistrations().then(function (regs) {
+              return Promise.all(regs.map(function (r) { return r.unregister(); }));
+            }).catch(function () {})
+          );
+        }
+        Promise.all(jobs).finally(function () {
+          try { window.location.reload(); } catch (e) { window.location.href = window.location.href; }
+        });
+      };
+
+      if (resetBtn) {
+        resetBtn.addEventListener('click', window.__APEX_HARD_RESET__);
+      }
+
+      window.addEventListener('error', function (ev) {
+        if (window.__APEX_BOOTED__) return;
+        var src = ev && ev.target && (ev.target.src || ev.target.href);
+        if (src) {
+          showBootError('Không tải được tệp khởi động: ' + src.split('/').pop() + '. Nhấn nút bên dưới để xóa cache và tải lại.');
+        } else if (ev && ev.message) {
+          showBootError('Lỗi khởi động: ' + ev.message);
+        }
+      }, true);
+
+      window.addEventListener('unhandledrejection', function (ev) {
+        if (window.__APEX_BOOTED__) return;
+        var r = ev && ev.reason;
+        var txt = (r && r.message) ? r.message : String(r || '');
+        if (txt && txt.indexOf('serviceWorker') === -1 && txt.indexOf('registerSW') === -1) {
+          showBootError('Lỗi nạp module: ' + txt);
+        }
+      });
+
+      var bootTimer = setTimeout(function () {
+        if (!window.__APEX_BOOTED__) {
+          showBootError('Game chưa khởi tạo xong sau 4 giây (có thể do cache bản cũ trên iPhone/PWA). Nhấn nút bên dưới để xóa cache và tải lại.');
+        }
+      }, 4000);
+
+      window.__APEX_MARK_BOOTED__ = function () {
+        window.__APEX_BOOTED__ = true;
+        clearTimeout(bootTimer);
+        if (banner) banner.style.display = 'none';
+        setTimeout(function () {
+          try { sessionStorage.removeItem('apex_sw_reloaded'); } catch (e) {}
+        }, 3000);
+      };
+
+      // Auto-reload once when a new Service Worker takes control so iPhone PWA always loads matched hashed assets
+      if ('serviceWorker' in navigator) {
+        var hadController = !!navigator.serviceWorker.controller;
+        var reloading = false;
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          if (!hadController || reloading) return;
+          try {
+            if (sessionStorage.getItem('apex_sw_reloaded') === '1') return;
+            sessionStorage.setItem('apex_sw_reloaded', '1');
+          } catch (e) {}
+          reloading = true;
+          window.location.reload();
+        });
+      }
+    })();
+  </script>
 </body>
 </html>

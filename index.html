@@ -6,11 +6,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#07090e" />
-  <title>APEX F1 3D — Foundation PBR Sim (v8)</title>
+  <title>APEX F1 3D — Multi-Track PBR Sim (v9)</title>
   <link rel="icon" type="image/png" href="./icon-192.png" />
-  <script type="module" crossorigin src="./assets/index-CcoGhWSO.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/three-C7yOJud-.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-kLWC1lPX.css">
+  <script type="module" crossorigin src="./assets/index-BNzUlWfi.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/three-CTxak9Mc.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-C4CCC9TJ.css">
 <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
 <body>
   <div id="stage">
@@ -51,7 +51,7 @@
         <div id="hud-wing-tl" class="hud-glass">
           <span id="hud-wing-val">WING 100%</span>
           <span id="hud-tl-val">TL 0/3</span>
-          <span id="fuel-lbl">13.5kg</span>
+          <span id="fuel-lbl">49.5kg</span>
         </div>
         <div id="mfd-box" class="hud-glass">
           <span class="mfd-lbl">PIT:</span>
@@ -175,7 +175,7 @@
     <div id="menu-overlay">
       <div class="menu-card">
         <div class="menu-header">
-          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v8 PBR</span></div>
+          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v9 SIM</span></div>
           <div class="menu-actions">
             <button id="btn-resume" class="resume-btn" type="button" style="display:none;">▶ TIẾP TỤC</button>
             <button id="btn-start-bot" class="bot-start-btn" type="button">AUTO-TEST BOT</button>
@@ -184,6 +184,17 @@
         </div>
         <div class="menu-grid">
           <div class="menu-col">
+            <div class="sec-lbl">CHỌN CHẶNG ĐUA &amp; SỐ VÒNG (LAPS)</div>
+            <div class="chip-row" id="track-chips">
+              <button class="chip active" data-track="apex_gp" type="button">Apex GP (4.5 km)</button>
+              <button class="chip" data-track="hanoi" type="button">Hà Nội Street (5.6 km)</button>
+            </div>
+            <div class="chip-row" id="laps-chips">
+              <button class="chip active" data-laps="5" type="button">5 Lap</button>
+              <button class="chip" data-laps="10" type="button">10 Lap</button>
+              <button class="chip" data-laps="15" type="button">15 Lap</button>
+              <button class="chip" data-laps="20" type="button">20 Lap</button>
+            </div>
             <div class="sec-lbl">CHIẾN THUẬT LỐP (XUẤT PHÁT)</div>
             <div class="chip-row" id="compound-chips">
               <button class="chip soft active" data-compound="soft" type="button">Soft (Đỏ)</button>
@@ -192,7 +203,7 @@
               <button class="chip inter" data-compound="inter" type="button">Inter</button>
               <button class="chip wet" data-compound="wet" type="button">Wet</button>
             </div>
-            <div class="sec-lbl">CHẾ ĐỘ ĐUA • SỐ LƯỢNG XE • ĐỒ HỌA</div>
+            <div class="sec-lbl">CHẾ ĐỘ ĐUA • SỐ XE • ĐỒ HỌA • THỜI TIẾT</div>
             <div class="chip-row" id="session-chips">
               <button class="chip active" data-session="race" type="button">Đua ngay</button>
               <button class="chip" data-session="quali" type="button">Phân hạng + Đua</button>
@@ -229,7 +240,7 @@
               <div class="toggle-row"><span>Phanh tự động (Brake Assist)</span><button id="tog-ba" class="toggle-btn" type="button">TẮT</button></div>
             </div>
             <div class="kbd-hint">PC: <b>W/S</b> Ga/Phanh (Giữ S để lùi) • <b>A/D</b> Lái • <b>E</b> ERS • <b>R</b> DRS • <b>L</b> Pit Lim • <b>1-5</b> Lốp • <b>C</b> Cam • <b>T</b> Bot</div>
-            <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready</div>
+            <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready (v9 Multi-Track)</div>
           </div>
         </div>
       </div>
@@ -254,7 +265,8 @@
       </div>
     </div>
   </div>
-    <!-- BOOT SELF-RESCUE & ERROR BANNER (works even if CSS/JS modules fail) -->
+
+  <!-- BOOT SELF-RESCUE & ERROR BANNER (works even if CSS/JS modules fail) -->
   <div id="boot-error-banner" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(7,9,14,0.92);color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;align-items:center;justify-content:center;padding:18px;pointer-events:auto;touch-action:manipulation;">
     <div style="max-width:420px;width:100%;background:#111827;border:2px solid #ef4444;border-radius:14px;padding:18px;box-shadow:0 16px 40px rgba(0,0,0,0.65);text-align:center;">
       <div style="font-size:15px;font-weight:900;color:#f87171;margin-bottom:8px;">LỖI KHỞI ĐỘNG / LỆCH CACHE</div>
@@ -262,6 +274,7 @@
       <button id="btn-hard-reset" type="button" style="width:100%;padding:11px 16px;border:none;border-radius:9px;background:linear-gradient(135deg,#ef4444,#b91c1c);color:#fff;font-size:13px;font-weight:900;cursor:pointer;touch-action:manipulation;">XÓA CACHE &amp; TẢI LẠI</button>
     </div>
   </div>
+
   <script>
     (function () {
       window.__APEX_BOOTED__ = false;
@@ -299,9 +312,7 @@
         });
       };
 
-      if (resetBtn) {
-        resetBtn.addEventListener('click', window.__APEX_HARD_RESET__);
-      }
+      if (resetBtn) resetBtn.addEventListener('click', window.__APEX_HARD_RESET__);
 
       window.addEventListener('error', function (ev) {
         if (window.__APEX_BOOTED__) return;
@@ -337,7 +348,6 @@
         }, 3000);
       };
 
-      // Auto-reload once when a new Service Worker takes control so iPhone PWA always loads matched hashed assets
       if ('serviceWorker' in navigator) {
         var hadController = !!navigator.serviceWorker.controller;
         var reloading = false;

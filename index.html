@@ -6,11 +6,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#07090e" />
-  <title>APEX F1 3D — Multi-Track PBR Sim (v12)</title>
+  <title>APEX F1 3D — Multi-Track PBR Sim (v13)</title>
   <link rel="icon" type="image/png" href="./icon-192.png" />
-  <script type="module" crossorigin src="./assets/index-CXyx-Wou.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/three-BCBCGmbu.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-D8V_vrTY.css">
+  <script type="module" crossorigin src="./assets/index-CfVnQqTu.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/three-B7QGcJoO.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-DcCPZGaq.css">
 <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
 <body>
   <div id="stage">
@@ -176,9 +176,10 @@
     <div id="menu-overlay">
       <div class="menu-card">
         <div class="menu-header">
-          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v12 SIM</span></div>
+          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v13 SIM</span></div>
           <div class="menu-actions">
             <button id="btn-resume" class="resume-btn" type="button" style="display:none;">▶ TIẾP TỤC</button>
+            <button id="btn-open-online" class="online-btn" type="button">🌐 CHƠI ONLINE</button>
             <button id="btn-start-bot" class="bot-start-btn" type="button">AUTO-TEST BOT</button>
             <button id="btn-start-race" class="primary-btn" type="button">▶ XUẤT PHÁT</button>
           </div>
@@ -241,7 +242,95 @@
               <div class="toggle-row"><span>Phanh tự động (Brake Assist)</span><button id="tog-ba" class="toggle-btn" type="button">TẮT</button></div>
             </div>
             <div class="kbd-hint">PC: <b>W/S</b> Ga/Phanh (Giữ S để lùi) • <b>A/D</b> Lái • <b>E</b> ERS • <b>R</b> DRS • <b>L</b> Pit Lim • <b>1-5</b> Lốp • <b>C</b> Cam • <b>T</b> Bot</div>
-            <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready (v12 Multi-Track)</div>
+            <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready (v13 Online P2P)</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+
+    <!-- ONLINE MULTIPLAYER P2P LOBBY OVERLAY (v13 WebRTC PeerJS) -->
+    <div id="online-overlay" style="display:none;">
+      <div class="menu-card online-card">
+        <div class="menu-header">
+          <div class="menu-title"><span class="f1-badge">P2P</span> CHƠI ONLINE VỚI BẠN <span class="ver-tag">WEBRTC</span></div>
+          <div class="menu-actions">
+            <button id="btn-ol-close" class="secondary-btn" type="button">ĐÓNG</button>
+          </div>
+        </div>
+        <div id="ol-status" class="ol-status">Kết nối trực tiếp P2P — không cần tài khoản hay máy chủ</div>
+        <div id="ol-error" class="ol-error" style="display:none;"></div>
+
+        <div class="ol-profile-bar">
+          <label class="ol-field">
+            <span>TÊN TAY ĐUA</span>
+            <input id="ol-driver-name" type="text" maxlength="14" placeholder="VD: DUNG F1" autocomplete="off" />
+          </label>
+          <label class="ol-field">
+            <span>ĐỘI ĐUA / MÀU XE</span>
+            <select id="ol-team-select"></select>
+          </label>
+        </div>
+
+        <div id="ol-entry-view">
+          <div class="ol-entry-grid">
+            <div class="ol-panel">
+              <div class="sec-lbl">TẠO PHÒNG MỚI (CHỦ PHÒNG)</div>
+              <p class="ol-desc">Tạo mã phòng ngắn và gửi link mời cho bạn bè qua Zalo/Messenger.</p>
+              <button id="btn-ol-create" class="primary-btn ol-full-btn" type="button">🏁 TẠO PHÒNG</button>
+            </div>
+            <div class="ol-panel">
+              <div class="sec-lbl">VÀO PHÒNG BẰNG MÃ (KHÁCH)</div>
+              <div class="ol-join-row">
+                <input id="ol-room-input" type="text" maxlength="10" placeholder="VD: APEX-4821" autocomplete="off" />
+                <button id="btn-ol-join" class="online-btn" type="button">VÀO PHÒNG</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="ol-room-view" style="display:none;">
+          <div class="ol-room-bar">
+            <div class="ol-code-wrap">MÃ PHÒNG: <strong id="ol-room-code">APEX-0000</strong></div>
+            <div class="ol-room-btns">
+              <button id="btn-ol-copy" class="secondary-btn" type="button">📋 COPY LINK MỜI</button>
+              <button id="btn-ol-ready" class="bot-start-btn" type="button" style="display:none;">SẴN SÀNG</button>
+              <button id="btn-ol-start" class="primary-btn" type="button" style="display:none;">🏁 BẮT ĐẦU ĐUA</button>
+              <button id="btn-ol-leave" class="secondary-btn" type="button">RỜI PHÒNG</button>
+            </div>
+          </div>
+
+          <div class="ol-room-grid">
+            <div class="ol-panel">
+              <div class="sec-lbl">TAY ĐUA TRONG PHÒNG</div>
+              <div id="ol-players-list" class="ol-players-list"></div>
+            </div>
+            <div id="ol-host-settings" class="ol-panel">
+              <div class="sec-lbl">CẤU HÌNH CHẶNG ĐUA (CHỦ PHÒNG)</div>
+              <div class="chip-row" id="ol-track-chips">
+                <button class="chip active" data-ol-track="hanoi" type="button">Hà Nội (5.6km)</button>
+                <button class="chip" data-ol-track="apex_gp" type="button">Apex GP (4.5km)</button>
+              </div>
+              <div class="chip-row" id="ol-laps-chips">
+                <button class="chip" data-ol-laps="3" type="button">3 Lap</button>
+                <button class="chip active" data-ol-laps="5" type="button">5 Lap</button>
+                <button class="chip" data-ol-laps="10" type="button">10 Lap</button>
+              </div>
+              <div class="chip-row" id="ol-theme-chips">
+                <button class="chip active" data-ol-theme="night" type="button">Đêm</button>
+                <button class="chip" data-ol-theme="day" type="button">Ngày</button>
+                <button class="chip" data-ol-theme="rain" type="button">Mưa</button>
+                <button class="chip" data-ol-theme="sunset" type="button">Hoàng hôn</button>
+              </div>
+              <div class="chip-row" id="ol-bots-chips">
+                <button class="chip active" data-ol-bots="1" type="button">Điền Bot AI (10 xe)</button>
+                <button class="chip" data-ol-bots="0" type="button">Chỉ người chơi</button>
+              </div>
+              <div class="chip-row" id="ol-col-chips">
+                <button class="chip active" data-ol-col="light" type="button">Va chạm: Nhẹ</button>
+                <button class="chip" data-ol-col="ghost" type="button">Ghost chống lag</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>

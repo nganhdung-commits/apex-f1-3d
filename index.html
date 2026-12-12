@@ -6,9 +6,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#07090e" />
-  <title>APEX F1 3D — Modular PBR Sim (v7)</title>
+  <title>APEX F1 3D — Foundation PBR Sim (v8)</title>
   <link rel="icon" type="image/png" href="./icon-192.png" />
-  <script type="module" crossorigin src="./assets/index-AElEJ7VP.js"></script>
+  <script type="module" crossorigin src="./assets/index-CcoGhWSO.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/three-C7yOJud-.js">
   <link rel="stylesheet" crossorigin href="./assets/index-kLWC1lPX.css">
 <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
@@ -51,7 +51,7 @@
         <div id="hud-wing-tl" class="hud-glass">
           <span id="hud-wing-val">WING 100%</span>
           <span id="hud-tl-val">TL 0/3</span>
-          <span id="fuel-lbl">18.0kg</span>
+          <span id="fuel-lbl">13.5kg</span>
         </div>
         <div id="mfd-box" class="hud-glass">
           <span class="mfd-lbl">PIT:</span>
@@ -175,7 +175,7 @@
     <div id="menu-overlay">
       <div class="menu-card">
         <div class="menu-header">
-          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v7 PBR</span></div>
+          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v8 PBR</span></div>
           <div class="menu-actions">
             <button id="btn-resume" class="resume-btn" type="button" style="display:none;">▶ TIẾP TỤC</button>
             <button id="btn-start-bot" class="bot-start-btn" type="button">AUTO-TEST BOT</button>
@@ -211,6 +211,7 @@
               <button class="chip active" data-theme="sunset" type="button">Hoàng hôn</button>
               <button class="chip" data-theme="day" type="button">Ban ngày</button>
               <button class="chip" data-theme="night" type="button">Đua Đêm</button>
+              <button class="chip" data-theme="rain" type="button">Trời Mưa</button>
             </div>
           </div>
           <div class="menu-col">
@@ -240,6 +241,7 @@
         <div class="menu-header">
           <div id="results-title" class="menu-title">KẾT QUẢ CHẶNG ĐUA</div>
           <div class="menu-actions">
+            <button id="btn-start-main-race" class="primary-btn" type="button" style="display:none;background:linear-gradient(135deg,#00c853,#009624);">▶ VÀO ĐUA CHÍNH</button>
             <button id="btn-res-menu" class="secondary-btn" type="button">MENU</button>
             <button id="btn-res-restart" class="primary-btn" type="button">ĐUA LẠI</button>
           </div>

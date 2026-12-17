@@ -6,11 +6,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#07090e" />
-  <title>APEX F1 3D — Multi-Track PBR Sim (v14.0)</title>
+  <title>APEX F1 3D — Multi-Track PBR Sim (v14.1)</title>
   <link rel="icon" type="image/png" href="./icon-192.png" />
-  <script type="module" crossorigin src="./assets/index-gMGbJT83.js"></script>
+  <script type="module" crossorigin src="./assets/index-DFmOCttx.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/three-CaLfac9q.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-B3rdrjr1.css">
+  <link rel="stylesheet" crossorigin href="./assets/index-B3YNUqDN.css">
 <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
 <body>
   <div id="stage">
@@ -173,7 +173,7 @@
       </div>
     </div>
 
-    <!-- CUSTOM HUD LAYOUT EDITOR TOOLBAR (v14.0) -->
+    <!-- CUSTOM HUD LAYOUT EDITOR TOOLBAR (v14.1) -->
     <div id="hud-edit-bar" style="display:none;">
       <span id="hud-edit-selected">Chạm &amp; kéo nút để di chuyển</span>
       <label class="hud-edit-scale-wrap">
@@ -189,10 +189,11 @@
     <div id="menu-overlay">
       <div class="menu-card">
         <div class="menu-header">
-          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v14.0 SIM</span></div>
+          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v14.1 SIM</span></div>
           <div class="menu-actions">
             <button id="btn-resume" class="resume-btn" type="button" style="display:none;">▶ TIẾP TỤC</button>
             <button id="btn-open-online" class="online-btn" type="button">🌐 CHƠI ONLINE</button>
+            <button id="btn-open-replays" class="replay-btn" type="button">🎬 XEM LẠI</button>
             <button id="btn-start-bot" class="bot-start-btn" type="button">AUTO-TEST BOT</button>
             <button id="btn-start-race" class="primary-btn" type="button">▶ XUẤT PHÁT</button>
           </div>
@@ -256,7 +257,7 @@
               <div class="toggle-row"><span>Phanh tự động (Brake Assist)</span><button id="tog-ba" class="toggle-btn" type="button">TẮT</button></div>
             </div>
             <div class="kbd-hint">PC: <b>W/S</b> Ga/Phanh (Giữ S để lùi) • <b>A/D</b> Lái • <b>E</b> ERS • <b>R</b> DRS • <b>L</b> Pit Lim • <b>1-5</b> Lốp • <b>C</b> Cam • <b>T</b> Bot</div>
-            <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready (v14.0 Online P2P)</div>
+            <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready (v14.1 Online P2P)</div>
           </div>
         </div>
       </div>
@@ -359,6 +360,8 @@
           <div id="results-title" class="menu-title">KẾT QUẢ CHẶNG ĐUA</div>
           <div class="menu-actions">
             <button id="btn-start-main-race" class="primary-btn" type="button" style="display:none;background:linear-gradient(135deg,#00c853,#009624);">▶ VÀO ĐUA CHÍNH</button>
+            <button id="btn-res-replay" class="replay-btn" type="button" style="display:none;">🎬 XEM LẠI</button>
+            <button id="btn-res-save-replay" class="secondary-btn" type="button" style="display:none;">💾 LƯU VÁN ĐUA</button>
             <button id="btn-res-menu" class="secondary-btn" type="button">MENU</button>
             <button id="btn-res-restart" class="primary-btn" type="button">ĐUA LẠI</button>
           </div>
@@ -370,7 +373,48 @@
         </table>
       </div>
     </div>
-  </div>
+
+    <!-- REPLAY GALLERY OVERLAY (ZingSpeed-style Saved Races) -->
+    <div id="replay-gallery-overlay" style="display:none;">
+      <div class="menu-card replay-gallery-card">
+        <div class="menu-header">
+          <div class="menu-title">🎬 VÁN ĐUA ĐÃ LƯU (REPLAY)</div>
+          <div class="menu-actions">
+            <button id="btn-close-replays" class="secondary-btn" type="button">ĐÓNG</button>
+          </div>
+        </div>
+        <div id="replay-gallery-list" class="replay-gallery-list"></div>
+      </div>
+    </div>
+
+    <!-- REPLAY PLAYER BAR -->
+    <div id="replay-bar" class="hud-glass" style="display:none;">
+      <div class="rep-top-row">
+        <div class="rep-car-nav">
+          <button id="btn-rep-prev-car" class="rep-ctrl-btn" type="button">◀</button>
+          <span id="rep-car-label">P1 · 01 APX</span>
+          <button id="btn-rep-next-car" class="rep-ctrl-btn" type="button">▶</button>
+        </div>
+        <div class="rep-right-actions">
+          <button id="btn-rep-cam" class="rep-ctrl-btn" type="button">CHASE</button>
+          <button id="btn-rep-rec" class="rep-ctrl-btn rep-rec-btn" type="button">⏺ QUAY VIDEO</button>
+          <button id="btn-rep-hide-ui" class="rep-ctrl-btn" type="button">👁 ẨN UI</button>
+          <button id="btn-rep-exit" class="rep-ctrl-btn rep-exit-btn" type="button">✕ THOÁT</button>
+        </div>
+      </div>
+      <div class="rep-bottom-row">
+        <button id="btn-rep-rew" class="rep-ctrl-btn" type="button">⏮ -5s</button>
+        <button id="btn-rep-play" class="rep-ctrl-btn rep-play-btn" type="button">⏸</button>
+        <button id="btn-rep-fwd" class="rep-ctrl-btn" type="button">+5s ⏭</button>
+        <button id="btn-rep-speed" class="rep-ctrl-btn" type="button">1×</button>
+        <input id="rep-timeline" type="range" min="0" max="10" step="0.05" value="0" />
+        <span id="rep-time">00:00 / 00:00</span>
+      </div>
+    </div>
+    <button id="btn-rep-restore-ui" class="hud-glass" type="button" style="display:none;">👁 HIỆN ĐIỀU KHIỂN</button>
+    <div id="rep-toast" class="hud-glass" style="display:none;"></div>
+
+    </div>
 
   <!-- BOOT SELF-RESCUE & ERROR BANNER (works even if CSS/JS modules fail) -->
   <div id="boot-error-banner" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(7,9,14,0.92);color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;align-items:center;justify-content:center;padding:18px;pointer-events:auto;touch-action:manipulation;">

@@ -288,72 +288,72 @@ export function createEnvironment(scene, renderer, assets) {
 
     if (isNight) {
       uniforms.uSunDir.value.set(-0.2, -0.35, -0.8).normalize();
-      uniforms.uLowCol.value.setRGB(0.05, 0.08, 0.15);
-      uniforms.uMidCol.value.setRGB(0.025, 0.04, 0.1);
-      uniforms.uZenCol.value.setRGB(0.01, 0.018, 0.05);
+      uniforms.uLowCol.value.setRGB(0.06, 0.1, 0.2);
+      uniforms.uMidCol.value.setRGB(0.03, 0.05, 0.13);
+      uniforms.uZenCol.value.setRGB(0.012, 0.022, 0.06);
       uniforms.uNight.value = 1;
-      scene.fog.color.setHex(0x04070e);
-      scene.fog.density = 0.0012;
-      scene.background = assets.hdriNight ? assets.hdriNight.background : new THREE.Color(0x02040a);
+      scene.fog.color.setHex(0x050914);
+      scene.fog.density = 0.00085;
+      scene.background = assets.hdriNight ? assets.hdriNight.background : new THREE.Color(0x030612);
       skyMesh.visible = !assets.hdriNight;
-      sunLight.color.setHex(0x8ab7ff);
-      sunLight.intensity = 0.68;
-      hemiLight.color.setHex(0x26375e);
-      hemiLight.groundColor.setHex(0x05070d);
-      hemiLight.intensity = 0.22;
-      fillLight.intensity = 0.14;
-      renderer.toneMappingExposure = 0.95;
+      sunLight.color.setHex(0x93c5fd);
+      sunLight.intensity = 0.85;
+      hemiLight.color.setHex(0x334b7d);
+      hemiLight.groundColor.setHex(0x070a12);
+      hemiLight.intensity = 0.34;
+      fillLight.intensity = 0.22;
+      renderer.toneMappingExposure = 1.04;
     } else if (isRain) {
       uniforms.uSunDir.value.set(-0.35, 0.45, -0.52).normalize();
-      uniforms.uLowCol.value.setRGB(0.34, 0.4, 0.48);
-      uniforms.uMidCol.value.setRGB(0.22, 0.28, 0.36);
-      uniforms.uZenCol.value.setRGB(0.13, 0.17, 0.24);
-      uniforms.uNight.value = 0.72;
+      uniforms.uLowCol.value.setRGB(0.38, 0.45, 0.54);
+      uniforms.uMidCol.value.setRGB(0.25, 0.31, 0.4);
+      uniforms.uZenCol.value.setRGB(0.15, 0.2, 0.28);
+      uniforms.uNight.value = 0.68;
       scene.fog.color.setHex(0x475569);
-      scene.fog.density = 0.0019;
+      scene.fog.density = 0.0016;
       scene.background = new THREE.Color(0x334155);
       skyMesh.visible = true;
-      sunLight.color.setHex(0xcbd5e1);
-      sunLight.intensity = 1.15;
-      hemiLight.color.setHex(0x94a3b8);
+      sunLight.color.setHex(0xe2e8f0);
+      sunLight.intensity = 1.3;
+      hemiLight.color.setHex(0xa3b3c6);
       hemiLight.groundColor.setHex(0x1e293b);
-      hemiLight.intensity = 0.72;
-      fillLight.intensity = 0.32;
-      renderer.toneMappingExposure = 0.98;
+      hemiLight.intensity = 0.82;
+      fillLight.intensity = 0.38;
+      renderer.toneMappingExposure = 1.04;
     } else if (isDay) {
       uniforms.uSunDir.value.set(-0.35, 0.78, -0.52).normalize();
-      uniforms.uLowCol.value.setRGB(0.76, 0.89, 0.98);
-      uniforms.uMidCol.value.setRGB(0.45, 0.72, 0.96);
-      uniforms.uZenCol.value.setRGB(0.14, 0.42, 0.84);
+      uniforms.uLowCol.value.setRGB(0.82, 0.93, 1.0);
+      uniforms.uMidCol.value.setRGB(0.48, 0.76, 0.98);
+      uniforms.uZenCol.value.setRGB(0.16, 0.46, 0.88);
       uniforms.uNight.value = 0;
-      scene.fog.color.setHex(0xc8e4f4);
-      scene.fog.density = 0.0005;
-      scene.background = assets.hdriDay ? assets.hdriDay.background : new THREE.Color(0x87b8e8);
+      scene.fog.color.setHex(0xd4ecfa);
+      scene.fog.density = 0.00038;
+      scene.background = assets.hdriDay ? assets.hdriDay.background : new THREE.Color(0x93c5fd);
       skyMesh.visible = !assets.hdriDay;
-      sunLight.color.setHex(0xfffaf0);
-      sunLight.intensity = 2.85;
+      sunLight.color.setHex(0xfffdf5);
+      sunLight.intensity = 3.15;
       hemiLight.color.setHex(0xe0f2fe);
-      hemiLight.groundColor.setHex(0x3b492f);
-      hemiLight.intensity = 1.02;
-      fillLight.intensity = 0.52;
-      renderer.toneMappingExposure = 1.06;
+      hemiLight.groundColor.setHex(0x465836);
+      hemiLight.intensity = 1.15;
+      fillLight.intensity = 0.58;
+      renderer.toneMappingExposure = 1.1;
     } else {
-      uniforms.uSunDir.value.set(-0.62, 0.24, -0.74).normalize();
-      uniforms.uLowCol.value.setRGB(0.98, 0.74, 0.45);
-      uniforms.uMidCol.value.setRGB(0.76, 0.72, 0.68);
-      uniforms.uZenCol.value.setRGB(0.2, 0.42, 0.7);
+      uniforms.uSunDir.value.set(-0.62, 0.28, -0.74).normalize();
+      uniforms.uLowCol.value.setRGB(1.0, 0.78, 0.48);
+      uniforms.uMidCol.value.setRGB(0.78, 0.76, 0.74);
+      uniforms.uZenCol.value.setRGB(0.24, 0.48, 0.78);
       uniforms.uNight.value = 0;
-      scene.fog.color.setHex(0xd9c8b2);
-      scene.fog.density = 0.00075;
-      scene.background = assets.hdriDay ? assets.hdriDay.background : new THREE.Color(0xd9c4a3);
+      scene.fog.color.setHex(0xe6d3ba);
+      scene.fog.density = 0.00048;
+      scene.background = assets.hdriDay ? assets.hdriDay.background : new THREE.Color(0xe2ceb2);
       skyMesh.visible = !assets.hdriDay;
-      sunLight.color.setHex(0xffe3a2);
-      sunLight.intensity = 2.55;
-      hemiLight.color.setHex(0xffeeb0);
-      hemiLight.groundColor.setHex(0x3b492f);
-      hemiLight.intensity = 0.9;
-      fillLight.intensity = 0.46;
-      renderer.toneMappingExposure = 1.12;
+      sunLight.color.setHex(0xffebb8);
+      sunLight.intensity = 2.85;
+      hemiLight.color.setHex(0xfff3c4);
+      hemiLight.groundColor.setHex(0x435235);
+      hemiLight.intensity = 1.05;
+      fillLight.intensity = 0.54;
+      renderer.toneMappingExposure = 1.16;
     }
 
     scene.environment = getThemeEnvMap(theme);
@@ -362,9 +362,10 @@ export function createEnvironment(scene, renderer, assets) {
     rain.setQuality(quality);
 
     if (assets.materials.asphalt) {
-      assets.materials.asphalt.roughness = isRain ? 0.22 : 0.86;
-      assets.materials.asphalt.metalness = isRain ? 0.18 : 0.04;
-      assets.materials.asphalt.color.setHex(isRain ? 0x8fa3b8 : 0xffffff);
+      assets.materials.asphalt.roughness = isRain ? 0.18 : isNight ? 0.46 : 0.84;
+      assets.materials.asphalt.metalness = isRain ? 0.24 : isNight ? 0.1 : 0.04;
+      assets.materials.asphalt.envMapIntensity = isRain ? 1.45 : isNight ? 1.1 : 0.7;
+      assets.materials.asphalt.color.setHex(isRain ? 0x94a8bd : 0xffffff);
       assets.materials.asphalt.needsUpdate = true;
     }
 

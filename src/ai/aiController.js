@@ -229,6 +229,7 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
     let desiredLat = track.optOffsets[targetIdx] * 0.85 + car.aiLaneBias * 0.22;
     const checkAhead = metersToNorm(85, track);
     const checkSide = metersToNorm(14, track);
+    const defendDist = metersToNorm(Math.max(12, speed * 0.5), track);
     let avoid = 0;
 
     for (let i = 0; i < cars.length; i++) {
@@ -237,24 +238,35 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
       const aheadN = normDiff(other.sNorm, car.sNorm);
       const behindN = normDiff(car.sNorm, other.sNorm);
       const sideBySide = aheadN < checkSide || behindN < checkSide;
+
+      // Inside-line defense when challenged < 0.5s behind
+      if (behindN > 0.0002 && behindN < defendDist && Math.abs(track.curvatures[(idx + 12) % n]) > 0.002) {
+        const insideSign = track.optOffsets[targetIdx] !== 0 ? Math.sign(track.optOffsets[targetIdx]) : 1;
+        avoid = insideSign * 1.25;
+      }
+
       if ((aheadN > 0.0004 && aheadN < checkAhead) || sideBySide) {
         const dLat = other.lateral - car.lateral;
-        const minGap = other.controllerType === 'local' ? 2.6 : 2.35;
-        if (Math.abs(dLat) < minGap) {
+        const minGap = other.controllerType === 'local' ? 2.3 : 2.05;
+        if (aheadN > metersToNorm(26, track) && aheadN < metersToNorm(62, track) && Math.abs(angleErr) < 0.14) {
+          // Draft behind car ahead on straight
+          avoid = Math.max(-1.6, Math.min(1.6, (other.lateral - desiredLat) * 0.75));
+          break;
+        } else if (Math.abs(dLat) < minGap) {
           const roomR = maxOffset - other.lateral;
           const roomL = other.lateral - -maxOffset;
           let dir = dLat < 0 ? 1 : -1;
           if (!track.hasCustomPitSpline && track.isInPitRange(targetS)) dir = 1;
           else if (dir > 0 && roomR < 2 && roomL >= 2) dir = -1;
           else if (dir < 0 && roomL < 2 && roomR >= 2) dir = 1;
-          avoid = dir * 1.8;
+          avoid = dir * 2.25;
           break;
         }
       }
     }
 
-    car.aiAvoid += (avoid - car.aiAvoid) * Math.min(1, dt * 5.2);
-    car.aiAvoid = Math.max(-1.8, Math.min(1.8, car.aiAvoid));
+    car.aiAvoid += (avoid - car.aiAvoid) * Math.min(1, dt * 5.8);
+    car.aiAvoid = Math.max(-2.25, Math.min(2.25, car.aiAvoid));
     desiredLat = Math.max(-maxOffset, Math.min(maxOffset, desiredLat + car.aiAvoid));
 
     if (wantPit && distToPitStart < 140) {
@@ -287,7 +299,11 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
     }
 
     const paceFac = estimateTirePaceFactor(car, isRain);
-    targetSpd = minRecSpd * Math.min(1, car.skill) * paceFac * 0.86 * edgeSlow;
+    const diff = settings.aiDifficulty || 'pro';
+    const diffMult = diff === 'rookie' ? 0.82 : diff === 'ace' ? 0.95 : diff === 'legend' ? 1.0 : 0.89;
+    const cornerSafeMult = minRecSpd < 42 ? Math.min(diffMult, 0.87) : diffMult;
+    const finalMult = car.controllerType === 'local' && settings.autoTestBot ? Math.min(cornerSafeMult, 0.86) : cornerSafeMult;
+    targetSpd = minRecSpd * Math.min(1, car.skill) * paceFac * finalMult * edgeSlow;
 
     if (wantPit && distToPitStart < 220) {
       const distLim = distToPitStart + (track.pitTotalLength || 680) * pitLimStart;

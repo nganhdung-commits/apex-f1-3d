@@ -73,6 +73,7 @@ export function createHudUi() {
   let lastQualiMs = 0;
   let lastTowerMs = 0;
   let lastRadarMs = 0;
+  let prevDrsAvail = false;
 
   function showBanner(text, duration = 2.2, color = '#ffffff') {
     if (!els.banner) return;
@@ -82,9 +83,14 @@ export function createHudUi() {
     bannerTimer = duration;
   }
 
-  function update(car, raceState, standings, track, dt, nowMs, allCars = null) {
+  function update(car, raceState, standings, track, dt, nowMs, allCars = null, onDrsReadyBeep = null) {
     if (!car) return;
     const kmh = Math.round(Math.abs(car.speed) * 3.6);
+
+    if (car.drsAvail && !prevDrsAvail && car.controllerType === 'local') {
+      onDrsReadyBeep?.();
+    }
+    prevDrsAvail = !!car.drsAvail;
 
     if (bannerTimer > 0) {
       bannerTimer -= dt;
@@ -102,7 +108,9 @@ export function createHudUi() {
     }
 
     if (els.speedLines) {
-      const op = !car.inReverse && kmh > 250 ? Math.min(0.42, (kmh - 250) / 240) : 0;
+      const highSpd = !car.inReverse && kmh > 280 ? (kmh - 280) / 140 : 0;
+      const boostBoost = !car.inReverse && kmh > 140 && (car.drsActive || car.ersActive) ? 0.22 : 0;
+      const op = Math.min(0.48, highSpd + boostBoost);
       els.speedLines.style.opacity = op.toFixed(2);
     }
 

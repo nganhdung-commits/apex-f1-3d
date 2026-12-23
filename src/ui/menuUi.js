@@ -37,6 +37,10 @@ export function createMenuUi(settings, callbacks) {
     settings.carCount = Number(val) || 10;
     callbacks.onSettingChanged?.('carCount', settings.carCount);
   });
+  bindChipGroup('diff-chips', 'diff', (val) => {
+    settings.aiDifficulty = val || 'pro';
+    callbacks.onSettingChanged?.('aiDifficulty', settings.aiDifficulty);
+  });
   bindChipGroup('quality-chips', 'quality', (val) => {
     settings.quality = val;
     callbacks.onQualityChange?.(val);

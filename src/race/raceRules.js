@@ -25,14 +25,14 @@ export function updateCarDrs(car, brake, speed, allCars, track, raceState, setti
     car.drsDetected = new Array(zones.length).fill(false);
   }
 
-  const detectWin = Math.max(0.008, metersToNorm(65, track));
+  const detectWin = Math.max(0.012, metersToNorm(85, track));
   if (raceState.phase === 'racing' && !car.inPitLane && car.lap >= 2 && raceState.sessionMode === 'race') {
     for (let i = 0; i < zones.length; i++) {
       const detS = zones[i].detectS;
       if (Math.min(normDiff(car.sNorm, detS), normDiff(detS, car.sNorm)) < detectWin) {
         const gap = computeGapAheadSeconds(car, allCars, track);
         car.drsGapAhead = gap;
-        car.drsDetected[i] = gap <= 1;
+        car.drsDetected[i] = gap <= 1.5;
       }
     }
   } else if (car.lap < 2) {
@@ -48,9 +48,16 @@ export function updateCarDrs(car, brake, speed, allCars, track, raceState, setti
   }
 
   let avail = false;
-  if (raceState.phase === 'racing' && !car.inPitLane && activeZoneIdx >= 0 && kmh >= 120) {
-    if (raceState.sessionMode === 'quali') avail = true;
-    else if (car.lap >= 2) avail = !!car.drsDetected[activeZoneIdx];
+  if (raceState.phase === 'racing' && !car.inPitLane && activeZoneIdx >= 0 && kmh >= 115) {
+    if (raceState.sessionMode === 'quali') {
+      avail = true;
+    } else if (car.lap >= 2) {
+      if (!car.drsDetected[activeZoneIdx]) {
+        const liveGap = computeGapAheadSeconds(car, allCars, track);
+        if (liveGap <= 1.5) car.drsDetected[activeZoneIdx] = true;
+      }
+      avail = !!car.drsDetected[activeZoneIdx];
+    }
   }
 
   car.drsAvail = avail;

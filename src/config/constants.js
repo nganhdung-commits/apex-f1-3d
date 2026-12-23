@@ -1,0 +1,210 @@
+export const FIXED_DT = 1 / 120;
+export const MAX_FRAME_DT = 0.1;
+
+export const CAR_SPEC = {
+  wheelRadius: 0.36,
+  wheelbase: 3.34,
+  frontAxleZ: 1.78,
+  rearAxleZ: 1.56,
+  halfTrackWidth: 0.92,
+  cgHeight: 0.34,
+  brakeBiasFront: 0.56,
+  pitSpeedLimit: 22.22,
+  idleRpm: 4200,
+  maxRpm: 15000,
+  finalDrive: 4.72,
+  gearRatios: [0, 3.1, 2.46, 2, 1.66, 1.41, 1.23, 1.1, 1],
+  compounds: {
+    soft: {
+      name: 'SOFT',
+      short: 'S',
+      hex: 0xd92626,
+      color: '#ff3b30',
+      grip: 1.07,
+      raceLifeFrac: 0.62,
+      optLow: 88,
+      optHigh: 106,
+    },
+    medium: {
+      name: 'MEDIUM',
+      short: 'M',
+      hex: 0xe5b91a,
+      color: '#ffd600',
+      grip: 1,
+      raceLifeFrac: 0.94,
+      optLow: 85,
+      optHigh: 104,
+    },
+    hard: {
+      name: 'HARD',
+      short: 'H',
+      hex: 0xd8dce2,
+      color: '#f5f7fa',
+      grip: 0.94,
+      raceLifeFrac: 1.38,
+      optLow: 82,
+      optHigh: 102,
+    },
+    inter: {
+      name: 'INTER',
+      short: 'I',
+      hex: 0x16a34a,
+      color: '#22c55e',
+      grip: 0.91,
+      raceLifeFrac: 0.8,
+      optLow: 75,
+      optHigh: 96,
+    },
+    wet: {
+      name: 'WET',
+      short: 'W',
+      hex: 0x2563eb,
+      color: '#3b82f6',
+      grip: 0.86,
+      raceLifeFrac: 0.96,
+      optLow: 68,
+      optHigh: 90,
+    },
+  },
+};
+
+export const TEAMS = [
+  { id: 'apex', name: 'Apex GP', driver: 'YOU', color: 0xe10600, accent: 0xf8fafc, skill: 1 },
+  { id: 'rbr', name: 'Red Bull', driver: 'VER', color: 0x1e3b8a, accent: 0xfacc15, skill: 1.015 },
+  { id: 'fer', name: 'Ferrari', driver: 'LEC', color: 0xc80f2e, accent: 0xfef08a, skill: 1.005 },
+  { id: 'mcl', name: 'McLaren', driver: 'NOR', color: 0xf97316, accent: 0x111827, skill: 1.008 },
+  { id: 'mer', name: 'Mercedes', driver: 'HAM', color: 0x14b8a6, accent: 0xe2e8f0, skill: 0.998 },
+  { id: 'ast', name: 'Aston Martin', driver: 'ALO', color: 0x047857, accent: 0xa3e635, skill: 0.985 },
+  { id: 'alp', name: 'Alpine', driver: 'GAS', color: 0x2563eb, accent: 0xf472b6, skill: 0.975 },
+  { id: 'wil', name: 'Williams', driver: 'ALB', color: 0x0284c7, accent: 0x38bdf8, skill: 0.97 },
+  { id: 'rb', name: 'VCARB', driver: 'TSU', color: 0x1d4ed8, accent: 0xf8fafc, skill: 0.968 },
+  { id: 'haa', name: 'Haas', driver: 'HUL', color: 0xe2e8f0, accent: 0xdc2626, skill: 0.962 },
+  { id: 'sau', name: 'Kick Sauber', driver: 'BOT', color: 0x22c55e, accent: 0x111827, skill: 0.958 },
+  { id: 'and', name: 'Andretti GP', driver: 'COL', color: 0x9333ea, accent: 0xf8fafc, skill: 0.954 },
+];
+
+export const APEX_GP_TRACK = {
+  id: 'apex_gp',
+  name: 'Apex International GP',
+  shortName: 'APEX GP (4.5 km)',
+  country: 'Grand Prix',
+  type: 'circuit',
+  trackWidth: 15,
+  runoffLeft: 14.5,
+  runoffRight: 14.5,
+  runoffWidth: 32,
+  totalLaps: 5,
+  defaultTheme: 'sunset',
+  pitRange: {
+    startS: 0.018,
+    endS: 0.168,
+    boxS: 0.095,
+    lateralOffset: -17.5,
+    width: 13,
+  },
+  drsZones: [
+    { detectS: 0.86, startS: 0.935, endS: 0.095 },
+    { detectS: 0.42, startS: 0.48, endS: 0.635 },
+  ],
+  controlPoints: [
+    [0, 0, 0],
+    [0, 0, -302],
+    [10, 0.3, -604],
+    [80, 1.9, -850],
+    [261, 4.8, -967],
+    [486, 8.6, -921],
+    [635, 11.8, -762],
+    [691, 10.6, -527],
+    [583, 7.4, -333],
+    [466, 5.7, -169],
+    [548, 6.9, 56],
+    [732, 9.4, 230],
+    [773, 8.6, 486],
+    [614, 5.9, 676],
+    [358, 4.1, 711],
+    [154, 2.9, 635],
+    [46, 2, 568],
+    [-97, 0.8, 471],
+    [-104, 0.1, 246],
+    [-27, 0, 107],
+  ],
+};
+
+const HANOI_SCALE = 0.829;
+const HANOI_RAW_POINTS = [
+  [0, 0, 0], [24, 0, 155], [44, 0, 256], [78, 0, 336], [126, 0.1, 338],
+  [162, 0.15, 318], [198, 0.2, 336], [220, 0.4, 392], [202, 0.5, 448], [152, 0.45, 464],
+  [102, 0.4, 436], [48, 0.2, 446], [-180, 0, 492], [-450, 0, 550], [-695, 0, 600],
+  [-755, 0, 582], [-814, 0, 594], [-850, 0, 648], [-812, 0, 704], [-744, 0, 686],
+  [-460, 0, 614], [-180, 0, 550], [85, 0.2, 496], [370, 0.5, 564], [675, 0.8, 646],
+  [980, 1, 738], [1240, 0.8, 830], [1326, 0.5, 868], [1370, 0.4, 830], [1308, 0.5, 766],
+  [985, 0.8, 672], [685, 0.6, 580], [385, 0.4, 496], [284, 0.3, 456], [298, 0.6, 376],
+  [292, 0.9, 294], [322, 1.2, 214], [294, 1.5, 138], [274, 1.8, 65], [198, 2, -5],
+  [194, 1.8, -98], [222, 1.4, -182], [154, 0.9, -242], [124, 0.5, -320], [122, 0.2, -408],
+  [62, 0.1, -432], [-24, 0, -382], [-48, 0, -305], [-24, 0, -155],
+];
+
+const HANOI_PIT_POINTS = [
+  [122, 0.85, -206], [94, 0.55, -248], [52, 0.25, -264], [10, 0.08, -242],
+  [-6.5, 0, -182], [1.5, 0, -126], [19.5, 0, -3], [37.5, 0, 120],
+  [56, 0.05, 194], [92, 0.12, 236], [134, 0.18, 258], [164, 0.2, 276],
+];
+
+export const HANOI_TRACK = {
+  id: 'hanoi',
+  name: 'Hanoi Street Circuit',
+  shortName: 'HÀ NỘI (5.6 km)',
+  country: 'Vietnam',
+  type: 'street',
+  trackWidth: 14.5,
+  runoffLeft: 2.8,
+  runoffRight: 2.8,
+  runoffWidth: 20.1,
+  totalLaps: 5,
+  defaultTheme: 'night',
+  pitRange: {
+    hasCustomPitSpline: true,
+    startS: 0.892,
+    endS: 0.072,
+    boxS: 0.996,
+    boxFrac: 0.54,
+    lateralOffset: -19.5,
+    width: 11.2,
+  },
+  pitControlPoints: HANOI_PIT_POINTS,
+  drsZones: [
+    { detectS: 0.375, startS: 0.415, endS: 0.568 },
+    { detectS: 0.922, startS: 0.952, endS: 0.042 },
+    { detectS: 0.095, startS: 0.125, endS: 0.212 },
+  ],
+  controlPoints: HANOI_RAW_POINTS.map(([x, y, z]) => [
+    Math.round(x * HANOI_SCALE * 10) / 10,
+    y,
+    Math.round(z * HANOI_SCALE * 10) / 10,
+  ]),
+};
+
+export const TRACKS = {
+  apex_gp: APEX_GP_TRACK,
+  hanoi: HANOI_TRACK,
+};
+
+export function getTrackConfig(id) {
+  return TRACKS[id] || APEX_GP_TRACK;
+}
+
+export function wrapNorm(s) {
+  return ((s % 1) + 1) % 1;
+}
+
+export function normDiff(a, b) {
+  return (((a - b) % 1) + 1) % 1;
+}
+
+export function metersToSamples(meters, track) {
+  return Math.max(1, Math.round(meters / Math.max(0.5, track.sampleSpacing || 3.8)));
+}
+
+export function metersToNorm(meters, track) {
+  return meters / Math.max(1, track.totalLength || 4500);
+}

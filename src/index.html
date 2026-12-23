@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#07090e" />
+  <title>APEX F1 3D — Multi-Track PBR Sim (v14.1)</title>
+  <link rel="icon" type="image/png" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles/main.css" />
+  <script type="module" src="./main.js"></script></head>
+<body>
+  <div id="stage">
+    <canvas id="gl-canvas"></canvas>
+    <div id="cinema-vignette"></div>
+    <div id="speed-lines"></div>
+
+    <!-- NON-BLOCKING PORTRAIT SUGGESTION BANNER -->
+    <div id="portrait-banner" class="hud-glass" style="display:none;">
+      <div class="pb-text">
+        <strong>Xoay ngang điện thoại</strong> để góc nhìn F1 rộng &amp; thao tác chuẩn nhất
+      </div>
+      <button id="btn-play-portrait" class="pb-btn" type="button">Chơi dọc luôn</button>
+    </div>
+
+    <div id="hud">
+      <!-- TOP LEFT: Position, Lap, Timing, Sectors, Telemetry, MFD, Flags & Penalty -->
+      <div id="hud-top-left">
+        <div id="pos-lap-box" class="hud-glass">
+          <div class="stat-col"><span class="hud-lbl">POS</span><span id="hud-pos" class="hud-big">1/10</span></div>
+          <div class="stat-div"></div>
+          <div class="stat-col"><span class="hud-lbl">LAP</span><span id="hud-lap" class="hud-big">1/5</span></div>
+          <div class="stat-div"></div>
+          <div id="hud-sectors">
+            <span id="sec-1" class="sec-chip">S1</span>
+            <span id="sec-2" class="sec-chip">S2</span>
+            <span id="sec-3" class="sec-chip">S3</span>
+          </div>
+        </div>
+        <div id="lap-time-box" class="hud-glass">
+          <span id="hud-laptime">0:00.000</span>
+          <span id="hud-bestlap">BEST --:--.---</span>
+        </div>
+        <div id="hud-telemetry-strip" class="hud-glass">
+          <span id="hud-delta">Δ --.---s</span>
+          <span id="hud-gaps">LIGHTS WAIT</span>
+        </div>
+        <div id="hud-wing-tl" class="hud-glass">
+          <span id="hud-wing-val">WING 100%</span>
+          <span id="hud-tl-val">TL 0/3</span>
+          <span id="fuel-lbl">49.5kg</span>
+        </div>
+        <div id="mfd-box" class="hud-glass">
+          <span class="mfd-lbl">PIT:</span>
+          <button class="mfd-btn active soft" data-mfd="soft" type="button">1·S</button>
+          <button class="mfd-btn medium" data-mfd="medium" type="button">2·M</button>
+          <button class="mfd-btn hard" data-mfd="hard" type="button">3·H</button>
+          <button class="mfd-btn inter" data-mfd="inter" type="button">4·I</button>
+          <button class="mfd-btn wet" data-mfd="wet" type="button">5·W</button>
+          <button id="btn-pitlim" type="button" title="Pit Limiter (L)">L·PIT</button>
+        </div>
+        <div id="pit-limiter-badge">PIT LIMITER 80 KM/H</div>
+        <div id="penalty-badge">+5.0s PENALTY</div>
+        <div id="blue-flag-badge">BLUE FLAG — NHƯỜNG ĐƯỜNG</div>
+      </div>
+
+      <!-- TOP CENTER: FIA 5-Red Lights Out + Race Banner + DIAG -->
+      <div id="hud-top-center">
+        <div id="start-lights" class="hud-glass">
+          <div class="light-pod"></div><div class="light-pod"></div><div class="light-pod"></div><div class="light-pod"></div><div class="light-pod"></div>
+        </div>
+        <div id="race-banner" class="hud-glass"></div>
+        <div id="pit-entry-hud-badge">◀ PIT ENTRY (150m)</div>
+        <div id="diag-panel" class="hud-glass">
+          <div class="diag-head">
+            <span>CHẨN ĐOÁN • 120HZ SIM</span>
+            <span id="diag-status" style="color:#00e676;">STABLE</span>
+          </div>
+          <div class="diag-grid">
+            <div class="diag-row"><span class="diag-k">FPS:</span><span id="d-fps" class="diag-v">60.0</span></div>
+            <div class="diag-row"><span class="diag-k">1%L:</span><span id="d-low" class="diag-v">60.0</span></div>
+            <div class="diag-row"><span class="diag-k">PEAK:</span><span id="d-peak" class="diag-v">0</span></div>
+            <div class="diag-row"><span class="diag-k">CALLS:</span><span id="d-calls" class="diag-v">0</span></div>
+            <div class="diag-row"><span class="diag-k">LAT G:</span><span id="d-latg" class="diag-v">0.0G</span></div>
+            <div class="diag-row"><span class="diag-k">BRK G:</span><span id="d-brkg" class="diag-v">0.0G</span></div>
+            <div class="diag-row"><span class="diag-k">SLIP:</span><span id="d-slip" class="diag-v">0.0°</span></div>
+            <div class="diag-row"><span class="diag-k">NaN:</span><span id="d-nan" class="diag-v" style="color:#00e676;">0</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TOP RIGHT: Quick Actions + FPS Tag + Minimap + Q1 Live Timing -->
+      <div id="hud-top-right">
+        <div id="quick-btns">
+          <button id="btn-rot-toggle" class="hud-btn" type="button" style="display:none;">XOAY</button>
+          <button id="btn-cam" class="hud-btn" type="button">T-CAM</button>
+          <button id="btn-ctrl" class="hud-btn" type="button">TRƯỢT</button>
+          <button id="btn-bot" class="hud-btn" type="button">BOT</button>
+          <button id="btn-diag" class="hud-btn" type="button">DIAG</button>
+          <button id="btn-sfx" class="hud-btn" type="button">SFX</button>
+          <button id="btn-menu" class="hud-btn" type="button">MENU</button>
+        </div>
+        <div id="fps-tag" class="hud-glass">60 FPS • 1%L 60</div>
+        <div id="minimap-wrap" class="hud-glass">
+          <canvas id="minimap" width="120" height="86"></canvas>
+        </div>
+        <div id="quali-board" class="hud-glass">
+          <div class="qb-head">Q1 LIVE TIMING</div>
+          <div id="qb-rows"></div>
+        </div>
+      </div>
+
+      <!-- PIT STOP PROGRESS -->
+      <div id="pit-panel" class="hud-glass">
+        <div id="pit-title">PIT STOP ĐANG THỰC HIỆN</div>
+        <div id="pit-sub">THAY LỐP &amp; TRẢ ÁN PHẠT...</div>
+        <div id="pit-progress-bg"><div id="pit-progress-fill"></div></div>
+      </div>
+
+      <!-- BOTTOM LEFT: Steering Slider / Buttons / Tilt -->
+      <div id="controls-left">
+        <div id="steer-slider-pad">
+          <div id="steer-track"></div>
+          <div id="steer-knob">LÁI</div>
+        </div>
+        <div id="steer-buttons-pad">
+          <button id="btn-steer-l" class="steer-btn" type="button">◀</button>
+          <button id="btn-steer-r" class="steer-btn" type="button">▶</button>
+        </div>
+        <div id="tilt-indicator" class="hud-glass">GYRO: NGHIÊNG MÁY</div>
+      </div>
+
+      <!-- BOTTOM CENTER: F1 Digital Telemetry Dash -->
+      <div id="hud-dash" class="hud-glass">
+        <div id="rpm-leds"></div>
+        <div class="dash-main">
+          <div class="dash-tires">
+            <span id="dash-driver" class="dash-mini">01 APEX</span>
+            <div class="tire-bars">
+              <div class="t-bar"><div id="tf-0" class="t-fill"></div></div>
+              <div class="t-bar"><div id="tf-1" class="t-fill"></div></div>
+              <div class="t-bar"><div id="tf-2" class="t-fill"></div></div>
+              <div class="t-bar"><div id="tf-3" class="t-fill"></div></div>
+            </div>
+            <span id="tire-temp-lbl">84°C</span>
+          </div>
+          <div class="dash-center">
+            <span id="speed-display">0</span>
+            <span id="gear-display">N</span>
+            <span class="dash-unit">km/h</span>
+          </div>
+          <div class="dash-ers">
+            <div class="ers-row"><span class="ers-lbl">ERS</span><span id="ers-pct">100%</span></div>
+            <div class="ers-bg"><div id="ers-fill"></div></div>
+            <span id="drs-ind">DRS</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- BOTTOM RIGHT: ERS/DRS + Pedals -->
+      <div id="controls-right">
+        <div id="boost-row">
+          <button id="btn-ers" class="boost-btn" type="button">ERS</button>
+          <button id="btn-drs" class="boost-btn" type="button">DRS</button>
+        </div>
+        <div id="pedal-row">
+          <button id="btn-brake" class="pedal-btn brake" type="button">PHANH</button>
+          <button id="btn-gas" class="pedal-btn gas" type="button">GA</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CUSTOM HUD LAYOUT EDITOR TOOLBAR (v14.1) -->
+    <div id="hud-edit-bar" style="display:none;">
+      <span id="hud-edit-selected">Chạm &amp; kéo nút để di chuyển</span>
+      <label class="hud-edit-scale-wrap">
+        <span>Cỡ:</span>
+        <input id="hud-edit-scale" type="range" min="70" max="135" step="5" value="100" />
+        <span id="hud-edit-scale-val">100%</span>
+      </label>
+      <button id="btn-hud-edit-reset" class="hud-edit-btn" type="button">↺ MẶC ĐỊNH</button>
+      <button id="btn-hud-edit-done" class="hud-edit-btn save" type="button">✓ LƯU &amp; ĐÓNG</button>
+    </div>
+
+    <!-- START / PAUSE MENU OVERLAY -->
+    <div id="menu-overlay">
+      <div class="menu-card">
+        <div class="menu-header">
+          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v14.1 SIM</span></div>
+          <div class="menu-actions">
+            <button id="btn-resume" class="resume-btn" type="button" style="display:none;">▶ TIẾP TỤC</button>
+            <button id="btn-open-online" class="online-btn" type="button">🌐 CHƠI ONLINE</button>
+            <button id="btn-open-replays" class="replay-btn" type="button">🎬 XEM LẠI</button>
+            <button id="btn-start-bot" class="bot-start-btn" type="button">AUTO-TEST BOT</button>
+            <button id="btn-start-race" class="primary-btn" type="button">▶ XUẤT PHÁT</button>
+          </div>
+        </div>
+        <div class="menu-grid">
+          <div class="menu-col">
+            <div class="sec-lbl">CHỌN CHẶNG ĐUA &amp; SỐ VÒNG (LAPS)</div>
+            <div class="chip-row" id="track-chips">
+              <button class="chip active" data-track="apex_gp" type="button">Apex GP (4.5 km)</button>
+              <button class="chip" data-track="hanoi" type="button">Hà Nội Street (5.6 km)</button>
+            </div>
+            <div class="chip-row" id="laps-chips">
+              <button class="chip active" data-laps="5" type="button">5 Lap</button>
+              <button class="chip" data-laps="10" type="button">10 Lap</button>
+              <button class="chip" data-laps="15" type="button">15 Lap</button>
+              <button class="chip" data-laps="20" type="button">20 Lap</button>
+            </div>
+            <div class="sec-lbl">CHIẾN THUẬT LỐP (XUẤT PHÁT)</div>
+            <div class="chip-row" id="compound-chips">
+              <button class="chip soft active" data-compound="soft" type="button">Soft (Đỏ)</button>
+              <button class="chip medium" data-compound="medium" type="button">Medium (Vàng)</button>
+              <button class="chip hard" data-compound="hard" type="button">Hard (Trắng)</button>
+              <button class="chip inter" data-compound="inter" type="button">Inter</button>
+              <button class="chip wet" data-compound="wet" type="button">Wet</button>
+            </div>
+            <div class="sec-lbl">CHẾ ĐỘ ĐUA • SỐ XE • ĐỒ HỌA • THỜI TIẾT</div>
+            <div class="chip-row" id="session-chips">
+              <button class="chip active" data-session="race" type="button">Đua ngay</button>
+              <button class="chip" data-session="quali" type="button">Phân hạng + Đua</button>
+            </div>
+            <div class="chip-row" id="grid-chips">
+              <button class="chip" data-cars="8" type="button">8 Xe</button>
+              <button class="chip active" data-cars="10" type="button">10 Xe</button>
+              <button class="chip" data-cars="12" type="button">12 Xe</button>
+            </div>
+            <div class="chip-row" id="quality-chips">
+              <button class="chip" data-quality="low" type="button">LOW</button>
+              <button class="chip active" data-quality="med" type="button">MEDIUM</button>
+              <button class="chip" data-quality="high" type="button">HIGH</button>
+            </div>
+            <div class="chip-row" id="theme-chips">
+              <button class="chip active" data-theme="sunset" type="button">Hoàng hôn</button>
+              <button class="chip" data-theme="day" type="button">Ban ngày</button>
+              <button class="chip" data-theme="night" type="button">Đua Đêm</button>
+              <button class="chip" data-theme="rain" type="button">Trời Mưa</button>
+            </div>
+          </div>
+          <div class="menu-col">
+            <div class="sec-lbl">CHẾ ĐỘ LÁI CẢM ỨNG</div>
+            <div class="chip-row" id="ctrl-chips">
+              <button class="chip active" data-ctrl="slider" type="button">Trượt tuyến tính</button>
+              <button class="chip" data-ctrl="buttons" type="button">Nút Trái/Phải</button>
+              <button class="chip" data-ctrl="gyro" type="button">Nghiêng Gyro</button>
+            </div>
+            <button id="btn-edit-hud" class="hud-edit-open-btn" type="button">🎛️ CHỈNH VỊ TRÍ &amp; CỠ NÚT</button>
+            <div class="sec-lbl">HỖ TRỢ LÁI &amp; ĐIỀU KHIỂN</div>
+            <div class="toggle-list">
+              <div class="toggle-row"><span>Vạch dẫn đường 3D</span><button id="tog-line" class="toggle-btn on" type="button">BẬT</button></div>
+              <div class="toggle-row"><span>Chống bó cứng phanh (ABS)</span><button id="tog-abs" class="toggle-btn on" type="button">BẬT</button></div>
+              <div class="toggle-row"><span>Kiểm soát lực kéo (TC)</span><button id="tog-tc" class="toggle-btn on" type="button">BẬT</button></div>
+              <div class="toggle-row"><span>Phanh tự động (Brake Assist)</span><button id="tog-ba" class="toggle-btn" type="button">TẮT</button></div>
+            </div>
+            <div class="kbd-hint">PC: <b>W/S</b> Ga/Phanh (Giữ S để lùi) • <b>A/D</b> Lái • <b>E</b> ERS • <b>R</b> DRS • <b>L</b> Pit Lim • <b>1-5</b> Lốp • <b>C</b> Cam • <b>T</b> Bot</div>
+            <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready (v14.1 Online P2P)</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+
+    <!-- ONLINE MULTIPLAYER P2P LOBBY OVERLAY (v13 WebRTC PeerJS) -->
+    <div id="online-overlay" style="display:none;">
+      <div class="menu-card online-card">
+        <div class="menu-header">
+          <div class="menu-title"><span class="f1-badge">P2P</span> CHƠI ONLINE VỚI BẠN <span class="ver-tag">WEBRTC</span></div>
+          <div class="menu-actions">
+            <button id="btn-ol-close" class="secondary-btn" type="button">ĐÓNG</button>
+          </div>
+        </div>
+        <div id="ol-status" class="ol-status">Kết nối trực tiếp P2P — không cần tài khoản hay máy chủ</div>
+        <div id="ol-error" class="ol-error" style="display:none;"></div>
+
+        <div class="ol-profile-bar">
+          <label class="ol-field">
+            <span>TÊN TAY ĐUA</span>
+            <input id="ol-driver-name" type="text" maxlength="14" placeholder="VD: DUNG F1" autocomplete="off" />
+          </label>
+          <label class="ol-field">
+            <span>ĐỘI ĐUA / MÀU XE</span>
+            <select id="ol-team-select"></select>
+          </label>
+        </div>
+
+        <div id="ol-entry-view">
+          <div class="ol-entry-grid">
+            <div class="ol-panel">
+              <div class="sec-lbl">TẠO PHÒNG MỚI (CHỦ PHÒNG)</div>
+              <p class="ol-desc">Tạo mã phòng ngắn và gửi link mời cho bạn bè qua Zalo/Messenger.</p>
+              <button id="btn-ol-create" class="primary-btn ol-full-btn" type="button">🏁 TẠO PHÒNG</button>
+            </div>
+            <div class="ol-panel">
+              <div class="sec-lbl">VÀO PHÒNG BẰNG MÃ (KHÁCH)</div>
+              <div class="ol-join-row">
+                <input id="ol-room-input" type="text" maxlength="10" placeholder="VD: APEX-4821" autocomplete="off" />
+                <button id="btn-ol-join" class="online-btn" type="button">VÀO PHÒNG</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="ol-room-view" style="display:none;">
+          <div class="ol-room-bar">
+            <div class="ol-code-wrap">MÃ PHÒNG: <strong id="ol-room-code">APEX-0000</strong></div>
+            <div class="ol-room-btns">
+              <button id="btn-ol-share" class="online-btn" type="button">📤 GỬI LINK MỜI</button>
+              <button id="btn-ol-copy" class="secondary-btn" type="button">📋 COPY</button>
+              <button id="btn-ol-reconnect" class="secondary-btn" type="button" style="display:none;">🔄 NỐI LẠI</button>
+              <button id="btn-ol-ready" class="bot-start-btn" type="button" style="display:none;">SẴN SÀNG</button>
+              <button id="btn-ol-start" class="primary-btn" type="button" style="display:none;">🏁 BẮT ĐẦU ĐUA</button>
+              <button id="btn-ol-leave" class="secondary-btn" type="button">RỜI PHÒNG</button>
+            </div>
+          </div>
+
+          <div class="ol-room-grid">
+            <div class="ol-panel">
+              <div class="sec-lbl">TAY ĐUA TRONG PHÒNG</div>
+              <div id="ol-players-list" class="ol-players-list"></div>
+            </div>
+            <div id="ol-host-settings" class="ol-panel">
+              <div class="sec-lbl">CẤU HÌNH CHẶNG ĐUA (CHỦ PHÒNG)</div>
+              <div class="chip-row" id="ol-track-chips">
+                <button class="chip active" data-ol-track="hanoi" type="button">Hà Nội (5.6km)</button>
+                <button class="chip" data-ol-track="apex_gp" type="button">Apex GP (4.5km)</button>
+              </div>
+              <div class="chip-row" id="ol-laps-chips">
+                <button class="chip" data-ol-laps="3" type="button">3 Lap</button>
+                <button class="chip active" data-ol-laps="5" type="button">5 Lap</button>
+                <button class="chip" data-ol-laps="10" type="button">10 Lap</button>
+              </div>
+              <div class="chip-row" id="ol-theme-chips">
+                <button class="chip active" data-ol-theme="night" type="button">Đêm</button>
+                <button class="chip" data-ol-theme="day" type="button">Ngày</button>
+                <button class="chip" data-ol-theme="rain" type="button">Mưa</button>
+                <button class="chip" data-ol-theme="sunset" type="button">Hoàng hôn</button>
+              </div>
+              <div class="chip-row" id="ol-bots-chips">
+                <button class="chip active" data-ol-bots="1" type="button">Điền Bot AI (10 xe)</button>
+                <button class="chip" data-ol-bots="0" type="button">Chỉ người chơi</button>
+              </div>
+              <div class="chip-row" id="ol-col-chips">
+                <button class="chip active" data-ol-col="light" type="button">Va chạm: Nhẹ</button>
+                <button class="chip" data-ol-col="ghost" type="button">Ghost chống lag</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RESULTS OVERLAY -->
+    <div id="results-overlay" style="display:none;">
+      <div class="menu-card results-card">
+        <div class="menu-header">
+          <div id="results-title" class="menu-title">KẾT QUẢ CHẶNG ĐUA</div>
+          <div class="menu-actions">
+            <button id="btn-start-main-race" class="primary-btn" type="button" style="display:none;background:linear-gradient(135deg,#00c853,#009624);">▶ VÀO ĐUA CHÍNH</button>
+            <button id="btn-res-replay" class="replay-btn" type="button" style="display:none;">🎬 XEM LẠI</button>
+            <button id="btn-res-save-replay" class="secondary-btn" type="button" style="display:none;">💾 LƯU VÁN ĐUA</button>
+            <button id="btn-res-menu" class="secondary-btn" type="button">MENU</button>
+            <button id="btn-res-restart" class="primary-btn" type="button">ĐUA LẠI</button>
+          </div>
+        </div>
+        <div id="res-summary" class="res-summary"></div>
+        <table id="results-table">
+          <thead><tr><th>POS</th><th>TAY ĐUA</th><th>ĐỘI</th><th>LỐP</th><th>BEST LAP</th><th>GAP / THỜI GIAN</th></tr></thead>
+          <tbody id="results-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- REPLAY GALLERY OVERLAY (ZingSpeed-style Saved Races) -->
+    <div id="replay-gallery-overlay" style="display:none;">
+      <div class="menu-card replay-gallery-card">
+        <div class="menu-header">
+          <div class="menu-title">🎬 VÁN ĐUA ĐÃ LƯU (REPLAY)</div>
+          <div class="menu-actions">
+            <button id="btn-close-replays" class="secondary-btn" type="button">ĐÓNG</button>
+          </div>
+        </div>
+        <div id="replay-gallery-list" class="replay-gallery-list"></div>
+      </div>
+    </div>
+
+    <!-- REPLAY PLAYER BAR -->
+    <div id="replay-bar" class="hud-glass" style="display:none;">
+      <div class="rep-top-row">
+        <div class="rep-car-nav">
+          <button id="btn-rep-prev-car" class="rep-ctrl-btn" type="button">◀</button>
+          <span id="rep-car-label">P1 · 01 APX</span>
+          <button id="btn-rep-next-car" class="rep-ctrl-btn" type="button">▶</button>
+        </div>
+        <div class="rep-right-actions">
+          <button id="btn-rep-cam" class="rep-ctrl-btn" type="button">CHASE</button>
+          <button id="btn-rep-rec" class="rep-ctrl-btn rep-rec-btn" type="button">⏺ QUAY VIDEO</button>
+          <button id="btn-rep-hide-ui" class="rep-ctrl-btn" type="button">👁 ẨN UI</button>
+          <button id="btn-rep-exit" class="rep-ctrl-btn rep-exit-btn" type="button">✕ THOÁT</button>
+        </div>
+      </div>
+      <div class="rep-bottom-row">
+        <button id="btn-rep-rew" class="rep-ctrl-btn" type="button">⏮ -5s</button>
+        <button id="btn-rep-play" class="rep-ctrl-btn rep-play-btn" type="button">⏸</button>
+        <button id="btn-rep-fwd" class="rep-ctrl-btn" type="button">+5s ⏭</button>
+        <button id="btn-rep-speed" class="rep-ctrl-btn" type="button">1×</button>
+        <input id="rep-timeline" type="range" min="0" max="10" step="0.05" value="0" />
+        <span id="rep-time">00:00 / 00:00</span>
+      </div>
+    </div>
+    <button id="btn-rep-restore-ui" class="hud-glass" type="button" style="display:none;">👁 HIỆN ĐIỀU KHIỂN</button>
+    <div id="rep-toast" class="hud-glass" style="display:none;"></div>
+
+    </div>
+
+  <!-- BOOT SELF-RESCUE & ERROR BANNER (works even if CSS/JS modules fail) -->
+  <div id="boot-error-banner" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(7,9,14,0.92);color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;align-items:center;justify-content:center;padding:18px;pointer-events:auto;touch-action:manipulation;">
+    <div style="max-width:420px;width:100%;background:#111827;border:2px solid #ef4444;border-radius:14px;padding:18px;box-shadow:0 16px 40px rgba(0,0,0,0.65);text-align:center;">
+      <div style="font-size:15px;font-weight:900;color:#f87171;margin-bottom:8px;">LỖI KHỞI ĐỘNG / LỆCH CACHE</div>
+      <div id="boot-error-msg" style="font-size:12.5px;line-height:1.45;color:#e2e8f0;margin-bottom:14px;word-break:break-word;">Game chưa thể khởi động sau 4 giây (có thể do cache bản cũ trên iPhone/PWA).</div>
+      <button id="btn-hard-reset" type="button" style="width:100%;padding:11px 16px;border:none;border-radius:9px;background:linear-gradient(135deg,#ef4444,#b91c1c);color:#fff;font-size:13px;font-weight:900;cursor:pointer;touch-action:manipulation;">XÓA CACHE &amp; TẢI LẠI</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      window.__APEX_BOOTED__ = false;
+      var banner = document.getElementById('boot-error-banner');
+      var msgEl = document.getElementById('boot-error-msg');
+      var resetBtn = document.getElementById('btn-hard-reset');
+      var shown = false;
+
+      function showBootError(reason) {
+        if (window.__APEX_BOOTED__ || shown) return;
+        shown = true;
+        if (msgEl && reason) msgEl.textContent = String(reason);
+        if (banner) banner.style.display = 'flex';
+      }
+
+      window.__APEX_HARD_RESET__ = function () {
+        var jobs = [];
+        try { sessionStorage.removeItem('apex_sw_reloaded'); } catch (e) {}
+        if ('caches' in window) {
+          jobs.push(
+            caches.keys().then(function (keys) {
+              return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+            }).catch(function () {})
+          );
+        }
+        if ('serviceWorker' in navigator) {
+          jobs.push(
+            navigator.serviceWorker.getRegistrations().then(function (regs) {
+              return Promise.all(regs.map(function (r) { return r.unregister(); }));
+            }).catch(function () {})
+          );
+        }
+        Promise.all(jobs).finally(function () {
+          try { window.location.reload(); } catch (e) { window.location.href = window.location.href; }
+        });
+      };
+
+      if (resetBtn) resetBtn.addEventListener('click', window.__APEX_HARD_RESET__);
+
+      window.addEventListener('error', function (ev) {
+        if (window.__APEX_BOOTED__) return;
+        var src = ev && ev.target && (ev.target.src || ev.target.href);
+        if (src) {
+          showBootError('Không tải được tệp khởi động: ' + src.split('/').pop() + '. Nhấn nút bên dưới để xóa cache và tải lại.');
+        } else if (ev && ev.message) {
+          showBootError('Lỗi khởi động: ' + ev.message);
+        }
+      }, true);
+
+      window.addEventListener('unhandledrejection', function (ev) {
+        if (window.__APEX_BOOTED__) return;
+        var r = ev && ev.reason;
+        var txt = (r && r.message) ? r.message : String(r || '');
+        if (txt && txt.indexOf('serviceWorker') === -1 && txt.indexOf('registerSW') === -1) {
+          showBootError('Lỗi nạp module: ' + txt);
+        }
+      });
+
+      var bootTimer = setTimeout(function () {
+        if (!window.__APEX_BOOTED__) {
+          showBootError('Game chưa khởi tạo xong sau 4 giây (có thể do cache bản cũ trên iPhone/PWA). Nhấn nút bên dưới để xóa cache và tải lại.');
+        }
+      }, 4000);
+
+      window.__APEX_MARK_BOOTED__ = function () {
+        window.__APEX_BOOTED__ = true;
+        clearTimeout(bootTimer);
+        if (banner) banner.style.display = 'none';
+        setTimeout(function () {
+          try { sessionStorage.removeItem('apex_sw_reloaded'); } catch (e) {}
+        }, 3000);
+      };
+
+      if ('serviceWorker' in navigator) {
+        var hadController = !!navigator.serviceWorker.controller;
+        var reloading = false;
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          if (!hadController || reloading) return;
+          try {
+            if (sessionStorage.getItem('apex_sw_reloaded') === '1') return;
+            sessionStorage.setItem('apex_sw_reloaded', '1');
+          } catch (e) {}
+          reloading = true;
+          window.location.reload();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

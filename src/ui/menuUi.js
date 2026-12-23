@@ -1,0 +1,242 @@
+export function createMenuUi(settings, callbacks) {
+  const menuOverlay = document.getElementById('menu-overlay');
+  const resultsOverlay = document.getElementById('results-overlay');
+  const assetStatusEl = document.getElementById('asset-status');
+  const btnResume = document.getElementById('btn-resume');
+
+  const bindChipGroup = (containerId, dataKey, onSelect) => {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    const chips = Array.from(el.querySelectorAll('.chip'));
+    chips.forEach((chip) => {
+      chip.addEventListener('click', () => {
+        chips.forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        onSelect(chip.dataset[dataKey]);
+      });
+    });
+  };
+
+  bindChipGroup('track-chips', 'track', (val) => {
+    settings.trackId = val;
+    callbacks.onTrackChange?.(val);
+  });
+  bindChipGroup('laps-chips', 'laps', (val) => {
+    settings.totalLaps = Number(val) || 5;
+    callbacks.onSettingChanged?.('totalLaps', settings.totalLaps);
+  });
+  bindChipGroup('compound-chips', 'compound', (val) => {
+    settings.compound = val;
+    callbacks.onSettingChanged?.('compound', val);
+  });
+  bindChipGroup('session-chips', 'session', (val) => {
+    settings.sessionMode = val;
+    callbacks.onSettingChanged?.('sessionMode', val);
+  });
+  bindChipGroup('grid-chips', 'cars', (val) => {
+    settings.carCount = Number(val) || 10;
+    callbacks.onSettingChanged?.('carCount', settings.carCount);
+  });
+  bindChipGroup('quality-chips', 'quality', (val) => {
+    settings.quality = val;
+    callbacks.onQualityChange?.(val);
+  });
+  bindChipGroup('theme-chips', 'theme', (val) => {
+    settings.theme = val;
+    callbacks.onThemeChange?.(val);
+  });
+
+  const ctrlModes = ['slider', 'buttons', 'gyro'];
+  const ctrlLabels = { slider: 'TRƯỢT', buttons: 'NÚT', gyro: 'GYRO' };
+  const btnCtrl = document.getElementById('btn-ctrl');
+  const ctrlChips = document.getElementById('ctrl-chips');
+
+  function syncControlModeUi(mode) {
+    settings.controlMode = mode;
+    if (btnCtrl) btnCtrl.textContent = ctrlLabels[mode] || 'TRƯỢT';
+    if (ctrlChips) {
+      ctrlChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c.dataset.ctrl === mode));
+    }
+    callbacks.onControlModeChange?.(mode);
+  }
+
+  bindChipGroup('ctrl-chips', 'ctrl', (val) => syncControlModeUi(val));
+
+  const bindToggle = (btnId, key, onChange) => {
+    const btn = document.getElementById(btnId);
+    if (!btn) return;
+    const sync = () => {
+      btn.classList.toggle('on', !!settings[key]);
+      btn.textContent = settings[key] ? 'BẬT' : 'TẮT';
+    };
+    sync();
+    btn.addEventListener('click', () => {
+      settings[key] = !settings[key];
+      sync();
+      onChange?.(settings[key]);
+    });
+  };
+
+  bindToggle('tog-line', 'racingLine', (v) => callbacks.onRacingLineToggle?.(v));
+  bindToggle('tog-abs', 'abs');
+  bindToggle('tog-tc', 'tc');
+  bindToggle('tog-ba', 'brakeAssist');
+
+  const btnStartRace = document.getElementById('btn-start-race');
+  const btnStartBot = document.getElementById('btn-start-bot');
+  document.getElementById('btn-open-online')?.addEventListener('click', () => callbacks.onOpenOnline?.());
+  document.getElementById('btn-edit-hud')?.addEventListener('click', () => callbacks.onOpenHudEditor?.());
+
+  const btnResMenu = document.getElementById('btn-res-menu');
+  const btnResRestart = document.getElementById('btn-res-restart');
+  const btnStartMainRace = document.getElementById('btn-start-main-race');
+
+  btnResume?.addEventListener('click', () => {
+    hideOverlays();
+    callbacks.onResumeRace?.();
+  });
+
+  btnStartRace?.addEventListener('click', () => {
+    settings.autoTestBot = false;
+    syncBotButton();
+    hideOverlays();
+    callbacks.onStartRace?.(false);
+  });
+
+  btnStartBot?.addEventListener('click', () => {
+    settings.autoTestBot = true;
+    syncBotButton();
+    hideOverlays();
+    callbacks.onStartRace?.(true);
+  });
+
+  btnResMenu?.addEventListener('click', () => {
+    if (resultsOverlay) resultsOverlay.style.display = 'none';
+    showMenu(false);
+  });
+
+  btnResRestart?.addEventListener('click', () => {
+    hideOverlays();
+    callbacks.onStartRace?.(settings.autoTestBot);
+  });
+
+  btnStartMainRace?.addEventListener('click', () => {
+    hideOverlays();
+    callbacks.onStartMainRaceFromQuali?.();
+  });
+
+  const btnCam = document.getElementById('btn-cam');
+  const btnBot = document.getElementById('btn-bot');
+  const btnDiag = document.getElementById('btn-diag');
+  const btnSfx = document.getElementById('btn-sfx');
+  const btnMenu = document.getElementById('btn-menu');
+  const btnErs = document.getElementById('btn-ers');
+  const btnDrs = document.getElementById('btn-drs');
+
+  btnCam?.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const label = callbacks.onCycleCamera?.();
+    if (label && btnCam) btnCam.textContent = label;
+  });
+
+  btnCtrl?.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const next = ctrlModes[(ctrlModes.indexOf(settings.controlMode || 'slider') + 1) % ctrlModes.length];
+    syncControlModeUi(next);
+  });
+
+  function syncBotButton() {
+    if (btnBot) btnBot.classList.toggle('bot-on', !!settings.autoTestBot);
+  }
+
+  btnBot?.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    callbacks.onToggleBot?.();
+    syncBotButton();
+  });
+
+  btnDiag?.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const on = callbacks.onToggleDiag?.();
+    if (btnDiag) btnDiag.classList.toggle('bot-on', !!on);
+  });
+
+  btnSfx?.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const muted = callbacks.onToggleAudio?.();
+    if (btnSfx) btnSfx.textContent = muted ? 'MUTE' : 'SFX';
+  });
+
+  btnMenu?.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    callbacks.onMenu?.();
+  });
+
+  btnErs?.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    callbacks.onToggleErs?.();
+  });
+
+  btnDrs?.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    callbacks.onToggleDrs?.();
+  });
+
+  function syncTrackUi(trackId) {
+    document.querySelectorAll('#track-chips .chip').forEach((c) => c.classList.toggle('active', c.dataset.track === trackId));
+  }
+
+  function syncLapsUi(laps) {
+    document.querySelectorAll('#laps-chips .chip').forEach((c) => c.classList.toggle('active', Number(c.dataset.laps) === Number(laps)));
+  }
+
+  function syncThemeUi(theme) {
+    document.querySelectorAll('#theme-chips .chip').forEach((c) => c.classList.toggle('active', c.dataset.theme === theme));
+  }
+
+  function hideOverlays() {
+    if (menuOverlay) menuOverlay.style.display = 'none';
+    const hud = document.getElementById('hud');
+    if (hud) hud.style.display = 'block';
+    if (resultsOverlay) resultsOverlay.style.display = 'none';
+  }
+
+  function showMenu(canResume = false) {
+    if (btnResume) btnResume.style.display = canResume ? 'inline-block' : 'none';
+    if (menuOverlay) menuOverlay.style.display = 'flex';
+  }
+
+  function setAssetStatus(loaded) {
+    if (!assetStatusEl) return;
+    if (loaded && loaded.length > 0) {
+      assetStatusEl.textContent = `Assets Loaded: ${loaded.join(', ')}`;
+      assetStatusEl.style.color = '#00e676';
+    } else {
+      assetStatusEl.textContent = 'Assets: Procedural PBR Ready (v14.2 Modular + P2P)';
+    }
+  }
+
+  function syncCamLabel(label) {
+    if (btnCam) btnCam.textContent = label;
+  }
+
+  return {
+    hideOverlays,
+    showMenu,
+    setAssetStatus,
+    syncBotButton,
+    syncCamLabel,
+    syncControlModeUi,
+    syncTrackUi,
+    syncLapsUi,
+    syncThemeUi,
+  };
+}

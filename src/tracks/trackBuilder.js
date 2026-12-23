@@ -1,0 +1,1370 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { wrapNorm, normDiff, metersToNorm } from '../config/constants.js';
+
+function buildRibbonGeometry(segmentCount, pointsRef, sampleFn, yOffset, vRepeat, skipSegmentFn = null, closed = true) {
+  const positions = new Float32Array((segmentCount + 1) * 2 * 3);
+  const uvs = new Float32Array((segmentCount + 1) * 2 * 2);
+  const indices = [];
+
+  for (let i = 0; i <= segmentCount; i++) {
+    const idx = closed ? i % segmentCount : Math.min(i, pointsRef.length - 1);
+    const s = sampleFn(idx);
+    const y = Number.isFinite(s.y) ? s.y : pointsRef[idx] ? pointsRef[idx].y : 0;
+    const pBase = i * 6;
+    positions[pBase] = s.lx;
+    positions[pBase + 1] = y + yOffset;
+    positions[pBase + 2] = s.lz;
+    positions[pBase + 3] = s.rx;
+    positions[pBase + 4] = y + yOffset;
+    positions[pBase + 5] = s.rz;
+
+    const uBase = i * 4;
+    const v = (i / Math.max(1, segmentCount)) * vRepeat;
+    uvs[uBase] = 0;
+    uvs[uBase + 1] = v;
+    uvs[uBase + 2] = 1;
+    uvs[uBase + 3] = v;
+
+    if (i < segmentCount && (!skipSegmentFn || !skipSegmentFn(i))) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildClampedBoundary(points, rights, tangents, offsetFn, sideSign, closed = true) {
+  const n = points.length;
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const off = offsetFn(i);
+    out[i] = {
+      x: points[i].x + sideSign * rights[i].x * off,
+      y: points[i].y,
+      z: points[i].z + sideSign * rights[i].z * off,
+    };
+  }
+
+  const limit = closed ? n : n - 1;
+  for (let pass = 0; pass < 8; pass++) {
+    let anyFold = false;
+    for (let i = 0; i < limit; i++) {
+      const next = (i + 1) % n;
+      const dx = out[next].x - out[i].x;
+      const dz = out[next].z - out[i].z;
+      if (dx * tangents[i].x + dz * tangents[i].z <= 0.05) {
+        anyFold = true;
+        const back = 4;
+        const start = closed ? (i - back + n) % n : Math.max(0, i - back);
+        let end = next;
+        let step = back + 1;
+        while (step < Math.min(28, Math.floor(n * 0.15))) {
+          const cand = closed ? (i + step) % n : Math.min(n - 1, i + step);
+          const cdx = out[cand].x - out[start].x;
+          const cdz = out[cand].z - out[start].z;
+          if (cdx * tangents[i].x + cdz * tangents[i].z > 2.5) {
+            end = cand;
+            break;
+          }
+          step++;
+        }
+        const span = closed ? (end - start + n) % n : end - start;
+        if (span >= 2) {
+          const p0 = out[start];
+          const p1 = out[end];
+          for (let k = 1; k < span; k++) {
+            const idx = closed ? (start + k) % n : start + k;
+            const t = k / span;
+            out[idx].x = p0.x + (p1.x - p0.x) * t;
+            out[idx].z = p0.z + (p1.z - p0.z) * t;
+          }
+        }
+      }
+    }
+    if (!anyFold) break;
+  }
+  return out;
+}
+
+function countBoundaryFolds(pts, tangents, closed = true) {
+  const n = pts.length;
+  const limit = closed ? n : n - 1;
+  let folds = 0;
+  for (let i = 0; i < limit; i++) {
+    const next = (i + 1) % n;
+    const dx = pts[next].x - pts[i].x;
+    const dz = pts[next].z - pts[i].z;
+    if (dx * tangents[i].x + dz * tangents[i].z <= 0) folds++;
+  }
+  return folds;
+}
+
+function createRacingLineTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 128, 256);
+  ctx.fillStyle = 'rgba(255,255,255,0.32)';
+  ctx.fillRect(18, 0, 92, 256);
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  for (let y = 20; y < 256; y += 128) {
+    ctx.beginPath();
+    ctx.moveTo(64, y);
+    ctx.lineTo(112, y + 66);
+    ctx.lineTo(90, y + 84);
+    ctx.lineTo(64, y + 46);
+    ctx.lineTo(38, y + 84);
+    ctx.lineTo(16, y + 66);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 360);
+  return tex;
+}
+
+function createPitGuideTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 128, 256);
+  ctx.fillStyle = 'rgba(0, 229, 255, 0.34)';
+  ctx.fillRect(12, 0, 104, 256);
+  ctx.fillStyle = '#ffd600';
+  ctx.fillRect(4, 0, 10, 180);
+  ctx.fillRect(114, 0, 10, 180);
+  ctx.fillStyle = '#00e5ff';
+  for (let y = 18; y < 256; y += 128) {
+    ctx.beginPath();
+    ctx.moveTo(64, y);
+    ctx.lineTo(106, y + 60);
+    ctx.lineTo(86, y + 76);
+    ctx.lineTo(64, y + 44);
+    ctx.lineTo(42, y + 76);
+    ctx.lineTo(22, y + 60);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createStartLineTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const sz = 16;
+  for (let y = 0; y < 64; y += sz) {
+    for (let x = 0; x < 256; x += sz) {
+      ctx.fillStyle = (x / sz + y / sz) % 2 === 0 ? '#f1f5f9' : '#0f172a';
+      ctx.fillRect(x, y, sz, sz);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function buildTrack(scene, assets, env, config) {
+  const group = new THREE.Group();
+  group.name = `track_${config.id}`;
+  scene.add(group);
+
+  const ctrlVectors = config.controlPoints.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+  const curve = new THREE.CatmullRomCurve3(ctrlVectors, true, 'catmullrom', 0.45);
+  const curveLen = curve.getLength();
+  const samples = config.samples || Math.max(640, Math.min(2000, Math.round(curveLen / 3.7)));
+  const trackWidth = config.trackWidth || 14.5;
+  const baseHalfW = trackWidth * 0.5;
+  const isStreet = config.type === 'street';
+  const runoffLeft = config.runoffLeft ?? (isStreet ? 2.8 : 14.5);
+  const runoffRight = config.runoffRight ?? (isStreet ? 2.8 : 14.5);
+  const runoffWidth = config.runoffWidth || trackWidth + runoffLeft + runoffRight;
+  const hasCustomPitSpline = !!(config.pitControlPoints && config.pitControlPoints.length >= 4);
+
+  const points = [];
+  const tangents = [];
+  const rights = [];
+  const curvatures = new Float32Array(samples);
+  const halfWidths = new Float32Array(samples);
+  const streetExtraRunoff = new Float32Array(samples);
+  const recSpeeds = new Float32Array(samples);
+  const optOffsets = new Float32Array(samples);
+  const cumLen = new Float32Array(samples + 1);
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+
+  for (let i = 0; i < samples; i++) {
+    const t = i / samples;
+    const pt = curve.getPointAt(t);
+    const tan = curve.getTangentAt(t).normalize();
+    points.push({ x: pt.x, y: pt.y, z: pt.z });
+    tangents.push({ x: tan.x, z: tan.z });
+    rights.push({ x: -tan.z, z: tan.x });
+    if (pt.x < minX) minX = pt.x;
+    if (pt.x > maxX) maxX = pt.x;
+    if (pt.z < minZ) minZ = pt.z;
+    if (pt.z > maxZ) maxZ = pt.z;
+  }
+
+  let totalLength = 0;
+  cumLen[0] = 0;
+  for (let i = 0; i < samples; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % samples];
+    totalLength += Math.hypot(b.x - a.x, b.z - a.z);
+    cumLen[i + 1] = totalLength;
+  }
+
+  const sampleSpacing = totalLength / samples;
+  const curvStep = Math.max(2, Math.round(7.5 / sampleSpacing));
+  for (let i = 0; i < samples; i++) {
+    const tA = tangents[(i - curvStep + samples) % samples];
+    const tB = tangents[(i + curvStep) % samples];
+    const cross = tA.x * tB.z - tA.z * tB.x;
+    const dot = Math.max(-1, Math.min(1, tA.x * tB.x + tA.z * tB.z));
+    curvatures[i] = Math.atan2(cross, dot) / (2 * curvStep * sampleSpacing);
+  }
+
+  const smoothWin = Math.max(4, Math.round(28 / sampleSpacing));
+  for (let i = 0; i < samples; i++) {
+    let sum = 0;
+    let wSum = 0;
+    for (let k = -smoothWin; k <= smoothWin; k++) {
+      const w = 1 - Math.abs(k) / (smoothWin + 1);
+      sum += Math.abs(curvatures[(i + k + samples) % samples]) * w;
+      wSum += w;
+    }
+    const avgCurv = sum / Math.max(1e-6, wSum);
+    const t = Math.max(0, Math.min(1, (avgCurv - 0.0045) / 0.0155));
+    const smooth = t * t * (3 - 2 * t);
+    const widen = isStreet ? 1.5 : 1.35;
+    halfWidths[i] = baseHalfW + smooth * widen;
+    streetExtraRunoff[i] = isStreet ? smooth * 0.7 : 0;
+  }
+
+  function getTrackHalfWidth(sNorm) {
+    const f = wrapNorm(sNorm) * samples;
+    const i0 = Math.floor(f) % samples;
+    const i1 = (i0 + 1) % samples;
+    const frac = f - Math.floor(f);
+    return halfWidths[i0] + (halfWidths[i1] - halfWidths[i0]) * frac;
+  }
+
+  function getStreetExtraRunoff(sNorm) {
+    const f = wrapNorm(sNorm) * samples;
+    const i0 = Math.floor(f) % samples;
+    const i1 = (i0 + 1) % samples;
+    const frac = f - Math.floor(f);
+    return streetExtraRunoff[i0] + (streetExtraRunoff[i1] - streetExtraRunoff[i0]) * frac;
+  }
+
+  const optWin = Math.max(3, Math.round(18 / sampleSpacing));
+  const rawOffsets = new Float32Array(samples);
+  for (let i = 0; i < samples; i++) {
+    let sum = 0;
+    for (let k = -optWin; k <= optWin; k++) {
+      sum += curvatures[(i + k + samples) % samples];
+    }
+    sum /= optWin * 2 + 1;
+    const maxLat = Math.max(1, halfWidths[i] - 2.4);
+    rawOffsets[i] = Math.max(-maxLat, Math.min(maxLat, -sum * 215));
+    const absCurv = Math.abs(sum);
+    recSpeeds[i] = absCurv > 0.00045 ? Math.min(94, Math.sqrt(14.5 / absCurv)) : 94;
+  }
+
+  let offsetSrc = rawOffsets;
+  const offsetSmoothWin = Math.max(3, Math.round(14 / sampleSpacing));
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < samples; i++) {
+      let sum = 0;
+      for (let k = -offsetSmoothWin; k <= offsetSmoothWin; k++) {
+        sum += offsetSrc[(i + k + samples) % samples];
+      }
+      const maxLat = Math.max(1, halfWidths[i] - 2.4);
+      optOffsets[i] = Math.max(-maxLat, Math.min(maxLat, sum / (offsetSmoothWin * 2 + 1)));
+    }
+    if (pass === 0) offsetSrc = new Float32Array(optOffsets);
+  }
+
+  for (let pass = 0; pass < 3; pass++) {
+    for (let i = samples - 1; i >= 0; i--) {
+      const nextSpd = recSpeeds[(i + 1) % samples];
+      const brkSpd = Math.sqrt(nextSpd * nextSpd + 2 * 12.5 * sampleSpacing);
+      if (recSpeeds[i] > brkSpd) recSpeeds[i] = brkSpd;
+    }
+  }
+
+  const pitRange = config.pitRange;
+  const drsZones = config.drsZones || [];
+  const pitNormSpan = normDiff(pitRange.endS, pitRange.startS);
+  const pitSpanMeters = pitNormSpan * totalLength;
+
+  function isInPitRange(sNorm) {
+    const s = wrapNorm(sNorm);
+    return pitRange.startS > pitRange.endS
+      ? s >= pitRange.startS || s <= pitRange.endS
+      : s >= pitRange.startS && s <= pitRange.endS;
+  }
+
+  const pitLimitStartFrac = 0.16;
+  const pitLimitEndFrac = 0.86;
+  const leftWallPitCut = new Uint8Array(samples);
+  let leftCutRuns = [];
+  let pitOuterStitchedPts = [];
+  let pitInnerDividerPts = [];
+  let pitOuterStitchStartM = 0;
+  let pitOuterStitchEndM = 0;
+
+  function isLeftWallCutAtIndex(idx) {
+    return hasCustomPitSpline ? leftWallPitCut[((idx % samples) + samples) % samples] === 1 : false;
+  }
+
+  function isInPitEntryGate(sNorm) {
+    if (!hasCustomPitSpline) return false;
+    const s = wrapNorm(sNorm);
+    const idx = Math.floor(s * samples) % samples;
+    if (leftWallPitCut[idx] !== 1) return false;
+    return normDiff(s, pitRange.startS) < 0.08 || normDiff(pitRange.startS, s) < 0.03;
+  }
+
+  function isInPitExitGate(sNorm) {
+    if (!hasCustomPitSpline) return false;
+    const s = wrapNorm(sNorm);
+    const idx = Math.floor(s * samples) % samples;
+    if (leftWallPitCut[idx] !== 1) return false;
+    return normDiff(pitRange.endS, s) < 0.08 || normDiff(s, pitRange.endS) < 0.03;
+  }
+
+  const pitMaxLeftOffset = Math.abs(pitRange.lateralOffset) + pitRange.width * 0.5 + 0.65;
+  const entryLenM = Math.min(82, Math.max(66, pitSpanMeters * 0.16));
+  const exitLenM = Math.min(72, Math.max(55, pitSpanMeters * 0.14));
+  const entryNorm = entryLenM / totalLength;
+  const exitNorm = exitLenM / totalLength;
+  const gantryOffsetM = hasCustomPitSpline ? 0 : Math.min(entryLenM * 0.85, 68);
+  const pitEntryGantryS = wrapNorm(pitRange.startS + gantryOffsetM / totalLength);
+
+  function getLeftWallBound(sNorm) {
+    const base = getTrackHalfWidth(sNorm) + runoffLeft + getStreetExtraRunoff(sNorm);
+    if (hasCustomPitSpline || !isInPitRange(sNorm)) return base;
+    const fIn = normDiff(sNorm, pitRange.startS);
+    const fOut = normDiff(pitRange.endS, sNorm);
+    const tIn = Math.min(1, Math.max(0, fIn / Math.max(0.004, entryNorm)));
+    const tOut = Math.min(1, Math.max(0, fOut / Math.max(0.004, exitNorm)));
+    const easeIn = Math.pow(tIn, 0.68);
+    const easeOut = tOut * tOut * (3 - 2 * tOut);
+    const blend = Math.min(easeIn, easeOut);
+    return Math.max(base, base + (pitMaxLeftOffset - base) * blend);
+  }
+
+  function getRightWallBound(sNorm = 0) {
+    return getTrackHalfWidth(sNorm) + runoffRight + getStreetExtraRunoff(sNorm);
+  }
+
+  const dividerOffsetLat = -(baseHalfW + 1.9);
+  function getDividerLat(sNorm) {
+    return -(getTrackHalfWidth(sNorm) + 1.85);
+  }
+
+  const divStartNorm = (gantryOffsetM + 10) / totalLength;
+  const divEndNorm = Math.max(exitLenM + 22, pitSpanMeters * 0.145) / totalLength;
+  function isPitDividerActive(sNorm) {
+    if (hasCustomPitSpline) {
+      const s = wrapNorm(sNorm);
+      return s >= 0.955 || s <= 0.045;
+    }
+    if (!isInPitRange(sNorm)) return false;
+    return normDiff(sNorm, pitRange.startS) > divStartNorm && normDiff(pitRange.endS, sNorm) > divEndNorm;
+  }
+
+  function getPitEntryWidth() {
+    if (hasCustomPitSpline) return Number(pitRange.width.toFixed(2));
+    const wall = getLeftWallBound(pitEntryGantryS);
+    const hw = getTrackHalfWidth(pitEntryGantryS);
+    return Number(Math.max(0, wall - hw).toFixed(2));
+  }
+
+  function isInDrsZone(sNorm) {
+    const s = wrapNorm(sNorm);
+    for (let i = 0; i < drsZones.length; i++) {
+      const z = drsZones[i];
+      if (z.startS > z.endS) {
+        if (s >= z.startS || s <= z.endS) return true;
+      } else if (s >= z.startS && s <= z.endS) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function getPointAtNorm(sNorm, lateral, out) {
+    const f = wrapNorm(sNorm) * samples;
+    const i0 = Math.floor(f) % samples;
+    const i1 = (i0 + 1) % samples;
+    const frac = f - Math.floor(f);
+    const p0 = points[i0];
+    const p1 = points[i1];
+    const r0 = rights[i0];
+    const r1 = rights[i1];
+    const t0 = tangents[i0];
+    const t1 = tangents[i1];
+    const rx = r0.x + (r1.x - r0.x) * frac;
+    const rz = r0.z + (r1.z - r0.z) * frac;
+    out.x = p0.x + (p1.x - p0.x) * frac + rx * lateral;
+    out.y = p0.y + (p1.y - p0.y) * frac;
+    out.z = p0.z + (p1.z - p0.z) * frac + rz * lateral;
+    out.tx = t0.x + (t1.x - t0.x) * frac;
+    out.tz = t0.z + (t1.z - t0.z) * frac;
+    return out;
+  }
+
+  const pitPoints = [];
+  let pitTotalLength = 0;
+  let pitBoxDistAlong = 0;
+  const pitBoxPt = { x: 0, y: 0, z: 0, tx: 0, tz: -1, yaw: 0, pitFrac: 0.5, distAlong: 0 };
+
+  if (hasCustomPitSpline) {
+    const pitVecs = config.pitControlPoints.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+    const pitCurve = new THREE.CatmullRomCurve3(pitVecs, false, 'catmullrom', 0.45);
+    pitTotalLength = pitCurve.getLength();
+    const pitSegs = Math.max(96, Math.round(pitTotalLength / 4.5));
+    const pHalfW = pitRange.width * 0.5;
+    let dist = 0;
+    let prevPt = null;
+    for (let i = 0; i <= pitSegs; i++) {
+      const frac = i / pitSegs;
+      const pt = pitCurve.getPointAt(frac);
+      const tan = pitCurve.getTangentAt(frac).normalize();
+      const rx = -tan.z;
+      const rz = tan.x;
+      if (prevPt) dist += Math.hypot(pt.x - prevPt.x, pt.z - prevPt.z);
+      prevPt = pt;
+      pitPoints.push({
+        x: pt.x,
+        y: pt.y,
+        z: pt.z,
+        lx: pt.x - rx * pHalfW,
+        lz: pt.z - rz * pHalfW,
+        rx: pt.x + rx * pHalfW,
+        rz: pt.z + rz * pHalfW,
+        tx: tan.x,
+        tz: tan.z,
+        rightX: rx,
+        rightZ: rz,
+        frac,
+        distAlong: dist,
+      });
+    }
+    pitTotalLength = dist;
+    const boxFrac = pitRange.boxFrac ?? 0.54;
+    const boxPos = pitCurve.getPointAt(boxFrac);
+    const boxTan = pitCurve.getTangentAt(boxFrac).normalize();
+    pitBoxDistAlong = boxFrac * pitTotalLength;
+    pitBoxPt.x = boxPos.x;
+    pitBoxPt.y = boxPos.y;
+    pitBoxPt.z = boxPos.z;
+    pitBoxPt.tx = boxTan.x;
+    pitBoxPt.tz = boxTan.z;
+    pitBoxPt.yaw = Math.atan2(-boxTan.x, -boxTan.z);
+    pitBoxPt.pitFrac = boxFrac;
+    pitBoxPt.distAlong = pitBoxDistAlong;
+  } else {
+    const pitSegs = Math.max(72, Math.round(pitSpanMeters / 5));
+    const pHalfW = pitRange.width * 0.5;
+    const latAbs = Math.abs(pitRange.lateralOffset);
+    const outerLatAbs = latAbs + pHalfW;
+    let dist = 0;
+    let prevPos = null;
+    for (let i = 0; i <= pitSegs; i++) {
+      const frac = i / pitSegs;
+      const s = (pitRange.startS + frac * pitNormSpan) % 1;
+      const hw = getTrackHalfWidth(s);
+      const innerLatAbs = Math.max(hw + 0.15, latAbs - pHalfW);
+      const fIn = normDiff(s, pitRange.startS);
+      const fOut = normDiff(pitRange.endS, s);
+      const tIn = Math.min(1, Math.max(0, fIn / Math.max(0.004, entryNorm)));
+      const tOut = Math.min(1, Math.max(0, fOut / Math.max(0.004, exitNorm)));
+      const outerBlend = Math.min(Math.pow(tIn, 0.68), tOut * tOut * (3 - 2 * tOut));
+      const innerBlend = Math.min(tIn * tIn, tOut * tOut);
+      const rightLat = -(hw + (innerLatAbs - hw) * innerBlend);
+      const leftLat = -(hw + (outerLatAbs - hw) * outerBlend);
+      const midLat = 0.5 * (rightLat + leftLat);
+
+      const midOut = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
+      const leftOut = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
+      const rightOut = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
+      getPointAtNorm(s, midLat, midOut);
+      getPointAtNorm(s, leftLat, leftOut);
+      getPointAtNorm(s, rightLat, rightOut);
+      if (prevPos) dist += Math.hypot(midOut.x - prevPos.x, midOut.z - prevPos.z);
+      prevPos = { x: midOut.x, z: midOut.z };
+      pitPoints.push({
+        x: midOut.x,
+        y: midOut.y,
+        z: midOut.z,
+        lx: leftOut.x,
+        lz: leftOut.z,
+        rx: rightOut.x,
+        rz: rightOut.z,
+        tx: midOut.tx,
+        tz: midOut.tz,
+        rightX: -midOut.tz,
+        rightZ: midOut.tx,
+        s,
+        frac,
+        distAlong: dist,
+      });
+    }
+    pitTotalLength = dist;
+    getPointAtNorm(pitRange.boxS, pitRange.lateralOffset, pitBoxPt);
+    pitBoxPt.yaw = Math.atan2(-pitBoxPt.tx, -pitBoxPt.tz);
+    const bFrac = normDiff(pitRange.boxS, pitRange.startS) / Math.max(1e-4, pitNormSpan);
+    pitBoxDistAlong = bFrac * pitTotalLength;
+    pitBoxPt.pitFrac = bFrac;
+    pitBoxPt.distAlong = pitBoxDistAlong;
+  }
+
+  function projectToPitSpline(wx, wz, out = {}) {
+    let bestIdx = 0;
+    let bestD2 = Infinity;
+    for (let i = 0; i < pitPoints.length; i++) {
+      const p = pitPoints[i];
+      const dx = wx - p.x;
+      const dz = wz - p.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestIdx = i;
+      }
+    }
+    const p = pitPoints[bestIdx];
+    const dx = wx - p.x;
+    const dz = wz - p.z;
+    const along = dx * p.tx + dz * p.tz;
+    const lateral = dx * p.rightX + dz * p.rightZ;
+    const distAlong = Math.max(0, Math.min(pitTotalLength, p.distAlong + along));
+    out.idx = bestIdx;
+    out.dist = Math.sqrt(bestD2);
+    out.lateral = lateral;
+    out.pitFrac = pitTotalLength > 0 ? distAlong / pitTotalLength : 0;
+    out.distAlong = distAlong;
+    out.distToBox = pitBoxDistAlong - distAlong;
+    out.x = p.x;
+    out.y = p.y;
+    out.z = p.z;
+    out.tx = p.tx;
+    out.tz = p.tz;
+    out.rx = p.rightX;
+    out.rz = p.rightZ;
+    return out;
+  }
+
+  pitBoxDistAlong = projectToPitSpline(pitBoxPt.x, pitBoxPt.z, {}).distAlong;
+  pitBoxPt.distAlong = pitBoxDistAlong;
+  pitBoxPt.pitFrac = pitTotalLength > 0 ? pitBoxDistAlong / pitTotalLength : pitBoxPt.pitFrac;
+
+  const leftWallPts = buildClampedBoundary(points, rights, tangents, (i) => getLeftWallBound(i / samples), -1, true);
+  const rightWallPts = buildClampedBoundary(points, rights, tangents, (i) => getRightWallBound(i / samples), 1, true);
+  const localSearchWindow = Math.max(14, Math.min(45, Math.ceil(65 / sampleSpacing)));
+
+  function auditWallFolds() {
+    const leftFolds = countBoundaryFolds(leftWallPts, tangents, true);
+    const rightFolds = countBoundaryFolds(rightWallPts, tangents, true);
+    return {
+      trackId: config.id,
+      leftFolds,
+      rightFolds,
+      totalFolds: leftFolds + rightFolds,
+    };
+  }
+
+  if (hasCustomPitSpline && pitPoints.length > 6) {
+    const pHalfW = (pitRange.width || 11) * 0.5;
+    const cutTol = pHalfW + 1.1;
+    const tmpProj = {};
+    for (let i = 0; i < samples; i++) {
+      const lp = leftWallPts[i];
+      projectToPitSpline(lp.x, lp.z, tmpProj);
+      if (tmpProj.dist < cutTol) leftWallPitCut[i] = 1;
+    }
+
+    leftCutRuns = [];
+    let firstUncut = -1;
+    for (let i = 0; i < samples; i++) {
+      if (leftWallPitCut[i] === 0) {
+        firstUncut = i;
+        break;
+      }
+    }
+    if (firstUncut >= 0) {
+      let curRun = null;
+      for (let i = 0; i < samples; i++) {
+        const idx = (firstUncut + i) % samples;
+        if (leftWallPitCut[idx] === 1) {
+          if (curRun) {
+            curRun.endIdx = idx;
+            curRun.count++;
+          } else {
+            curRun = { startIdx: idx, endIdx: idx, count: 1 };
+          }
+        } else if (curRun) {
+          leftCutRuns.push(curRun);
+          curRun = null;
+        }
+      }
+      if (curRun) leftCutRuns.push(curRun);
+    }
+
+    const rawOuter = [];
+    for (let i = 0; i < pitPoints.length; i++) {
+      const p = pitPoints[i];
+      rawOuter.push({
+        x: p.x - p.rightX * (pHalfW + 0.3),
+        y: p.y,
+        z: p.z - p.rightZ * (pHalfW + 0.3),
+      });
+    }
+
+    const findNearestWallEdge = (pt, isStart) => {
+      let bestIdx = -1;
+      let bestDist = Infinity;
+      for (const run of leftCutRuns) {
+        const cand = isStart ? (run.startIdx - 1 + samples) % samples : (run.endIdx + 1) % samples;
+        const wp = leftWallPts[cand];
+        const d = Math.hypot(wp.x - pt.x, wp.z - pt.z);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = cand;
+        }
+      }
+      return bestIdx;
+    };
+
+    const startStitchIdx = findNearestWallEdge(rawOuter[0], true);
+    const endStitchIdx = findNearestWallEdge(rawOuter[rawOuter.length - 1], false);
+    let trimStart = 0;
+    let trimEnd = rawOuter.length - 1;
+
+    if (startStitchIdx >= 0) {
+      const wp = leftWallPts[startStitchIdx];
+      let bestI = 0;
+      let bestD = Infinity;
+      for (let i = 0; i < Math.min(20, rawOuter.length); i++) {
+        const d = Math.hypot(rawOuter[i].x - wp.x, rawOuter[i].z - wp.z);
+        if (d < bestD) {
+          bestD = d;
+          bestI = i;
+        }
+      }
+      trimStart = bestI;
+    }
+
+    if (endStitchIdx >= 0) {
+      const wp = leftWallPts[endStitchIdx];
+      let bestI = rawOuter.length - 1;
+      let bestD = Infinity;
+      for (let i = Math.max(0, rawOuter.length - 20); i < rawOuter.length; i++) {
+        const d = Math.hypot(rawOuter[i].x - wp.x, rawOuter[i].z - wp.z);
+        if (d < bestD) {
+          bestD = d;
+          bestI = i;
+        }
+      }
+      trimEnd = bestI;
+    }
+
+    pitOuterStitchedPts = [];
+    if (startStitchIdx >= 0) {
+      const wp = leftWallPts[startStitchIdx];
+      pitOuterStitchedPts.push({ x: wp.x, y: wp.y, z: wp.z, stitchedToLeftIdx: startStitchIdx });
+    }
+    for (let i = trimStart; i <= trimEnd; i++) {
+      const pt = rawOuter[i];
+      const prev = pitOuterStitchedPts[pitOuterStitchedPts.length - 1];
+      if (!prev || Math.hypot(pt.x - prev.x, pt.z - prev.z) > 0.6) {
+        pitOuterStitchedPts.push({ x: pt.x, y: pt.y, z: pt.z });
+      }
+    }
+    if (endStitchIdx >= 0) {
+      const wp = leftWallPts[endStitchIdx];
+      const last = pitOuterStitchedPts[pitOuterStitchedPts.length - 1];
+      if (!last || Math.hypot(wp.x - last.x, wp.z - last.z) > 0.25) {
+        pitOuterStitchedPts.push({ x: wp.x, y: wp.y, z: wp.z, stitchedToLeftIdx: endStitchIdx });
+      } else {
+        last.x = wp.x;
+        last.y = wp.y;
+        last.z = wp.z;
+        last.stitchedToLeftIdx = endStitchIdx;
+      }
+    }
+
+    if (startStitchIdx >= 0 && pitOuterStitchedPts.length > 0) {
+      const wp = leftWallPts[startStitchIdx];
+      pitOuterStitchStartM = Number(Math.hypot(pitOuterStitchedPts[0].x - wp.x, pitOuterStitchedPts[0].z - wp.z).toFixed(3));
+    }
+    if (endStitchIdx >= 0 && pitOuterStitchedPts.length > 0) {
+      const wp = leftWallPts[endStitchIdx];
+      const last = pitOuterStitchedPts[pitOuterStitchedPts.length - 1];
+      pitOuterStitchEndM = Number(Math.hypot(last.x - wp.x, last.z - wp.z).toFixed(3));
+    }
+
+    pitInnerDividerPts = [];
+    const divProj = {};
+    for (let i = 0; i < pitPoints.length; i++) {
+      const p = pitPoints[i];
+      const dx = p.x + p.rightX * (pHalfW + 0.25);
+      const dz = p.z + p.rightZ * (pHalfW + 0.25);
+      projectToTrack(dx, dz, -1, divProj);
+      if (Math.abs(divProj.lateral) > divProj.halfW + 0.65) {
+        pitInnerDividerPts.push({ x: dx, y: p.y, z: dz });
+      }
+    }
+  }
+
+  function auditWallContinuity() {
+    const maxMainStep = Math.max(12, sampleSpacing * 3);
+    const maxPitStep = 14;
+    let wallGaps = 0;
+    let maxMainWallStepM = 0;
+    let maxPitWallStepM = 0;
+
+    for (let i = 0; i < samples; i++) {
+      const a = rightWallPts[i];
+      const b = rightWallPts[(i + 1) % samples];
+      const step = Math.hypot(b.x - a.x, b.z - a.z);
+      if (step > maxMainWallStepM) maxMainWallStepM = step;
+      if (step > maxMainStep) wallGaps++;
+    }
+
+    let leftCutVertices = 0;
+    for (let i = 0; i < samples; i++) {
+      if (hasCustomPitSpline && leftWallPitCut[i] === 1) {
+        leftCutVertices++;
+        continue;
+      }
+      const next = (i + 1) % samples;
+      if (hasCustomPitSpline && leftWallPitCut[next] === 1) continue;
+      const a = leftWallPts[i];
+      const b = leftWallPts[next];
+      const step = Math.hypot(b.x - a.x, b.z - a.z);
+      if (step > maxMainWallStepM) maxMainWallStepM = step;
+      if (step > maxMainStep) wallGaps++;
+    }
+
+    if (hasCustomPitSpline) {
+      if (pitOuterStitchedPts.length < 4) {
+        wallGaps++;
+      } else {
+        if (pitOuterStitchStartM > 0.2) wallGaps++;
+        if (pitOuterStitchEndM > 0.2) wallGaps++;
+        for (let i = 0; i < pitOuterStitchedPts.length - 1; i++) {
+          const a = pitOuterStitchedPts[i];
+          const b = pitOuterStitchedPts[i + 1];
+          const step = Math.hypot(b.x - a.x, b.z - a.z);
+          if (step > maxPitWallStepM) maxPitWallStepM = step;
+          if (step > maxPitStep) wallGaps++;
+        }
+      }
+      for (const run of leftCutRuns) {
+        if (run.count * sampleSpacing > 45) wallGaps++;
+      }
+    }
+
+    return {
+      trackId: config.id,
+      wallGaps,
+      leftCutVertices,
+      leftCutRuns: leftCutRuns.length,
+      pitOuterStitchStartM,
+      pitOuterStitchEndM,
+      maxMainWallStepM: Number(maxMainWallStepM.toFixed(2)),
+      maxPitWallStepM: Number(maxPitWallStepM.toFixed(2)),
+      passed: wallGaps === 0,
+    };
+  }
+
+  function projectToTrack(wx, wz, hintIdx = -1, out = {}, prevSNorm = -1) {
+    const useHint = hintIdx >= 0;
+    const baseIdx = useHint ? ((hintIdx % samples) + samples) % samples : 0;
+    const win = useHint ? localSearchWindow : samples;
+    let bestIdx = baseIdx;
+    let bestD2 = Infinity;
+
+    if (useHint) {
+      for (let d = -win; d <= win; d++) {
+        const idx = (baseIdx + d + samples) % samples;
+        const pt = points[idx];
+        const dx = wx - pt.x;
+        const dz = wz - pt.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestIdx = idx;
+        }
+      }
+      if (bestD2 > 75 * 75) {
+        for (let idx = 0; idx < samples; idx++) {
+          const pt = points[idx];
+          const dx = wx - pt.x;
+          const dz = wz - pt.z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            bestIdx = idx;
+          }
+        }
+      }
+    } else {
+      for (let idx = 0; idx < samples; idx++) {
+        const pt = points[idx];
+        const dx = wx - pt.x;
+        const dz = wz - pt.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestIdx = idx;
+        }
+      }
+    }
+
+    const pt = points[bestIdx];
+    const right = rights[bestIdx];
+    const tan = tangents[bestIdx];
+    const pNext = points[(bestIdx + 1) % samples];
+    const pPrev = points[(bestIdx - 1 + samples) % samples];
+    const dx = wx - pt.x;
+    const dz = wz - pt.z;
+    const along = dx * tan.x + dz * tan.z;
+    const t = Math.max(-1, Math.min(1, along / sampleSpacing));
+    const interpY = t >= 0 ? pt.y + (pNext.y - pt.y) * t : pt.y + (pPrev.y - pt.y) * -t;
+    const lateral = dx * right.x + dz * right.z;
+    let sNorm = ((bestIdx + along / sampleSpacing) / samples + 1) % 1;
+
+    if (prevSNorm >= 0 && bestD2 < 50 * 50 && Math.min(normDiff(sNorm, prevSNorm), normDiff(prevSNorm, sNorm)) > 0.15) {
+      const fallbackIdx = Math.floor(wrapNorm(prevSNorm) * samples) % samples;
+      const fPt = points[fallbackIdx];
+      const fRight = rights[fallbackIdx];
+      const fTan = tangents[fallbackIdx];
+      bestIdx = fallbackIdx;
+      sNorm = prevSNorm;
+      out.idx = bestIdx;
+      out.lateral = (wx - fPt.x) * fRight.x + (wz - fPt.z) * fRight.z;
+      out.sNorm = sNorm;
+      out.halfW = halfWidths[fallbackIdx];
+      out.trackY = fPt.y;
+      out.surfaceY = fPt.y + 0.16;
+      out.y = out.surfaceY;
+      out.slope = Math.atan2(points[(fallbackIdx + 1) % samples].y - points[(fallbackIdx - 1 + samples) % samples].y, 2 * sampleSpacing);
+      out.tx = fTan.x;
+      out.tz = fTan.z;
+      out.rx = fRight.x;
+      out.rz = fRight.z;
+      out.tangent = fTan;
+      out.right = fRight;
+      out.center = fPt;
+      return out;
+    }
+
+    const hw = getTrackHalfWidth(sNorm);
+    const absLat = Math.abs(lateral);
+    const inPitExpand = !hasCustomPitSpline && isInPitRange(sNorm) && lateral < 0;
+    let surfOff = 0.16;
+    if (inPitExpand && absLat >= hw) {
+      surfOff = 0.158;
+    } else if (absLat <= hw - 0.3) {
+      surfOff = 0.16;
+    } else if (absLat < hw + 0.15) {
+      surfOff = inPitExpand ? 0.16 : 0.16 + 0.02 * ((absLat - (hw - 0.3)) / 0.45);
+    } else if (absLat <= hw + 1.25) {
+      surfOff = 0.18;
+    } else if (!isStreet && absLat <= hw + 3.65) {
+      if (absLat < hw + 1.5) {
+        const k = (absLat - (hw + 1.25)) / 0.25;
+        surfOff = 0.18 + (0.09 - 0.18) * k;
+      } else {
+        surfOff = 0.09;
+      }
+    } else {
+      surfOff = isStreet ? 0.155 : 0.03;
+    }
+
+    const safeY = Number.isFinite(interpY) ? interpY : pt.y;
+    out.idx = bestIdx;
+    out.lateral = lateral;
+    out.sNorm = sNorm;
+    out.halfW = hw;
+    out.trackY = safeY;
+    out.surfaceY = safeY + surfOff;
+    out.y = out.surfaceY;
+    out.slope = Math.atan2(pNext.y - pPrev.y, 2 * sampleSpacing);
+    out.tx = tan.x;
+    out.tz = tan.z;
+    out.rx = right.x;
+    out.rz = right.z;
+    out.tangent = tan;
+    out.right = right;
+    out.center = pt;
+    return out;
+  }
+
+  const skipLeftCurbFn = (idx) => {
+    const s0 = idx / samples;
+    const s1 = ((idx + 1) % samples) / samples;
+    return hasCustomPitSpline
+      ? isInPitEntryGate(s0) || isInPitEntryGate(s1) || isInPitExitGate(s0) || isInPitExitGate(s1)
+      : isInPitRange(s0) || isInPitRange(s1);
+  };
+
+  let pitEntryGantryIdx = 3;
+  if (hasCustomPitSpline && pitPoints.length > 10) {
+    const tmp = {};
+    pitEntryGantryIdx = Math.min(14, pitPoints.length - 4);
+    for (let i = 4; i < Math.min(pitPoints.length - 6, 36); i++) {
+      const p = pitPoints[i];
+      projectToTrack(p.x, p.z, -1, tmp);
+      if (Math.abs(tmp.lateral) >= tmp.halfW + 4.5) {
+        pitEntryGantryIdx = i;
+        break;
+      }
+    }
+  }
+
+  const pitEntryGantryPos =
+    hasCustomPitSpline && pitPoints[pitEntryGantryIdx]
+      ? { x: pitPoints[pitEntryGantryIdx].x, z: pitPoints[pitEntryGantryIdx].z }
+      : (() => {
+          const out = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
+          const hw = getTrackHalfWidth(pitEntryGantryS);
+          const wall = getLeftWallBound(pitEntryGantryS);
+          getPointAtNorm(pitEntryGantryS, -(hw + Math.max(3.5, (wall - hw) * 0.5)), out);
+          return { x: out.x, z: out.z };
+        })();
+
+  // Runoff / gravel surface
+  const runoffGeo = buildRibbonGeometry(
+    samples,
+    points,
+    (i) => ({ lx: leftWallPts[i].x, lz: leftWallPts[i].z, rx: rightWallPts[i].x, rz: rightWallPts[i].z, y: points[i].y }),
+    isStreet ? 0.14 : 0.02,
+    1,
+    null,
+    true
+  );
+  const runoffMat = isStreet
+    ? new THREE.MeshStandardMaterial({ color: 0x353b45, roughness: 0.92, metalness: 0.02, side: THREE.DoubleSide })
+    : assets.materials.gravel;
+  const runoffMesh = new THREE.Mesh(runoffGeo, runoffMat);
+  runoffMesh.receiveShadow = true;
+  group.add(runoffMesh);
+
+  if (!isStreet) {
+    const gL = buildRibbonGeometry(
+      samples,
+      points,
+      (i) => {
+        const p = points[i];
+        const r = rights[i];
+        const hw = halfWidths[i];
+        return { lx: p.x - r.x * (hw + 3.6), lz: p.z - r.z * (hw + 3.6), rx: p.x - r.x * (hw + 1.15), rz: p.z - r.z * (hw + 1.15), y: p.y };
+      },
+      0.08,
+      1,
+      skipLeftCurbFn,
+      true
+    );
+    const gR = buildRibbonGeometry(
+      samples,
+      points,
+      (i) => {
+        const p = points[i];
+        const r = rights[i];
+        const hw = halfWidths[i];
+        return { lx: p.x + r.x * (hw + 1.15), lz: p.z + r.z * (hw + 1.15), rx: p.x + r.x * (hw + 3.6), rz: p.z + r.z * (hw + 3.6), y: p.y };
+      },
+      0.08,
+      1,
+      null,
+      true
+    );
+    const grassBorderMesh = new THREE.Mesh(
+      mergeGeometries([gL, gR]),
+      new THREE.MeshStandardMaterial({ color: 0x264a20, roughness: 0.9, metalness: 0, side: THREE.DoubleSide })
+    );
+    gL.dispose();
+    gR.dispose();
+    grassBorderMesh.receiveShadow = true;
+    group.add(grassBorderMesh);
+  }
+
+  // Main asphalt road
+  const roadGeo = buildRibbonGeometry(
+    samples,
+    points,
+    (i) => {
+      const p = points[i];
+      const r = rights[i];
+      const hw = halfWidths[i];
+      return { lx: p.x - r.x * hw, lz: p.z - r.z * hw, rx: p.x + r.x * hw, rz: p.z + r.z * hw, y: p.y };
+    },
+    0.15,
+    1,
+    null,
+    true
+  );
+  const roadMesh = new THREE.Mesh(roadGeo, assets.materials.asphalt);
+  roadMesh.receiveShadow = true;
+  group.add(roadMesh);
+
+  // Pit lane asphalt
+  const pitRoadGeo = buildRibbonGeometry(
+    pitPoints.length - 1,
+    pitPoints,
+    (i) => ({ lx: pitPoints[i].lx, lz: pitPoints[i].lz, rx: pitPoints[i].rx, rz: pitPoints[i].rz, y: pitPoints[i].y }),
+    0.148,
+    1,
+    null,
+    false
+  );
+  const pitRoadMesh = new THREE.Mesh(pitRoadGeo, assets.materials.asphalt);
+  pitRoadMesh.receiveShadow = true;
+  group.add(pitRoadMesh);
+
+  // Pit guide line
+  const pitGuideGeo = buildRibbonGeometry(
+    pitPoints.length - 1,
+    pitPoints,
+    (i) => {
+      const p = pitPoints[i];
+      return { lx: p.x - p.rightX * 0.62, lz: p.z - p.rightZ * 0.62, rx: p.x + p.rightX * 0.62, rz: p.z + p.rightZ * 0.62, y: p.y };
+    },
+    0.1528,
+    Math.max(12, Math.round(pitTotalLength / 18)),
+    null,
+    false
+  );
+  const pitGuideMat = new THREE.MeshBasicMaterial({
+    map: createPitGuideTexture(),
+    color: 0x00e5ff,
+    transparent: true,
+    opacity: 0.35,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -5,
+  });
+  const pitGuideMesh = new THREE.Mesh(pitGuideGeo, pitGuideMat);
+  group.add(pitGuideMesh);
+
+  function updatePitGuideLine(car, forceShow = false) {
+    if (!pitGuideMesh) return;
+    const active = !!(forceShow || (car && (car.inPitLane || car.punctured || car.frontWing < 70 || car.timePenalty > 0)));
+    pitGuideMat.opacity = active ? 0.9 : 0.28;
+  }
+
+  // Pit entry chevron strip on main track
+  const entryLeadM = 130;
+  const entrySegs = 38;
+  const entryStartS = wrapNorm(pitEntryGantryS - metersToNorm(entryLeadM, { totalLength }));
+  const entryNormLen = metersToNorm(entryLeadM + (hasCustomPitSpline ? 8 : 22), { totalLength });
+  const entrySamples = [];
+  for (let i = 0; i <= entrySegs; i++) {
+    const t = i / entrySegs;
+    const s = wrapNorm(entryStartS + t * entryNormLen);
+    const hw = getTrackHalfWidth(s);
+    const lat = hasCustomPitSpline ? -(hw - 2 + t * t * 3.8) : -(hw - 1.8 + t * t * 5.2);
+    const lPt = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
+    const rPt = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
+    getPointAtNorm(s, lat - 1.45, lPt);
+    getPointAtNorm(s, lat + 1.45, rPt);
+    entrySamples.push({ lx: lPt.x, lz: lPt.z, rx: rPt.x, rz: rPt.z, y: lPt.y });
+  }
+  const entryGeo = buildRibbonGeometry(entrySamples.length - 1, entrySamples, (i) => entrySamples[i], 0.1525, 12, null, false);
+  const entryMesh = new THREE.Mesh(
+    entryGeo,
+    new THREE.MeshBasicMaterial({
+      map: createPitGuideTexture(),
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    })
+  );
+  group.add(entryMesh);
+
+  // Curbs
+  const curbL = buildRibbonGeometry(
+    samples,
+    points,
+    (i) => {
+      const p = points[i];
+      const r = rights[i];
+      const hw = halfWidths[i];
+      return { lx: p.x - r.x * (hw + 1.3), lz: p.z - r.z * (hw + 1.3), rx: p.x - r.x * (hw - 0.12), rz: p.z - r.z * (hw - 0.12), y: p.y };
+    },
+    0.17,
+    1,
+    skipLeftCurbFn,
+    true
+  );
+  const curbR = buildRibbonGeometry(
+    samples,
+    points,
+    (i) => {
+      const p = points[i];
+      const r = rights[i];
+      const hw = halfWidths[i];
+      return { lx: p.x + r.x * (hw - 0.12), lz: p.z + r.z * (hw - 0.12), rx: p.x + r.x * (hw + 1.3), rz: p.z + r.z * (hw + 1.3), y: p.y };
+    },
+    0.17,
+    1,
+    null,
+    true
+  );
+  const curbMesh = new THREE.Mesh(mergeGeometries([curbL, curbR]), assets.materials.carbon ? assets.materials.curb : assets.materials.curb);
+  curbL.dispose();
+  curbR.dispose();
+  curbMesh.receiveShadow = true;
+  group.add(curbMesh);
+
+  // Rubbered-in racing groove
+  const grooveGeo = buildRibbonGeometry(
+    samples,
+    points,
+    (i) => {
+      const p = points[i];
+      const r = rights[i];
+      const off = optOffsets[i];
+      return { lx: p.x + r.x * (off - 1.55), lz: p.z + r.z * (off - 1.55), rx: p.x + r.x * (off + 1.55), rz: p.z + r.z * (off + 1.55), y: p.y };
+    },
+    0.151,
+    24,
+    null,
+    true
+  );
+  group.add(
+    new THREE.Mesh(
+      grooveGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x0b0d12,
+        transparent: true,
+        opacity: 0.32,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+    )
+  );
+
+  // Start/Finish checkered line
+  const startLineW = halfWidths[0] * 2;
+  const startLineMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(startLineW, 2.6),
+    new THREE.MeshBasicMaterial({
+      map: createStartLineTexture(),
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    })
+  );
+  startLineMesh.rotation.order = 'YXZ';
+  startLineMesh.rotation.y = Math.atan2(-tangents[0].x, -tangents[0].z);
+  startLineMesh.rotation.x = -Math.PI / 2;
+  startLineMesh.position.set(points[0].x, points[0].y + 0.153, points[0].z);
+  group.add(startLineMesh);
+
+  // 3D Dynamic Racing Line
+  const rlPos = new Float32Array((samples + 1) * 2 * 3);
+  const rlUv = new Float32Array((samples + 1) * 2 * 2);
+  const rlCol = new Float32Array((samples + 1) * 2 * 3);
+  const rlIdx = [];
+  for (let i = 0; i <= samples; i++) {
+    const idx = i % samples;
+    const p = points[idx];
+    const r = rights[idx];
+    const off = optOffsets[idx];
+    const cx = p.x + r.x * off;
+    const cz = p.z + r.z * off;
+    const cy = p.y + 0.152;
+    const pBase = i * 6;
+    rlPos[pBase] = cx - r.x * 0.72;
+    rlPos[pBase + 1] = cy;
+    rlPos[pBase + 2] = cz - r.z * 0.72;
+    rlPos[pBase + 3] = cx + r.x * 0.72;
+    rlPos[pBase + 4] = cy;
+    rlPos[pBase + 5] = cz + r.z * 0.72;
+
+    const uBase = i * 4;
+    rlUv[uBase] = 0;
+    rlUv[uBase + 1] = i / samples;
+    rlUv[uBase + 2] = 1;
+    rlUv[uBase + 3] = i / samples;
+
+    rlCol[pBase] = 0;
+    rlCol[pBase + 1] = 1;
+    rlCol[pBase + 2] = 0.45;
+    rlCol[pBase + 3] = 0;
+    rlCol[pBase + 4] = 1;
+    rlCol[pBase + 5] = 0.45;
+
+    if (i < samples) {
+      const a = i * 2;
+      rlIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  const rlGeo = new THREE.BufferGeometry();
+  rlGeo.setAttribute('position', new THREE.BufferAttribute(rlPos, 3));
+  rlGeo.setAttribute('uv', new THREE.BufferAttribute(rlUv, 2));
+  rlGeo.setAttribute('color', new THREE.BufferAttribute(rlCol, 3));
+  rlGeo.setIndex(rlIdx);
+
+  const rlMat = new THREE.MeshBasicMaterial({
+    map: createRacingLineTexture(),
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.82,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const rlMesh = new THREE.Mesh(rlGeo, rlMat);
+  group.add(rlMesh);
+  env.setRacingLineMat(rlMat);
+
+  function updateRacingLine(car, show) {
+    rlMesh.visible = show;
+    if (!show || !car) return;
+    const spd = car.speed;
+    for (let i = 0; i <= samples; i++) {
+      const idx = i % samples;
+      const diff = spd - recSpeeds[idx];
+      let r = 0;
+      let g = 0.92;
+      let b = 0.46;
+      if (diff > 6) {
+        r = 1;
+        g = 0.16;
+        b = 0.16;
+      } else if (diff > -3) {
+        r = 1;
+        g = 0.82;
+        b = 0.05;
+      }
+      const base = i * 6;
+      rlCol[base] = r;
+      rlCol[base + 1] = g;
+      rlCol[base + 2] = b;
+      rlCol[base + 3] = r;
+      rlCol[base + 4] = g;
+      rlCol[base + 5] = b;
+    }
+    rlGeo.attributes.color.needsUpdate = true;
+  }
+
+  function dispose() {
+    const sharedMats = new Set(Object.values(assets.materials));
+    scene.remove(group);
+    group.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.geometry?.dispose();
+        const mat = obj.material;
+        if (mat && !sharedMats.has(mat)) {
+          mat.map?.dispose?.();
+          mat.normalMap?.dispose?.();
+          mat.roughnessMap?.dispose?.();
+          mat.dispose?.();
+        }
+      }
+    });
+  }
+
+  return {
+    id: config.id,
+    name: config.name,
+    shortName: config.shortName || config.name,
+    country: config.country,
+    type: config.type || 'circuit',
+    hasCustomPitSpline,
+    samples,
+    sampleSpacing,
+    trackWidth,
+    halfWidths,
+    runoffLeft,
+    runoffRight,
+    runoffWidth,
+    totalLaps: config.totalLaps || 5,
+    totalLength,
+    points,
+    tangents,
+    rights,
+    curvatures,
+    recSpeeds,
+    optOffsets,
+    leftWallPts,
+    rightWallPts,
+    leftWallPitCut,
+    pitOuterStitchedPts,
+    pitInnerDividerPts,
+    isLeftWallCutAtIndex,
+    auditWallContinuity,
+    pitRange,
+    pitPoints,
+    pitTotalLength,
+    pitBoxDistAlong,
+    pitBoxPt,
+    pitEntryGantryS,
+    pitEntryGantryIdx,
+    pitEntryGantryPos,
+    pitLimitStartFrac,
+    pitLimitEndFrac,
+    updatePitGuideLine,
+    dividerOffsetLat,
+    drsZones,
+    bounds: { minX, maxX, minZ, maxZ },
+    getTrackHalfWidth,
+    getDividerLat,
+    getPitEntryWidth,
+    isInPitRange,
+    isInPitEntryGate,
+    isInPitExitGate,
+    isPitDividerActive,
+    getLeftWallBound,
+    getRightWallBound,
+    isInDrsZone,
+    getPointAtNorm,
+    projectToTrack,
+    projectToPitSpline,
+    auditWallFolds,
+    updateRacingLine,
+    dispose,
+  };
+}

@@ -1,0 +1,295 @@
+import { CAR_SPEC, normDiff } from '../config/constants.js';
+import { formatLapTime } from '../race/raceRules.js';
+
+export function createHudUi() {
+  const els = {
+    speedLines: document.getElementById('speed-lines'),
+    pos: document.getElementById('hud-pos'),
+    lap: document.getElementById('hud-lap'),
+    sectors: [document.getElementById('sec-1'), document.getElementById('sec-2'), document.getElementById('sec-3')],
+    lapTime: document.getElementById('hud-laptime'),
+    bestLap: document.getElementById('hud-bestlap'),
+    delta: document.getElementById('hud-delta'),
+    gaps: document.getElementById('hud-gaps'),
+    wing: document.getElementById('hud-wing-val'),
+    tl: document.getElementById('hud-tl-val'),
+    fuel: document.getElementById('fuel-lbl'),
+    pitLimBadge: document.getElementById('pit-limiter-badge'),
+    penalty: document.getElementById('penalty-badge'),
+    blueFlag: document.getElementById('blue-flag-badge'),
+    banner: document.getElementById('race-banner'),
+    pitEntryBadge: document.getElementById('pit-entry-hud-badge'),
+    rpmLeds: document.getElementById('rpm-leds'),
+    dashDriver: document.getElementById('dash-driver'),
+    tireFills: [
+      document.getElementById('tf-0'),
+      document.getElementById('tf-1'),
+      document.getElementById('tf-2'),
+      document.getElementById('tf-3'),
+    ],
+    tireTemp: document.getElementById('tire-temp-lbl'),
+    speed: document.getElementById('speed-display'),
+    gear: document.getElementById('gear-display'),
+    ersPct: document.getElementById('ers-pct'),
+    ersFill: document.getElementById('ers-fill'),
+    drsInd: document.getElementById('drs-ind'),
+    btnErs: document.getElementById('btn-ers'),
+    btnDrs: document.getElementById('btn-drs'),
+    btnPitLim: document.getElementById('btn-pitlim'),
+    qualiBoard: document.getElementById('quali-board'),
+    qbRows: document.getElementById('qb-rows'),
+  };
+
+  const leds = [];
+  if (els.rpmLeds) {
+    els.rpmLeds.innerHTML = '';
+    for (let i = 0; i < 15; i++) {
+      const led = document.createElement('div');
+      led.className = 'rpm-led';
+      els.rpmLeds.appendChild(led);
+      leds.push(led);
+    }
+  }
+
+  let bannerTimer = 0;
+  let lastHudMs = 0;
+  let lastQualiMs = 0;
+
+  function showBanner(text, duration = 2.2, color = '#ffffff') {
+    if (!els.banner) return;
+    els.banner.textContent = text;
+    els.banner.style.color = color;
+    els.banner.style.display = 'block';
+    bannerTimer = duration;
+  }
+
+  function update(car, raceState, standings, track, dt, nowMs) {
+    if (!car) return;
+    const kmh = Math.round(Math.abs(car.speed) * 3.6);
+
+    if (bannerTimer > 0) {
+      bannerTimer -= dt;
+      if (bannerTimer <= 0 && els.banner) els.banner.style.display = 'none';
+    }
+
+    if (raceState.phase === 'racing' && car.controllerType === 'local') {
+      if (car.fuelKg <= 0.001 && !car.limpModeWarned) {
+        car.limpModeWarned = true;
+        showBanner('HẾT NHIÊN LIỆU — LIMP MODE (MAX 120 KM/H)!', 3.4, '#ff3b30');
+      } else if (car.fuelKg < 1.5 && car.fuelKg > 0.001 && !car.lowFuelWarned) {
+        car.lowFuelWarned = true;
+        showBanner('CẢNH BÁO: LOW FUEL (< 1.5 KG)!', 2.6, '#ff9f0a');
+      }
+    }
+
+    if (els.speedLines) {
+      const op = !car.inReverse && kmh > 250 ? Math.min(0.42, (kmh - 250) / 240) : 0;
+      els.speedLines.style.opacity = op.toFixed(2);
+    }
+
+    const totalPenalty = car.timePenalty + (car.controllerType === 'local' ? raceState.jumpStartPenalty : 0);
+    if (els.penalty) {
+      if (totalPenalty > 0) {
+        els.penalty.style.display = 'block';
+        els.penalty.textContent = `+${totalPenalty.toFixed(1)}s PENALTY`;
+      } else {
+        els.penalty.style.display = 'none';
+      }
+    }
+
+    if (els.blueFlag) els.blueFlag.style.display = car.blueFlag ? 'block' : 'none';
+
+    if (els.pitLimBadge) {
+      els.pitLimBadge.style.display = car.pitLimiterActive || car.pitSpeedZone ? 'block' : 'none';
+      els.pitLimBadge.textContent = car.pitLimiterActive ? 'PIT LIMITER 80 KM/H' : 'VÙNG PIT 80 KM/H';
+    }
+
+    if (els.pitEntryBadge) {
+      const gantryS = track.pitEntryGantryS != null ? track.pitEntryGantryS : track.pitRange.startS;
+      const distM = normDiff(gantryS, car.sNorm) * track.totalLength;
+      if (raceState.phase === 'racing' && !car.inPitLane && !car.pitServicedThisLap && !car.finished && distM > 5 && distM <= 180) {
+        const avgWear = (car.tireWear[0] + car.tireWear[1] + car.tireWear[2] + car.tireWear[3]) * 0.25;
+        const urgent = car.punctured || avgWear < 35 || car.frontWing < 70 || totalPenalty > 0;
+        els.pitEntryBadge.style.display = 'block';
+        els.pitEntryBadge.classList.toggle('urgent', urgent);
+        els.pitEntryBadge.textContent = urgent
+          ? `◀ BOX NOW! PIT ENTRY (${Math.round(distM)}m)`
+          : `◀ PIT ENTRY (${Math.round(distM)}m)`;
+      } else {
+        els.pitEntryBadge.style.display = 'none';
+      }
+    }
+
+    if (els.btnPitLim) els.btnPitLim.classList.toggle('on', car.pitLimiterActive);
+
+    if (nowMs - lastHudMs < 48) return;
+    lastHudMs = nowMs;
+
+    if (els.speed) els.speed.textContent = String(kmh);
+    if (els.gear) {
+      if (car.inReverse) {
+        els.gear.textContent = 'R';
+        els.gear.style.color = '#ff5252';
+      } else {
+        els.gear.textContent = kmh < 3 && car.inThrottle < 0.05 ? 'N' : String(car.gear);
+        els.gear.style.color = '#ffd600';
+      }
+    }
+    if (els.pos) els.pos.textContent = `${car.pos}/${standings.length}`;
+    if (els.lap) els.lap.textContent = `${Math.max(1, Math.min(car.lap, raceState.totalLaps))}/${raceState.totalLaps}`;
+
+    for (let i = 0; i < 3; i++) {
+      const chip = els.sectors[i];
+      if (!chip) continue;
+      const sc = car.sectorColors ? car.sectorColors[i] : '';
+      chip.className = 'sec-chip' + (sc ? ` ${sc}` : '');
+    }
+
+    if (els.lapTime) els.lapTime.textContent = formatLapTime(car.lapTime);
+    if (els.bestLap) els.bestLap.textContent = `BEST ${formatLapTime(car.bestLap)}`;
+
+    if (els.delta) {
+      if (car.bestLap > 0) {
+        const sign = car.lapDelta >= 0 ? '+' : '';
+        els.delta.textContent = `Δ ${sign}${car.lapDelta.toFixed(2)}s`;
+        els.delta.style.color = car.lapDelta <= 0 ? '#00e676' : '#ff5252';
+      } else {
+        els.delta.textContent = 'Δ --.--s';
+        els.delta.style.color = '#94a3b8';
+      }
+    }
+
+    if (els.gaps) {
+      if (raceState.phase === 'countdown') {
+        els.gaps.textContent = 'LIGHTS WAIT';
+      } else if (car.pos === 1) {
+        els.gaps.textContent = 'LEADER';
+      } else {
+        const ahead = standings[car.pos - 2];
+        const gapSec = ((ahead ? Math.max(0, ahead.progress - car.progress) : 0) * track.totalLength) / Math.max(Math.abs(car.speed), 45);
+        els.gaps.textContent = `GAP +${gapSec.toFixed(2)}s`;
+      }
+    }
+
+    if (els.wing) {
+      els.wing.textContent = `WING ${Math.round(car.frontWing)}%`;
+      els.wing.style.color = car.frontWing < 70 ? '#ff5252' : '#e2e8f0';
+    }
+    if (els.tl) {
+      els.tl.textContent = `TL ${car.trackLimits}/3`;
+      els.tl.style.color = car.trackLimits >= 2 ? '#ff9f0a' : '#e2e8f0';
+    }
+    if (els.fuel) {
+      if (car.fuelKg <= 0.001) {
+        els.fuel.textContent = '0.0kg LIMP';
+        els.fuel.style.color = '#ff3b30';
+      } else if (car.fuelKg < 1.5) {
+        els.fuel.textContent = `${car.fuelKg.toFixed(1)}kg LOW FUEL`;
+        els.fuel.style.color = '#ff9f0a';
+      } else {
+        els.fuel.textContent = `${car.fuelKg.toFixed(1)}kg`;
+        els.fuel.style.color = '#e2e8f0';
+      }
+    }
+
+    const rpmFrac = Math.max(0, Math.min(1, (car.rpm - 5500) / 9000));
+    const litCount = Math.round(rpmFrac * leds.length);
+    for (let i = 0; i < leds.length; i++) {
+      if (i < litCount) {
+        leds[i].style.background = i < 5 ? '#00e676' : i < 10 ? '#ff3b30' : '#38bdf8';
+        leds[i].style.boxShadow = '0 0 6px currentColor';
+      } else {
+        leds[i].style.background = 'rgba(255,255,255,0.12)';
+        leds[i].style.boxShadow = 'none';
+      }
+    }
+
+    let avgTemp = 0;
+    const comp = CAR_SPEC.compounds[car.compound] || CAR_SPEC.compounds.soft;
+    for (let i = 0; i < 4; i++) {
+      avgTemp += car.tireTemp[i];
+      const fill = els.tireFills[i];
+      if (fill) {
+        const wear = Math.max(0, Math.min(100, car.tireWear[i]));
+        fill.style.height = wear.toFixed(0) + '%';
+        fill.style.background = car.puncturedWheel === i || wear < 25 ? '#ff3b30' : wear < 50 ? '#ffd600' : comp.color;
+      }
+    }
+    avgTemp *= 0.25;
+    if (els.tireTemp) {
+      els.tireTemp.textContent = `${Math.round(avgTemp)}°C ${comp.short}${car.punctured ? '!' : ''}`;
+      els.tireTemp.style.color = car.punctured
+        ? '#ff3b30'
+        : avgTemp >= comp.optLow && avgTemp <= comp.optHigh
+          ? '#00e676'
+          : avgTemp > comp.optHigh
+            ? '#ff5252'
+            : '#38bdf8';
+    }
+
+    const ersPct = Math.round(car.ers);
+    if (els.ersPct) els.ersPct.textContent = `${ersPct}%`;
+    if (els.ersFill) {
+      els.ersFill.style.width = `${ersPct}%`;
+      els.ersFill.style.background = car.ersActive ? '#38bdf8' : '#ffd600';
+    }
+    if (els.btnErs) els.btnErs.classList.toggle('ers-on', car.ersActive);
+    if (els.btnDrs) {
+      els.btnDrs.classList.toggle('drs-ready', car.drsAvail && !car.drsActive);
+      els.btnDrs.classList.toggle('drs-on', car.drsActive);
+    }
+    if (els.drsInd) {
+      els.drsInd.classList.toggle('ready', car.drsAvail && !car.drsActive);
+      els.drsInd.classList.toggle('active', car.drsActive);
+    }
+
+    if (els.qualiBoard) {
+      const showQuali = raceState.sessionMode === 'quali' && raceState.phase === 'racing';
+      els.qualiBoard.style.display = showQuali ? 'block' : 'none';
+      if (showQuali && els.qbRows && nowMs - lastQualiMs > 400) {
+        lastQualiMs = nowMs;
+        let html = '';
+        const count = Math.min(5, standings.length);
+        for (let i = 0; i < count; i++) {
+          const c = standings[i];
+          const tStr = c.bestLap > 0 ? formatLapTime(c.bestLap) : '--:--.---';
+          html += `<div class="qb-row${c.controllerType === 'local' ? ' me' : ''}"><span>P${i + 1} ${c.team.driver}</span><span>${tStr}</span></div>`;
+        }
+        els.qbRows.innerHTML = html;
+      }
+    }
+  }
+
+  return { update, showBanner };
+}
+
+export function createMfdUi(onSelectCompound, onTogglePitLimiter) {
+  const btns = Array.from(document.querySelectorAll('.mfd-btn[data-mfd]'));
+  const pitLimBtn = document.getElementById('btn-pitlim');
+
+  function selectCompound(compound) {
+    btns.forEach((b) => b.classList.toggle('active', b.dataset.mfd === compound));
+  }
+
+  btns.forEach((btn) => {
+    btn.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const comp = btn.dataset.mfd;
+      if (comp && CAR_SPEC.compounds[comp]) {
+        selectCompound(comp);
+        onSelectCompound?.(comp);
+      }
+    });
+  });
+
+  if (pitLimBtn) {
+    pitLimBtn.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      onTogglePitLimiter?.();
+    });
+  }
+
+  return { selectCompound };
+}

@@ -845,7 +845,18 @@ export function createOnlineLobby(callbacks) {
     }, 350);
   }
 
-  function auditMultiplayerLoopback(cars) {
+  function broadcastRaceFinish(standings = []) {
+    if (role === 'host' && inRace) {
+      broadcastCtrl({ type: 'race_finish', standings });
+    }
+  }
+
+  async function auditMultiplayerLoopback(cars) {
+    try {
+      await ensurePeerClass();
+    } catch {
+      // Ignore
+    }
     const code = generateRoomCode();
     const urlOk = getRoomFromSearch(`?room=${code}`) === code && buildInviteUrl(code).includes(`?room=${code}`);
     const mockPlayers = [
@@ -949,6 +960,7 @@ export function createOnlineLobby(callbacks) {
     joinRoom,
     cleanupSession,
     stepOnlineSync,
+    broadcastRaceFinish,
     preloadPeerJs: () => ensurePeerClass().catch(() => {}),
     auditMultiplayerLoopback,
     isOnline: () => inRace && role !== 'offline',

@@ -216,7 +216,7 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
     if (pitCurv > 0.008) targetSpd = Math.min(targetSpd, Math.sqrt(8.5 / pitCurv));
     if (Math.abs(angleErr) > 0.22) targetSpd *= 0.82;
   } else {
-    const lookM = Math.max(10, Math.min(38, 10 + speed * 0.38));
+    const lookM = Math.max(12, Math.min(62, 12 + speed * 0.58));
     const lookSamples = metersToSamples(lookM, track);
     const targetIdx = (idx + lookSamples) % n;
     const p = track.points[targetIdx];
@@ -226,48 +226,99 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
     const curHw = track.getTrackHalfWidth(car.sNorm);
     const maxOffset = Math.max(1.5, targetHw - 2.95);
 
-    let desiredLat = track.optOffsets[targetIdx] * 0.85 + car.aiLaneBias * 0.22;
-    const checkAhead = metersToNorm(85, track);
-    const checkSide = metersToNorm(14, track);
-    const defendDist = metersToNorm(Math.max(12, speed * 0.5), track);
-    let avoid = 0;
+    const baseOptLat = track.optOffsets[targetIdx] * 0.85 + car.aiLaneBias * 0.22;
+    const maxAheadCurv = computeMaxAheadCurvature(track.points, idx, Math.max(8, metersToSamples(85, track)));
+    const totalLen = track.totalLength || 4500;
+
+    // Find single nearest car ahead and single nearest car behind
+    let nearestAhead = null;
+    let minAheadM = Infinity;
+    let nearestBehind = null;
+    let minBehindM = Infinity;
 
     for (let i = 0; i < cars.length; i++) {
       const other = cars[i];
       if (other === car || !other.active || other.inPitLane || other.ghostTimer > 0) continue;
-      const aheadN = normDiff(other.sNorm, car.sNorm);
-      const behindN = normDiff(car.sNorm, other.sNorm);
-      const sideBySide = aheadN < checkSide || behindN < checkSide;
-
-      // Inside-line defense when challenged < 0.5s behind
-      if (behindN > 0.0002 && behindN < defendDist && Math.abs(track.curvatures[(idx + 12) % n]) > 0.002) {
-        const insideSign = track.optOffsets[targetIdx] !== 0 ? Math.sign(track.optOffsets[targetIdx]) : 1;
-        avoid = insideSign * 1.25;
+      const aheadM = normDiff(other.sNorm, car.sNorm) * totalLen;
+      const behindM = normDiff(car.sNorm, other.sNorm) * totalLen;
+      if (aheadM > 0.5 && aheadM < minAheadM) {
+        minAheadM = aheadM;
+        nearestAhead = other;
       }
+      if (behindM > 0.5 && behindM < minBehindM) {
+        minBehindM = behindM;
+        nearestBehind = other;
+      }
+    }
 
-      if ((aheadN > 0.0004 && aheadN < checkAhead) || sideBySide) {
-        const dLat = other.lateral - car.lateral;
-        const minGap = other.controllerType === 'local' ? 2.3 : 2.05;
-        if (aheadN > metersToNorm(26, track) && aheadN < metersToNorm(62, track) && Math.abs(angleErr) < 0.14) {
-          // Draft behind car ahead on straight
-          avoid = Math.max(-1.6, Math.min(1.6, (other.lateral - desiredLat) * 0.75));
-          break;
-        } else if (Math.abs(dLat) < minGap) {
-          const roomR = maxOffset - other.lateral;
-          const roomL = other.lateral - -maxOffset;
-          let dir = dLat < 0 ? 1 : -1;
-          if (!track.hasCustomPitSpline && track.isInPitRange(targetS)) dir = 1;
-          else if (dir > 0 && roomR < 2 && roomL >= 2) dir = -1;
-          else if (dir < 0 && roomL < 2 && roomR >= 2) dir = 1;
-          avoid = dir * 2.25;
-          break;
+    if (car.aiCommitTimer == null) car.aiCommitTimer = 0;
+    if (car.aiCommitTimer > 0) car.aiCommitTimer = Math.max(0, car.aiCommitTimer - dt);
+    if (!car.aiState) car.aiState = 'CRUISE';
+
+    // Check if committed overtake target has been cleared or dropped
+    if (car.aiState === 'OVERTAKE') {
+      const tgt = cars.find((c) => c.id === car.aiTargetId && c.active && !c.inPitLane);
+      if (!tgt) {
+        car.aiState = 'CRUISE';
+        car.aiCommitTimer = 0;
+      } else {
+        const tgtAheadM = normDiff(tgt.sNorm, car.sNorm) * totalLen;
+        const tgtBehindM = normDiff(car.sNorm, tgt.sNorm) * totalLen;
+        if (tgtBehindM >= 6 && tgtBehindM < 120) {
+          // Successfully cleared target
+          car.aiState = 'CRUISE';
+          car.aiCommitTimer = 0;
+        } else if (tgtAheadM > 32 && car.aiCommitTimer <= 0) {
+          car.aiState = 'CRUISE';
         }
       }
     }
 
-    car.aiAvoid += (avoid - car.aiAvoid) * Math.min(1, dt * 5.8);
-    car.aiAvoid = Math.max(-2.25, Math.min(2.25, car.aiAvoid));
-    desiredLat = Math.max(-maxOffset, Math.min(maxOffset, desiredLat + car.aiAvoid));
+    let desiredLat = baseOptLat;
+    let targetAvoid = 0;
+
+    if (car.aiState === 'OVERTAKE' && (car.aiCommitTimer > 0 || (nearestAhead && minAheadM < 26))) {
+      targetAvoid = (car.aiCommitSide || 1) * 2.35;
+    } else if (nearestAhead && minAheadM < 24 && Math.abs(nearestAhead.lateral - car.lateral) < 2.8) {
+      // Initiate committed OVERTAKE
+      const roomR = maxOffset - nearestAhead.lateral;
+      const roomL = nearestAhead.lateral - -maxOffset;
+      let dir = nearestAhead.lateral < 0 ? 1 : -1;
+      if (!track.hasCustomPitSpline && track.isInPitRange(targetS)) dir = 1;
+      else if (dir > 0 && roomR < 2.1 && roomL >= 2.1) dir = -1;
+      else if (dir < 0 && roomL < 2.1 && roomR >= 2.1) dir = 1;
+      car.aiState = 'OVERTAKE';
+      car.aiCommitSide = dir;
+      car.aiCommitTimer = 1.45;
+      car.aiTargetId = nearestAhead.id;
+      targetAvoid = dir * 2.35;
+    } else if (nearestAhead && minAheadM >= 22 && minAheadM <= 65 && maxAheadCurv < 0.0018) {
+      // DRAFT on straight
+      car.aiState = 'DRAFT';
+      targetAvoid = Math.max(-1.8, Math.min(1.8, nearestAhead.lateral - baseOptLat));
+    } else if (
+      nearestBehind &&
+      minBehindM > 5.5 &&
+      minBehindM < Math.max(12, speed * 0.5) &&
+      maxAheadCurv > 0.0022
+    ) {
+      // DEFEND inside line once before corner
+      car.aiState = 'DEFEND';
+      const insideSign = track.optOffsets[targetIdx] !== 0 ? Math.sign(track.optOffsets[targetIdx]) : 1;
+      targetAvoid = insideSign * 1.3;
+    } else {
+      car.aiState = 'CRUISE';
+      // Side-by-side courtesy if alongside another car
+      if (nearestAhead && minAheadM < 6.5 && Math.abs(nearestAhead.lateral - car.lateral) < 2.2) {
+        targetAvoid = nearestAhead.lateral > car.lateral ? -1.4 : 1.4;
+      } else if (nearestBehind && minBehindM < 5.5 && Math.abs(nearestBehind.lateral - car.lateral) < 2.2) {
+        targetAvoid = nearestBehind.lateral > car.lateral ? -1.4 : 1.4;
+      }
+    }
+
+    car.aiAvoid += (targetAvoid - car.aiAvoid) * Math.min(1, dt * 4.5);
+    car.aiAvoid = Math.max(-2.4, Math.min(2.4, car.aiAvoid));
+    desiredLat = Math.max(-maxOffset, Math.min(maxOffset, baseOptLat + car.aiAvoid));
 
     if (wantPit && distToPitStart < 140) {
       const blend = 1 - distToPitStart / 140;
@@ -279,7 +330,7 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
     let edgeSlow = 1;
     if (Math.abs(car.lateral) > curHw - 2.6 && !(wantPit && distToPitStart < 80)) {
       desiredLat = Math.max(-maxOffset, Math.min(maxOffset, desiredLat - Math.sign(car.lateral) * 1.4));
-      edgeSlow = 0.82;
+      edgeSlow = 0.84;
     }
 
     targetPt.x = p.x + r.x * desiredLat;
@@ -287,23 +338,33 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
     const dx = targetPt.x - car.x;
     const dz = targetPt.z - car.z;
     angleErr = wrapAngle(Math.atan2(-dx, -dz) - car.heading);
-    const steerCmd = Math.max(-1, Math.min(1, -angleErr * 3.05));
+
+    // High-speed PD steering controller with yawRate damping
+    const pGain = Math.max(1.65, 3.1 - speed * 0.015);
+    const dGain = 0.24;
+    const steerCmd = Math.max(-1, Math.min(1, -angleErr * pGain - (car.yawRate || 0) * dGain));
     car.inSteer += (steerCmd - car.inSteer) * Math.min(1, dt * 15);
 
-    const brkLookM = Math.min(220, 25 + speed * 2.1);
-    const brkSamples = Math.max(6, metersToSamples(brkLookM, track));
-    let minRecSpd = track.recSpeeds[idx];
-    for (let k = 1; k <= brkSamples; k += 2) {
-      const s = track.recSpeeds[(idx + k) % n];
-      if (s < minRecSpd) minRecSpd = s;
+    // Physical braking envelope scan (12m to 160m) — eliminates straight-line double-braking
+    const sampleLen = totalLen / n;
+    const minScan = Math.max(1, Math.floor(12 / sampleLen));
+    const maxScan = Math.max(minScan + 4, Math.floor(160 / sampleLen));
+    const aBrk = isRain ? 11.2 : 14.8;
+    let vAllowMin = track.recSpeeds[idx];
+    for (let k = minScan; k <= maxScan; k += 2) {
+      const sIdx = (idx + k) % n;
+      const recK = track.recSpeeds[sIdx];
+      const d = k * sampleLen;
+      const vAllow = Math.sqrt(recK * recK + 2 * aBrk * d);
+      if (vAllow < vAllowMin) vAllowMin = vAllow;
     }
 
     const paceFac = estimateTirePaceFactor(car, isRain);
     const diff = settings.aiDifficulty || 'pro';
     const diffMult = diff === 'rookie' ? 0.82 : diff === 'ace' ? 0.95 : diff === 'legend' ? 1.0 : 0.89;
-    const cornerSafeMult = minRecSpd < 42 ? Math.min(diffMult, 0.87) : diffMult;
-    const finalMult = car.controllerType === 'local' && settings.autoTestBot ? Math.min(cornerSafeMult, 0.86) : cornerSafeMult;
-    targetSpd = minRecSpd * Math.min(1, car.skill) * paceFac * finalMult * edgeSlow;
+    const cornerSafeMult = diff === 'ace' || diff === 'legend' ? diffMult : Math.min(diffMult, 0.89);
+    const finalMult = car.controllerType === 'local' && settings.autoTestBot ? 0.86 : cornerSafeMult;
+    targetSpd = vAllowMin * Math.min(1, car.skill) * paceFac * finalMult * edgeSlow;
 
     if (wantPit && distToPitStart < 220) {
       const distLim = distToPitStart + (track.pitTotalLength || 680) * pitLimStart;

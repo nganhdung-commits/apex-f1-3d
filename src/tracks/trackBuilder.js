@@ -1200,7 +1200,7 @@ export function buildTrack(scene, assets, env, config) {
   startLineMesh.position.set(points[0].x, points[0].y + 0.153, points[0].z);
   group.add(startLineMesh);
 
-  // Green DRS activation lines on track surface
+  // Green DRS activation lines (2.0m), detectS markers & roadside DRS boards
   const drsLineMat = new THREE.MeshBasicMaterial({
     color: 0x00e676,
     side: THREE.DoubleSide,
@@ -1208,17 +1208,57 @@ export function buildTrack(scene, assets, env, config) {
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
   });
+  const drsDetMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+  const drsBoardMat = new THREE.MeshBasicMaterial({ color: 0x00e676 });
+  const drsPostMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
+
   for (let i = 0; i < drsZones.length; i++) {
     const s = wrapNorm(drsZones[i].startS);
     const idx = Math.floor(s * samples) % samples;
     const p = points[idx];
+    const r = rights[idx];
     const t = tangents[idx];
-    const drsLine = new THREE.Mesh(new THREE.PlaneGeometry(halfWidths[idx] * 2, 0.85), drsLineMat);
+    const yaw = Math.atan2(-t.x, -t.z);
+
+    const drsLine = new THREE.Mesh(new THREE.PlaneGeometry(halfWidths[idx] * 2, 2.0), drsLineMat);
     drsLine.rotation.order = 'YXZ';
-    drsLine.rotation.y = Math.atan2(-t.x, -t.z);
+    drsLine.rotation.y = yaw;
     drsLine.rotation.x = -Math.PI / 2;
-    drsLine.position.set(p.x, p.y + 0.1535, p.z);
+    drsLine.position.set(p.x, p.y + 0.154, p.z);
     group.add(drsLine);
+
+    const dS = wrapNorm(drsZones[i].detectS);
+    const dIdx = Math.floor(dS * samples) % samples;
+    const dp = points[dIdx];
+    const dt = tangents[dIdx];
+    const detLine = new THREE.Mesh(new THREE.PlaneGeometry(halfWidths[dIdx] * 2, 0.75), drsDetMat);
+    detLine.rotation.order = 'YXZ';
+    detLine.rotation.y = Math.atan2(-dt.x, -dt.z);
+    detLine.rotation.x = -Math.PI / 2;
+    detLine.position.set(dp.x, dp.y + 0.1538, dp.z);
+    group.add(detLine);
+
+    // Roadside DRS standing boards on both sides at startS
+    for (const side of [-1, 1]) {
+      if (side < 0 && isLeftWallCutAtIndex(idx)) continue;
+      const lat = (side > 0 ? getRightWallBound(s) : getLeftWallBound(s)) + 0.65;
+      const bx = p.x + r.x * side * lat;
+      const bz = p.z + r.z * side * lat;
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.4, 0.16), drsPostMat);
+      post.position.set(bx, p.y + 1.2, bz);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.75, 0.18), drsBoardMat);
+      board.position.set(bx, p.y + 2.35, bz);
+      board.rotation.y = yaw;
+      group.add(post, board);
+    }
   }
 
   // 3D Dynamic Racing Line

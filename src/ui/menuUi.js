@@ -65,8 +65,14 @@ export function createMenuUi(settings, callbacks) {
   }
 
   bindChipGroup('ctrl-chips', 'ctrl', async (val) => {
+    const prevMode = settings.controlMode || 'slider';
     if (val === 'gyro') {
-      await callbacks.onRequestGyroPermission?.();
+      const perm = await callbacks.onRequestGyroPermission?.();
+      if (perm === 'denied') {
+        syncControlModeUi(prevMode);
+        callbacks.onGyroDenied?.();
+        return;
+      }
     }
     syncControlModeUi(val);
   });
@@ -169,12 +175,17 @@ export function createMenuUi(settings, callbacks) {
     if (label && btnCam) btnCam.textContent = label;
   });
 
-  btnCtrl?.addEventListener('pointerdown', async (ev) => {
+  btnCtrl?.addEventListener('click', async (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
-    const next = ctrlModes[(ctrlModes.indexOf(settings.controlMode || 'slider') + 1) % ctrlModes.length];
+    const prevMode = settings.controlMode || 'slider';
+    const next = ctrlModes[(ctrlModes.indexOf(prevMode) + 1) % ctrlModes.length];
     if (next === 'gyro') {
-      await callbacks.onRequestGyroPermission?.();
+      const perm = await callbacks.onRequestGyroPermission?.();
+      if (perm === 'denied') {
+        callbacks.onGyroDenied?.();
+        return;
+      }
     }
     syncControlModeUi(next);
   });
@@ -313,7 +324,7 @@ export function createMenuUi(settings, callbacks) {
       assetStatusEl.textContent = `Assets Loaded: ${loaded.join(', ')}`;
       assetStatusEl.style.color = '#00e676';
     } else {
-      assetStatusEl.textContent = 'Assets: Procedural PBR Ready (v14.2 Modular + P2P)';
+      assetStatusEl.textContent = 'Assets: Procedural PBR Ready (v14.3 Modular + P2P)';
     }
   }
 

@@ -4,6 +4,52 @@ import { CAR_SPEC } from '../config/constants.js';
 
 const tmpColor = new THREE.Color();
 
+let sharedLod2BodyGeo = null;
+let sharedLod2CarbonGeo = null;
+let sharedLod2CarbonMat = null;
+
+function getSharedLod2Assets(assets) {
+  if (!sharedLod2BodyGeo) {
+    const b1 = new THREE.BoxGeometry(0.72, 0.34, 3.6);
+    b1.translate(0, 0.42, 0);
+    const b2 = new THREE.BoxGeometry(1.88, 0.08, 0.42);
+    b2.translate(0, 0.16, -2.55);
+    const b3 = new THREE.BoxGeometry(1.08, 0.12, 0.36);
+    b3.translate(0, 0.88, 2.25);
+    const b4 = new THREE.BoxGeometry(1.45, 0.28, 1.45);
+    b4.translate(0, 0.4, 0.2);
+    sharedLod2BodyGeo = mergeGeometries([b1, b2, b3, b4], false);
+    b1.dispose();
+    b2.dispose();
+    b3.dispose();
+    b4.dispose();
+  }
+  if (!sharedLod2CarbonGeo) {
+    const parts = [];
+    const fl = new THREE.BoxGeometry(0.36, 0.72, 0.72);
+    fl.translate(-0.92, 0.36, -1.78);
+    parts.push(fl);
+    const fr = new THREE.BoxGeometry(0.36, 0.72, 0.72);
+    fr.translate(0.92, 0.36, -1.78);
+    parts.push(fr);
+    const rl = new THREE.BoxGeometry(0.42, 0.72, 0.72);
+    rl.translate(-0.94, 0.36, 1.56);
+    parts.push(rl);
+    const rr = new THREE.BoxGeometry(0.42, 0.72, 0.72);
+    rr.translate(0.94, 0.36, 1.56);
+    parts.push(rr);
+    const floor = new THREE.BoxGeometry(1.68, 0.06, 3.8);
+    floor.translate(0, 0.12, 0.1);
+    parts.push(floor);
+    sharedLod2CarbonGeo = mergeGeometries(parts, false);
+    parts.forEach((p) => p.dispose());
+  }
+  if (!sharedLod2CarbonMat) {
+    sharedLod2CarbonMat = assets?.materials?.carbon || new THREE.MeshStandardMaterial({ color: 0x181b22, roughness: 0.75 });
+  }
+  return { bodyGeo: sharedLod2BodyGeo, carbonGeo: sharedLod2CarbonGeo, carbonMat: sharedLod2CarbonMat };
+}
+
 function paintGeometryVertexColors(geo, hex) {
   const nonIdx = geo.index ? geo.toNonIndexed() : geo.clone();
   const count = nonIdx.attributes.position.count;
@@ -366,6 +412,8 @@ function buildProceduralF1Car(car, assets) {
     root,
     chassisPitchGroup,
     bodyGroup,
+    lod2Group: null,
+    lod1HiddenNodes: [],
     helmet,
     blobShadow,
     drsPivot,
@@ -411,6 +459,7 @@ const TEAM_MAT_NAMES = new Set([
   'mat_rain_light',
 ]);
 const AI_STANDARD_MAT_NAMES = new Set(['mat_body_primary', 'mat_body_secondary', 'mat_helmet']);
+const LOD1_HIDE_NAMES = new Set(['cockpitDetailMesh', 'driverSuitMesh', 'brakeCaliperFL', 'brakeCaliperFR', 'liveryDecalsMesh']);
 
 function createTeamDecalTexture(livery) {
   const canvas = document.createElement('canvas');
@@ -481,6 +530,7 @@ function buildGlbF1Car(car, assets) {
   const ownedMaterials = [];
   const ownedTextures = [];
   const shadowMeshes = [];
+  const lod1HiddenNodes = [];
   let decalTex = null;
   let tireCompoundMat = null;
   let rainLightMat = null;
@@ -490,6 +540,9 @@ function buildGlbF1Car(car, assets) {
     obj.receiveShadow = true;
     obj.castShadow = isLocal;
     shadowMeshes.push(obj);
+    if (!isLocal && LOD1_HIDE_NAMES.has(obj.name)) {
+      lod1HiddenNodes.push(obj);
+    }
 
     const srcMat = obj.material;
     if (!srcMat || !srcMat.name) return;
@@ -532,6 +585,18 @@ function buildGlbF1Car(car, assets) {
     obj.material = mat;
   });
 
+  // Lightweight 2-draw-call LOD2 proxy for far AI cars (> 90m)
+  let lod2Group = null;
+  if (!isLocal) {
+    const lod2Assets = getSharedLod2Assets(assets);
+    const lod2BodyMat = matCache.get('mat_body_primary') || new THREE.MeshStandardMaterial({ color: livery.primary, roughness: 0.4 });
+    lod2Group = new THREE.Group();
+    lod2Group.visible = false;
+    lod2Group.add(new THREE.Mesh(lod2Assets.bodyGeo, lod2BodyMat));
+    lod2Group.add(new THREE.Mesh(lod2Assets.carbonGeo, lod2Assets.carbonMat));
+    chassisPitchGroup.add(lod2Group);
+  }
+
   const wheelFL = bodyGroup.getObjectByName('wheelFL');
   const wheelFR = bodyGroup.getObjectByName('wheelFR');
   const wheelRL = bodyGroup.getObjectByName('wheelRL');
@@ -572,6 +637,8 @@ function buildGlbF1Car(car, assets) {
     root,
     chassisPitchGroup,
     bodyGroup,
+    lod2Group,
+    lod1HiddenNodes,
     helmet: helmet || null,
     blobShadow,
     drsPivot: drsFlap || null,
@@ -606,26 +673,42 @@ export function attachCarVisuals(car, scene, assets) {
   const rig = assets.carModel ? buildGlbF1Car(car, assets) : buildProceduralF1Car(car, assets);
   scene.add(rig.root);
 
-  const labelCanvas = document.createElement('canvas');
-  labelCanvas.width = 256;
-  labelCanvas.height = 64;
-  const labelCtx = labelCanvas.getContext('2d');
-  const labelTex = new THREE.CanvasTexture(labelCanvas);
-  labelTex.colorSpace = THREE.SRGBColorSpace;
-  const spriteMat = new THREE.SpriteMaterial({ map: labelTex, transparent: true, depthTest: false, depthWrite: false });
-  const nameTagSprite = new THREE.Sprite(spriteMat);
-  nameTagSprite.position.set(0, 1.72, 0);
-  nameTagSprite.scale.set(2.5, 0.62, 1);
-  nameTagSprite.visible = false;
-  nameTagSprite.renderOrder = 10;
-  rig.root.add(nameTagSprite);
+  let labelCanvas = null;
+  let labelCtx = null;
+  let labelTex = null;
+  let spriteMat = null;
+  let nameTagSprite = null;
 
-  car.nameTagSprite = nameTagSprite;
+  function ensureNameTagSprite() {
+    if (nameTagSprite) return nameTagSprite;
+    labelCanvas = document.createElement('canvas');
+    labelCanvas.width = 256;
+    labelCanvas.height = 64;
+    labelCtx = labelCanvas.getContext('2d');
+    labelTex = new THREE.CanvasTexture(labelCanvas);
+    labelTex.colorSpace = THREE.SRGBColorSpace;
+    spriteMat = new THREE.SpriteMaterial({ map: labelTex, transparent: true, depthTest: false, depthWrite: false });
+    nameTagSprite = new THREE.Sprite(spriteMat);
+    nameTagSprite.position.set(0, 1.72, 0);
+    nameTagSprite.scale.set(2.5, 0.62, 1);
+    nameTagSprite.visible = false;
+    nameTagSprite.renderOrder = 10;
+    rig.root.add(nameTagSprite);
+    car.nameTagSprite = nameTagSprite;
+    return nameTagSprite;
+  }
+
+  car.nameTagSprite = null;
   car.visualRig = rig;
+  rig._lod = 0;
 
   car.setDriverLabel = (name, color = '#00e5ff', show = false) => {
-    nameTagSprite.visible = !!(show && name);
-    if (!name || !labelCtx) return;
+    if (!show || !name) {
+      if (nameTagSprite) nameTagSprite.visible = false;
+      return;
+    }
+    const sprite = ensureNameTagSprite();
+    sprite.visible = true;
     labelCtx.clearRect(0, 0, 256, 64);
     labelCtx.fillStyle = 'rgba(7, 11, 20, 0.82)';
     labelCtx.fillRect(10, 10, 236, 44);
@@ -669,6 +752,20 @@ export function attachCarVisuals(car, scene, assets) {
     }
   };
 
+  car.setLodLevel = (lod) => {
+    if (rig._lod === lod || car.controllerType === 'local' || !rig.lod2Group) return;
+    rig._lod = lod;
+    const isLod2 = lod >= 2;
+    rig.bodyGroup.visible = !isLod2;
+    rig.lod2Group.visible = isLod2;
+    if (!isLod2 && rig.lod1HiddenNodes && rig.lod1HiddenNodes.length > 0) {
+      const showDetail = lod === 0;
+      for (let i = 0; i < rig.lod1HiddenNodes.length; i++) {
+        rig.lod1HiddenNodes[i].visible = showDetail;
+      }
+    }
+  };
+
   car.disposeVisuals = () => {
     if (rig.ownedTextures) {
       for (let i = 0; i < rig.ownedTextures.length; i++) rig.ownedTextures[i]?.dispose?.();
@@ -678,8 +775,8 @@ export function attachCarVisuals(car, scene, assets) {
       for (let i = 0; i < rig.ownedMaterials.length; i++) rig.ownedMaterials[i]?.dispose?.();
       rig.ownedMaterials.length = 0;
     }
-    labelTex.dispose();
-    spriteMat.dispose();
+    labelTex?.dispose();
+    spriteMat?.dispose();
   };
 
   const wheelRadiusRatio = rig.isV14Glb ? CAR_SPEC.wheelRadius / 0.337 : 1;
@@ -692,29 +789,31 @@ export function attachCarVisuals(car, scene, assets) {
     rig.bodyGroup.rotation.x = car.pitch;
     rig.bodyGroup.rotation.z = car.roll;
 
-    const spinX = -car.wheelSpin * wheelRadiusRatio;
-    for (let i = 0; i < rig.wheels.length; i++) {
-      rig.wheels[i].rotation.x = spinX;
-    }
-    for (let i = 0; i < rig.frontSteerPivots.length; i++) {
-      rig.frontSteerPivots[i].rotation.y = -car.steerAngle;
-    }
-    if (rig.drsPivot) {
-      const targetDrs = car.drsActive ? -0.35 : 0;
-      rig.drsPivot.rotation.x += (targetDrs - rig.drsPivot.rotation.x) * 0.25;
-    }
+    if (rig._lod < 2) {
+      const spinX = -car.wheelSpin * wheelRadiusRatio;
+      for (let i = 0; i < rig.wheels.length; i++) {
+        rig.wheels[i].rotation.x = spinX;
+      }
+      for (let i = 0; i < rig.frontSteerPivots.length; i++) {
+        rig.frontSteerPivots[i].rotation.y = -car.steerAngle;
+      }
+      if (rig.drsPivot) {
+        const targetDrs = car.drsActive ? -0.35 : 0;
+        rig.drsPivot.rotation.x += (targetDrs - rig.drsPivot.rotation.x) * 0.25;
+      }
 
-    const blinkLight =
-      isWetOrNight ||
-      car.compound === 'inter' ||
-      car.compound === 'wet' ||
-      car.inBrake > 0.35 ||
-      car.inPitLane ||
-      car.ers < 25 ||
-      (!car.ersActive && car.ers < 95 && car.inThrottle < 0.2);
+      const blinkLight =
+        isWetOrNight ||
+        car.compound === 'inter' ||
+        car.compound === 'wet' ||
+        car.inBrake > 0.35 ||
+        car.inPitLane ||
+        car.ers < 25 ||
+        (!car.ersActive && car.ers < 95 && car.inThrottle < 0.2);
 
-    if (rig.rainLightMat) {
-      rig.rainLightMat.emissiveIntensity = blinkLight ? (Math.sin(nowMs * 0.022) > 0 ? 3.4 : 0.25) : 0.2;
+      if (rig.rainLightMat) {
+        rig.rainLightMat.emissiveIntensity = blinkLight ? (Math.sin(nowMs * 0.022) > 0 ? 3.4 : 0.25) : 0.2;
+      }
     }
 
     if (car.controllerType === 'local') {

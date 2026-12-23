@@ -65,6 +65,7 @@ export default defineConfig({
           'registerSW.js',
           'models/*.glb',
           'assets/*.{js,css,json}',
+          'assets/draco/*',
         ],
         cleanupOutdatedCaches: true,
         clientsClaim: true,

@@ -512,6 +512,7 @@ async function bootstrap() {
           h: vp.state.height,
           isPortrait: vp.state.isPortrait,
           resizeCount: vp.state.resizeCount,
+          dynamicDpr: vp.getDynamicDpr(),
         },
         loadedExternal: assets.loadedExternal,
         inputState: {
@@ -1084,6 +1085,43 @@ async function bootstrap() {
   let lastFrameMs = performance.now();
   let physAccum = 0;
   let standingsAccum = 0;
+  let racingLineAccum = 0;
+
+  function updateCarLodAndShadows(focusCar) {
+    let best1Idx = -1;
+    let best1D2 = 625;
+    let best2Idx = -1;
+    let best2D2 = 625;
+
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      if (!c.active) continue;
+      if (c === focusCar) {
+        c.setCastShadowEnabled?.(true);
+        c.setLodLevel?.(0);
+        continue;
+      }
+      const dx = c.renderX - focusCar.renderX;
+      const dz = c.renderZ - focusCar.renderZ;
+      const d2 = dx * dx + dz * dz;
+
+      c.setLodLevel?.(d2 < 1225 ? 0 : d2 < 8100 ? 1 : 2);
+      c.setCastShadowEnabled?.(false);
+
+      if (d2 < best1D2) {
+        best2Idx = best1Idx;
+        best2D2 = best1D2;
+        best1Idx = i;
+        best1D2 = d2;
+      } else if (d2 < best2D2) {
+        best2Idx = i;
+        best2D2 = d2;
+      }
+    }
+
+    if (best1Idx >= 0) cars[best1Idx].setCastShadowEnabled?.(true);
+    if (best2Idx >= 0) cars[best2Idx].setCastShadowEnabled?.(true);
+  }
 
   function stepFixed(dt, nowMs) {
     if (raceState.paused || raceState.phase === 'menu' || raceState.phase === 'finished') return;
@@ -1135,20 +1173,7 @@ async function bootstrap() {
       const followCar = replayMgr.stepPlayback(clampedDt) || raceMgr.getLocalCar();
       const isWetOrNight = settings.theme === 'night' || settings.theme === 'rain';
       const camMode = replayMgr.getCamMode();
-      const nearCars = [];
-      for (let i = 0; i < cars.length; i++) {
-        const c = cars[i];
-        if (!c.active) continue;
-        if (c === followCar) {
-          c.setCastShadowEnabled?.(true);
-        } else {
-          const d2 = (c.renderX - followCar.renderX) ** 2 + (c.renderZ - followCar.renderZ) ** 2;
-          if (d2 < 625) nearCars.push({ c, d2 });
-          else c.setCastShadowEnabled?.(false);
-        }
-      }
-      nearCars.sort((a, b) => a.d2 - b.d2);
-      for (let i = 0; i < nearCars.length; i++) nearCars[i].c.setCastShadowEnabled?.(i < 2);
+      updateCarLodAndShadows(followCar);
       for (let i = 0; i < cars.length; i++) {
         if (cars[i].active) cars[i].updateVisuals(camMode < 3 ? camMode : 2, nowMs, cars, isWetOrNight);
       }
@@ -1178,20 +1203,7 @@ async function bootstrap() {
     const localCar = raceMgr.getLocalCar();
     const isWetOrNight = settings.theme === 'night' || settings.theme === 'rain';
     const camMode = camRig.getMode();
-    const nearCars = [];
-    for (let i = 0; i < cars.length; i++) {
-      const c = cars[i];
-      if (!c.active) continue;
-      if (c === localCar) {
-        c.setCastShadowEnabled?.(true);
-      } else {
-        const d2 = (c.renderX - localCar.renderX) ** 2 + (c.renderZ - localCar.renderZ) ** 2;
-        if (d2 < 625) nearCars.push({ c, d2 });
-        else c.setCastShadowEnabled?.(false);
-      }
-    }
-    nearCars.sort((a, b) => a.d2 - b.d2);
-    for (let i = 0; i < nearCars.length; i++) nearCars[i].c.setCastShadowEnabled?.(i < 2);
+    updateCarLodAndShadows(localCar);
     for (let i = 0; i < cars.length; i++) {
       if (cars[i].active) cars[i].updateVisuals(camMode, nowMs, cars, isWetOrNight);
     }
@@ -1207,12 +1219,15 @@ async function bootstrap() {
       audio.update(localCar.rpm, localCar.inThrottle, localCar.slipRatio, localCar.onCurb ? localCar.kerbDepth || 0.5 : 0, localCar.speed, true);
       hud.update(localCar, raceState, raceMgr.sortedStandings, track, clampedDt, nowMs);
       minimap.update(cars, nowMs);
-      if (nowMs % 120 < 22) {
+      racingLineAccum += clampedDt;
+      if (racingLineAccum >= 0.1) {
+        racingLineAccum = 0;
         track.updateRacingLine(localCar, settings.racingLine);
         const avgWear = (localCar.tireWear[0] + localCar.tireWear[1] + localCar.tireWear[2] + localCar.tireWear[3]) * 0.25;
         const needPit = localCar.inPitLane || localCar.forcePit || avgWear < 42 || localCar.frontWing < 75 || localCar.timePenalty > 0;
         track.updatePitGuideLine?.(localCar, settings.racingLine && needPit);
       }
+      vp.stepDynamicResolution(diag.data.fps, settings.quality, clampedDt, nowMs);
     } else {
       audio.update(5500, 0, 0, 0, 0, false);
     }

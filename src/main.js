@@ -145,6 +145,7 @@ async function bootstrap() {
     track.updateRacingLine(raceMgr.getLocalCar(), settings.racingLine);
     track.updatePitGuideLine?.(raceMgr.getLocalCar(), false);
     menuUi.syncTrackUi(cfg.id);
+    menuUi.syncTrackPreview(track);
     hud.showBanner(`ĐÃ CHỌN CHẶNG: ${track.name} (${(track.totalLength / 1000).toFixed(3)} km)`, 2.2, '#38bdf8');
   }
 
@@ -403,6 +404,7 @@ async function bootstrap() {
   const input = createInputManager(actions);
   const menuUi = createMenuUi(settings, actions);
   menuUi.setAssetStatus(assets.loadedExternal);
+  menuUi.syncTrackPreview(track);
   input.setControlMode(settings.controlMode);
   track.updateRacingLine(raceMgr.getLocalCar(), settings.racingLine);
 
@@ -1304,11 +1306,26 @@ async function bootstrap() {
     }
 
     if (!raceState.paused) {
-      scenery.particles.update(clampedDt);
+      if (simActive && settings.theme === 'rain' && localCar.speed > 18 && Math.random() < 0.45) {
+        const fwdX = -Math.sin(localCar.heading);
+        const fwdZ = -Math.cos(localCar.heading);
+        scenery.particles.spawnRainSpray(
+          localCar.x - fwdX * 2.2,
+          localCar.y + 0.2,
+          localCar.z - fwdZ * 2.2,
+          localCar.vx,
+          localCar.vz
+        );
+      }
+      scenery.particles.update(clampedDt, camRig.camera.quaternion);
       scenery.updatePitCrew(localCar.pitState === 'servicing', nowMs * 0.001);
     }
     env.update(localCar, clampedDt);
-    camRig.update(localCar, clampedDt, input.state.lookBack);
+    if (raceState.phase === 'menu') {
+      camRig.updateShowroom(localCar, clampedDt);
+    } else {
+      camRig.update(localCar, clampedDt, input.state.lookBack);
+    }
 
     if (simActive) {
       audio.update(localCar.rpm, localCar.inThrottle, localCar.slipRatio, localCar.onCurb ? localCar.kerbDepth || 0.5 : 0, localCar.speed, true, {
@@ -1318,7 +1335,7 @@ async function bootstrap() {
         ersActive: localCar.ersActive,
       });
       audio.updateSpatialAi(localCar, cars);
-      hud.update(localCar, raceState, raceMgr.sortedStandings, track, clampedDt, nowMs);
+      hud.update(localCar, raceState, raceMgr.sortedStandings, track, clampedDt, nowMs, cars);
       minimap.update(cars, nowMs);
       racingLineAccum += clampedDt;
       if (racingLineAccum >= 0.1) {

@@ -7,6 +7,15 @@ const tmpColor = new THREE.Color();
 let sharedLod2BodyGeo = null;
 let sharedLod2CarbonGeo = null;
 let sharedLod2CarbonMat = null;
+let sharedBrakeDiscGeo = null;
+
+function getSharedBrakeDiscGeo() {
+  if (!sharedBrakeDiscGeo) {
+    sharedBrakeDiscGeo = new THREE.RingGeometry(0.1, 0.2, 14);
+    sharedBrakeDiscGeo.rotateY(Math.PI / 2);
+  }
+  return sharedBrakeDiscGeo;
+}
 
 function getSharedLod2Assets(assets) {
   if (!sharedLod2BodyGeo) {
@@ -702,6 +711,25 @@ export function attachCarVisuals(car, scene, assets) {
   car.visualRig = rig;
   rig._lod = 0;
 
+  if (rig.wheels && rig.wheels.length > 0) {
+    const discGeo = getSharedBrakeDiscGeo();
+    rig.brakeGlowMat = new THREE.MeshBasicMaterial({
+      color: 0xff4d00,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    rig.brakeDiscs = [];
+    for (let i = 0; i < rig.wheels.length; i++) {
+      const disc = new THREE.Mesh(discGeo, rig.brakeGlowMat);
+      disc.visible = false;
+      rig.wheels[i].add(disc);
+      rig.brakeDiscs.push(disc);
+    }
+    if (rig.ownedMaterials) rig.ownedMaterials.push(rig.brakeGlowMat);
+  }
+
   car.setDriverLabel = (name, color = '#00e5ff', show = false) => {
     if (!show || !name) {
       if (nameTagSprite) nameTagSprite.visible = false;
@@ -813,6 +841,16 @@ export function attachCarVisuals(car, scene, assets) {
 
       if (rig.rainLightMat) {
         rig.rainLightMat.emissiveIntensity = blinkLight ? (Math.sin(nowMs * 0.022) > 0 ? 3.4 : 0.25) : 0.2;
+      }
+
+      if (rig.brakeGlowMat && rig.brakeDiscs) {
+        const heating = car.inBrake > 0.25 && car.speed > 14 ? car.inBrake * Math.min(1, car.speed / 55) * 0.14 : 0;
+        car._brakeHeat = Math.max(0, Math.min(1, (car._brakeHeat || 0) * 0.92 + heating));
+        const showGlow = car._brakeHeat > 0.04;
+        rig.brakeGlowMat.opacity = car._brakeHeat * 0.88;
+        for (let i = 0; i < rig.brakeDiscs.length; i++) {
+          rig.brakeDiscs[i].visible = showGlow;
+        }
       }
     }
 

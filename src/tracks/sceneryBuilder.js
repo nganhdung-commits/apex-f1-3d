@@ -65,6 +65,79 @@ function createPitEntryArrowTexture() {
   return tex;
 }
 
+function createBuildingAtlasTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#1e2636';
+  ctx.fillRect(0, 0, 256, 256);
+
+  const cols = 8;
+  const rows = 16;
+  const cw = 256 / cols;
+  const rh = 256 / rows;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const lit = ((r * 7 + c * 13) % 11) < 5;
+      if (lit) {
+        ctx.fillStyle = (r + c) % 3 === 0 ? '#bae6fd' : '#fef08a';
+      } else {
+        ctx.fillStyle = '#0f172a';
+      }
+      ctx.fillRect(c * cw + 4, r * rh + 3, cw - 8, rh - 6);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createSoftParticleTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0, 'rgba(255,255,255,0.95)');
+  g.addColorStop(0.45, 'rgba(255,255,255,0.52)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createCatchFenceTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 64, 64);
+  ctx.strokeStyle = 'rgba(203, 213, 225, 0.72)';
+  ctx.lineWidth = 2;
+  for (let i = -64; i < 128; i += 12) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + 64, 64);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(i + 64, 0);
+    ctx.lineTo(i, 64);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
+  ctx.fillRect(0, 0, 4, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function extrudeBarrier(strip, yOffset, height, closed = true, uvScale = 0.08) {
   const n = strip.length;
   if (n < 2) return null;
@@ -506,24 +579,67 @@ export function buildScenery(scene, track, assets, env) {
     }
     if (bldgs.length > 0) {
       const box = new THREE.BoxGeometry(1, 1, 1);
-      const bMat = new THREE.MeshStandardMaterial({ color: 0x2a3342, roughness: 0.72, metalness: 0.25 });
+      const atlasTex = createBuildingAtlasTexture();
+      const bMat = new THREE.MeshStandardMaterial({
+        map: atlasTex,
+        emissiveMap: atlasTex,
+        emissive: 0xffe4a0,
+        emissiveIntensity: 0.65,
+        roughness: 0.68,
+        metalness: 0.25,
+      });
       const bMesh = new THREE.InstancedMesh(box, bMat, bldgs.length);
-      const winBox = new THREE.BoxGeometry(1.02, 0.88, 1.02);
-      const winMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.16 });
-      const winMesh = new THREE.InstancedMesh(winBox, winMat, bldgs.length);
       bldgs.forEach((b, i) => {
         dummy.position.set(b.bx, b.y + b.bh * 0.5, b.bz);
         dummy.rotation.set(0, b.yaw, 0);
         dummy.scale.set(b.bw, b.bh, b.bd);
         dummy.updateMatrix();
         bMesh.setMatrixAt(i, dummy.matrix);
-        winMesh.setMatrixAt(i, dummy.matrix);
       });
       bMesh.instanceMatrix.needsUpdate = true;
-      winMesh.instanceMatrix.needsUpdate = true;
-      group.add(bMesh, winMesh);
-      detailObjects.push(bMesh, winMesh);
-      env.registerNightObject(winMesh);
+      group.add(bMesh);
+      detailObjects.push(bMesh);
+    }
+
+    // Street catch-fence mesh along outer barriers (1 InstancedMesh draw call)
+    const fenceTex = createCatchFenceTexture();
+    const fenceSegs = [];
+    for (let i = 0; i < n; i += 4) {
+      const s = i / n;
+      const p = track.points[i];
+      const r = track.rights[i];
+      const t = track.tangents[i];
+      const yaw = Math.atan2(t.x, t.z);
+      if (!track.isLeftWallCutAtIndex(i)) {
+        const lBound = track.getLeftWallBound(s) + 0.3;
+        fenceSegs.push({ x: p.x - r.x * lBound, y: p.y + 2.1, z: p.z - r.z * lBound, yaw });
+      }
+      const rBound = track.getRightWallBound(s) + 0.3;
+      fenceSegs.push({ x: p.x + r.x * rBound, y: p.y + 2.1, z: p.z + r.z * rBound, yaw });
+    }
+    if (fenceSegs.length > 0) {
+      const fGeo = new THREE.PlaneGeometry(0.1, 2.0);
+      const fBox = new THREE.PlaneGeometry(7.2, 1.9);
+      fBox.rotateY(Math.PI / 2);
+      fGeo.dispose();
+      const fMat = new THREE.MeshBasicMaterial({
+        map: fenceTex,
+        transparent: true,
+        alphaTest: 0.15,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const catchFenceMesh = new THREE.InstancedMesh(fBox, fMat, fenceSegs.length);
+      fenceSegs.forEach((fg, i) => {
+        dummy.position.set(fg.x, fg.y, fg.z);
+        dummy.rotation.set(0, fg.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        catchFenceMesh.setMatrixAt(i, dummy.matrix);
+      });
+      catchFenceMesh.instanceMatrix.needsUpdate = true;
+      group.add(catchFenceMesh);
+      detailObjects.push(catchFenceMesh);
     }
   } else {
     const trees = [];
@@ -664,6 +780,116 @@ export function buildScenery(scene, track, assets, env) {
   gantry.position.set(track.points[0].x, track.points[0].y, track.points[0].z);
   gantry.rotation.y = Math.atan2(-track.tangents[0].x, -track.tangents[0].z);
   group.add(gantry);
+
+  // Starting Grid Boxes (12 slots, 1 InstancedMesh draw call)
+  {
+    const slotSpacing = metersToNorm(8.5, track);
+    const poleS = 1 - metersToNorm(18, track);
+    const gLeft = new THREE.BoxGeometry(0.14, 0.015, 3.2);
+    gLeft.translate(-1.12, 0, 0);
+    const gRight = new THREE.BoxGeometry(0.14, 0.015, 3.2);
+    gRight.translate(1.12, 0, 0);
+    const gFront = new THREE.BoxGeometry(2.38, 0.015, 0.16);
+    gFront.translate(0, 0, -1.6);
+    const gridGeo = mergeGeometries([gLeft, gRight, gFront], false);
+    gLeft.dispose();
+    gRight.dispose();
+    gFront.dispose();
+    const gridMesh = new THREE.InstancedMesh(
+      gridGeo,
+      new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.85, depthWrite: false }),
+      12
+    );
+    const tmpPt = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
+    for (let i = 0; i < 12; i++) {
+      let s = poleS - i * slotSpacing;
+      while (s < 0) s += 1;
+      const lat = i % 2 === 0 ? -2.4 : 2.4;
+      track.getPointAtNorm(s, lat, tmpPt);
+      dummy.position.set(tmpPt.x, tmpPt.y + 0.155, tmpPt.z);
+      dummy.rotation.set(0, Math.atan2(-tmpPt.tx, -tmpPt.tz), 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      gridMesh.setMatrixAt(i, dummy.matrix);
+    }
+    gridMesh.instanceMatrix.needsUpdate = true;
+    group.add(gridMesh);
+  }
+
+  // Braking-zone rubber marks & corner TecPro barriers (1 InstancedMesh each)
+  {
+    const rubberPts = [];
+    const tecProPts = [];
+    for (let i = 0; i < n; i += 4) {
+      const nextIdx = (i + 8) % n;
+      const curvAhead = Math.abs(track.curvatures[nextIdx]);
+      const curvHere = Math.abs(track.curvatures[i]);
+      if (curvAhead > 0.0052 && curvHere < 0.0045) {
+        const s = i / n;
+        const p = track.points[i];
+        const r = track.rights[i];
+        const t = track.tangents[i];
+        const off = track.optOffsets[i] * 0.7;
+        const yaw = Math.atan2(-t.x, -t.z);
+        rubberPts.push({ x: p.x + r.x * (off - 0.82), y: p.y + 0.152, z: p.z + r.z * (off - 0.82), yaw });
+        rubberPts.push({ x: p.x + r.x * (off + 0.82), y: p.y + 0.152, z: p.z + r.z * (off + 0.82), yaw });
+      }
+      if (curvHere > 0.0055 && i % 8 === 0) {
+        const s = i / n;
+        const p = track.points[i];
+        const r = track.rights[i];
+        const t = track.tangents[i];
+        const side = track.curvatures[i] > 0 ? -1 : 1;
+        if (!(side < 0 && track.isLeftWallCutAtIndex(i))) {
+          const bound = (side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + 0.55;
+          tecProPts.push({
+            x: p.x + r.x * side * bound,
+            y: p.y + 0.6,
+            z: p.z + r.z * side * bound,
+            yaw: Math.atan2(-t.x, -t.z),
+            red: (tecProPts.length % 2) === 0,
+          });
+        }
+      }
+    }
+    if (rubberPts.length > 0) {
+      const rGeo = new THREE.PlaneGeometry(0.42, 4.4);
+      rGeo.rotateX(-Math.PI / 2);
+      const rubberMesh = new THREE.InstancedMesh(
+        rGeo,
+        new THREE.MeshBasicMaterial({ color: 0x07080c, transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+        rubberPts.length
+      );
+      rubberPts.forEach((rp, idx) => {
+        dummy.position.set(rp.x, rp.y, rp.z);
+        dummy.rotation.set(0, rp.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        rubberMesh.setMatrixAt(idx, dummy.matrix);
+      });
+      rubberMesh.instanceMatrix.needsUpdate = true;
+      group.add(rubberMesh);
+    }
+    if (tecProPts.length > 0) {
+      const tpGeo = new THREE.BoxGeometry(0.85, 1.15, 3.2);
+      const tpMat = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.1 });
+      const tecProMesh = new THREE.InstancedMesh(tpGeo, tpMat, tecProPts.length);
+      const cRed = new THREE.Color(0xdc2626);
+      const cWhite = new THREE.Color(0xf1f5f9);
+      tecProPts.forEach((tp, idx) => {
+        dummy.position.set(tp.x, tp.y, tp.z);
+        dummy.rotation.set(0, tp.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        tecProMesh.setMatrixAt(idx, dummy.matrix);
+        tecProMesh.setColorAt(idx, tp.red ? cRed : cWhite);
+      });
+      tecProMesh.instanceMatrix.needsUpdate = true;
+      if (tecProMesh.instanceColor) tecProMesh.instanceColor.needsUpdate = true;
+      group.add(tecProMesh);
+      detailObjects.push(tecProMesh);
+    }
+  }
 
   // Race Control tower
   const rcTower = new THREE.Group();
@@ -1071,15 +1297,15 @@ export function buildScenery(scene, track, assets, env) {
   env.registerNightObject(headMesh);
   env.registerNightObject(poolMesh);
 
-  // Particles: Skidmarks, Sparks, Smoke
+  // Particles: Continuous Skidmarks, Sparks, Instanced Soft Billboard Sprites (Smoke / Dust / Rain Spray)
   const tmpMat = new THREE.Matrix4();
   const tmpPos = new THREE.Vector3();
   const tmpScale = new THREE.Vector3(1, 1, 1);
   const tmpQuat = new THREE.Quaternion();
   const upAxis = new THREE.Vector3(0, 1, 0);
 
-  const skidMax = 320;
-  const skidGeo = new THREE.PlaneGeometry(0.45, 1.45);
+  const skidMax = 420;
+  const skidGeo = new THREE.PlaneGeometry(0.42, 1.85);
   skidGeo.rotateX(-Math.PI / 2);
   const skidMesh = new THREE.InstancedMesh(
     skidGeo,
@@ -1102,15 +1328,45 @@ export function buildScenery(scene, track, assets, env) {
   let sparkCursor = 0;
 
   const smokeMax = 96;
+  let smokeCap = 64;
+  const softParticleTex = createSoftParticleTexture();
   const smokeMesh = new THREE.InstancedMesh(
-    new THREE.SphereGeometry(0.36, 6, 5),
-    new THREE.MeshBasicMaterial({ color: 0xd1d5db, transparent: true, opacity: 0.38, depthWrite: false }),
+    new THREE.PlaneGeometry(1.15, 1.15),
+    new THREE.MeshBasicMaterial({ map: softParticleTex, transparent: true, opacity: 0.46, depthWrite: false }),
     smokeMax
   );
   smokeMesh.frustumCulled = false;
-  const smokes = Array.from({ length: smokeMax }, () => ({ life: 0, maxLife: 0.55, x: 0, y: -99, z: 0, vx: 0, vy: 0, vz: 0 }));
+  const smokeColors = {
+    smoke: new THREE.Color(0xe2e8f0),
+    dust: new THREE.Color(0xb89f7d),
+    spray: new THREE.Color(0xcbd5e1),
+  };
+  for (let i = 0; i < smokeMax; i++) {
+    tmpMat.makeScale(0, 0, 0);
+    smokeMesh.setMatrixAt(i, tmpMat);
+    smokeMesh.setColorAt(i, smokeColors.smoke);
+  }
+  if (smokeMesh.instanceColor) smokeMesh.instanceColor.needsUpdate = true;
+  const smokes = Array.from({ length: smokeMax }, () => ({ life: 0, maxLife: 0.55, x: 0, y: -99, z: 0, vx: 0, vy: 0, vz: 0, baseScale: 1 }));
   group.add(smokeMesh);
   let smokeCursor = 0;
+
+  function spawnBillboard(x, y, z, vx, vz, col, maxLife = 0.55, baseScale = 1, vyBase = 1.0) {
+    const s = smokes[smokeCursor];
+    const idx = smokeCursor;
+    smokeCursor = (smokeCursor + 1) % smokeCap;
+    s.life = maxLife;
+    s.maxLife = maxLife;
+    s.x = x;
+    s.y = y;
+    s.z = z;
+    s.vx = vx * 0.22 + (Math.random() - 0.5) * 1.6;
+    s.vy = vyBase + Math.random() * 1.1;
+    s.vz = vz * 0.22 + (Math.random() - 0.5) * 1.6;
+    s.baseScale = baseScale;
+    smokeMesh.setColorAt(idx, col);
+    if (smokeMesh.instanceColor) smokeMesh.instanceColor.needsUpdate = true;
+  }
 
   const particles = {
     spawnSkidmark(x, y, z, yaw) {
@@ -1138,21 +1394,15 @@ export function buildScenery(scene, track, assets, env) {
       }
     },
     spawnSmoke(x, y, z, vx, vz) {
-      const s = smokes[smokeCursor];
-      smokeCursor = (smokeCursor + 1) % smokeMax;
-      s.life = 0.55;
-      s.maxLife = 0.55;
-      s.x = x;
-      s.y = y;
-      s.z = z;
-      s.vx = vx * 0.2 + (Math.random() - 0.5) * 1.8;
-      s.vy = 1.1 + Math.random() * 1.3;
-      s.vz = vz * 0.2 + (Math.random() - 0.5) * 1.8;
+      spawnBillboard(x, y, z, vx, vz, smokeColors.smoke, 0.55, 1.0, 1.0);
     },
     spawnDust(x, y, z, vx, vz) {
-      this.spawnSmoke(x, y, z, vx, vz);
+      spawnBillboard(x, y, z, vx, vz, smokeColors.dust, 0.6, 1.15, 0.9);
     },
-    update(dt) {
+    spawnRainSpray(x, y, z, vx, vz) {
+      spawnBillboard(x, y + 0.15, z, vx * 0.35, vz * 0.35, smokeColors.spray, 0.38, 1.25, 0.75);
+    },
+    update(dt, camQuat = null) {
       let sparkDirty = false;
       for (let i = 0; i < sparkMax; i++) {
         const s = sparks[i];
@@ -1174,6 +1424,9 @@ export function buildScenery(scene, track, assets, env) {
       if (sparkDirty) sparkMesh.instanceMatrix.needsUpdate = true;
 
       let smokeDirty = false;
+      if (camQuat) tmpQuat.copy(camQuat);
+      else tmpQuat.identity();
+
       for (let i = 0; i < smokeMax; i++) {
         const s = smokes[i];
         if (s.life > 0) {
@@ -1181,8 +1434,7 @@ export function buildScenery(scene, track, assets, env) {
           s.x += s.vx * dt;
           s.y += s.vy * dt;
           s.z += s.vz * dt;
-          const sc = s.life > 0 ? 1.7 - s.life / s.maxLife : 0;
-          tmpQuat.identity();
+          const sc = s.life > 0 ? s.baseScale * (1.6 - (s.life / s.maxLife) * 0.9) : 0;
           tmpPos.set(s.x, s.y, s.z);
           tmpScale.set(sc, sc, sc);
           tmpMat.compose(tmpPos, tmpQuat, tmpScale);
@@ -1229,6 +1481,7 @@ export function buildScenery(scene, track, assets, env) {
 
   function setQuality(quality) {
     const show = quality !== 'low';
+    smokeCap = quality === 'low' ? 32 : quality === 'med' ? 64 : smokeMax;
     for (let i = 0; i < detailObjects.length; i++) {
       detailObjects[i].visible = show;
     }

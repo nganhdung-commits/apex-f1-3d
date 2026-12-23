@@ -13,9 +13,25 @@ export function createCameraRig(aspect) {
   let initialized = false;
   let gLat = 0;
   let gLong = 0;
+  let showroomAngle = 0.7;
 
   function addTrauma(amount) {
     trauma = Math.min(1, trauma + amount);
+  }
+
+  function updateShowroom(car, dt) {
+    if (!car) return;
+    showroomAngle += dt * 0.28;
+    const rad = 6.1;
+    const h = 1.62 + Math.sin(showroomAngle * 0.7) * 0.22;
+    const px = car.renderX + Math.sin(car.renderHeading + showroomAngle) * rad;
+    const pz = car.renderZ + Math.cos(car.renderHeading + showroomAngle) * rad;
+    camera.position.set(px, car.renderY + h, pz);
+    camera.lookAt(car.renderX, car.renderY + 0.52, car.renderZ);
+    if (Math.abs(camera.fov - 52) > 0.1) {
+      camera.fov += (52 - camera.fov) * Math.min(1, dt * 6);
+      camera.updateProjectionMatrix();
+    }
   }
 
   function cycleMode() {
@@ -116,5 +132,5 @@ export function createCameraRig(aspect) {
     }
   }
 
-  return { camera, update, addTrauma, cycleMode, setMode, getMode, getModeName };
+  return { camera, update, updateShowroom, addTrauma, cycleMode, setMode, getMode, getModeName };
 }

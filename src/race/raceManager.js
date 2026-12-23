@@ -53,7 +53,10 @@ export function createCarState(index, team, controllerType = 'ai', playerId = nu
     gear: 1,
     rpm: 4200,
     shiftCooldown: 0,
+    manualShiftReq: 0,
+    prevThrottle: 0,
     ers: 100,
+    ersMode: 'balanced',
     ersActive: false,
     ersHarvesting: false,
     drsAvail: false,
@@ -285,7 +288,10 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
       car.gear = 1;
       car.rpm = 4200;
       car.shiftCooldown = 0;
+      car.manualShiftReq = 0;
+      car.prevThrottle = 0;
       car.ers = 100;
+      car.ersMode = 'balanced';
       car.ersActive = false;
       car.ersHarvesting = false;
       car.drsAvail = false;
@@ -397,10 +403,18 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
     }
   }
 
-  function resolveCarCollisions(particles, onTrauma, mode = 'normal') {
+  function resolveCarCollisions(particles, onTrauma, mode = 'normal', onHaptic = null) {
+    const halfL = 2.65;
+    const halfW = 0.96;
+
     for (let i = 0; i < cars.length; i++) {
       const a = cars[i];
       if (!a.active || a.pitState === 'servicing' || a.ghostTimer > 0) continue;
+      const fwdAx = -Math.sin(a.heading);
+      const fwdAz = -Math.cos(a.heading);
+      const rightAx = Math.cos(a.heading);
+      const rightAz = -Math.sin(a.heading);
+
       for (let j = i + 1; j < cars.length; j++) {
         const b = cars[j];
         if (!b.active || b.pitState === 'servicing' || b.ghostTimer > 0) continue;
@@ -409,47 +423,74 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
         const dx = b.x - a.x;
         const dz = b.z - a.z;
         const d2 = dx * dx + dz * dz;
-        if (d2 > 0.0001 && d2 < 4.2025) {
-          const dist = Math.sqrt(d2);
-          const nx = dx / dist;
-          const nz = dz / dist;
-          const push = (2.05 - dist) * 0.52;
-          a.x -= nx * push;
-          a.z -= nz * push;
-          b.x += nx * push;
-          b.z += nz * push;
+        if (d2 <= 0.0001 || d2 >= 36) continue;
 
-          const rvx = b.vx - a.vx;
-          const rvz = b.vz - a.vz;
-          const relVn = rvx * nx + rvz * nz;
-          if (relVn < 0) {
-            const impact = Math.abs(relVn);
-            const scale = mode === 'light' && (a.controllerType === 'remote' || b.controllerType === 'remote') ? 0.45 : 1;
-            const impulse = -relVn * (impact > 14 ? 0.68 : 0.58) * scale;
-            a.vx -= nx * impulse;
-            a.vz -= nz * impulse;
-            b.vx += nx * impulse;
-            b.vz += nz * impulse;
+        const fwdBx = -Math.sin(b.heading);
+        const fwdBz = -Math.cos(b.heading);
+        const rightBx = Math.cos(b.heading);
+        const rightBz = -Math.sin(b.heading);
 
-            const fwdAx = -Math.sin(a.heading);
-            const fwdAz = -Math.cos(a.heading);
-            const spinA = fwdAx * nz - fwdAz * nx;
-            const fwdBx = -Math.sin(b.heading);
-            const fwdBz = -Math.cos(b.heading);
-            const spinB = fwdBx * -nz - fwdBz * -nx;
-            const spinScale = Math.min(2.4, impact * 0.11);
-            a.yawRate += spinA * spinScale;
-            b.yawRate += spinB * spinScale;
+        // 4 SAT axes: A forward, A right, B forward, B right
+        let minPen = Infinity;
+        let nx = 0;
+        let nz = 0;
+        let separated = false;
 
-            if (impact > 5) {
-              const dmg = Math.min(22, impact * 0.85);
-              a.frontWing = Math.max(25, a.frontWing - dmg);
-              b.frontWing = Math.max(25, b.frontWing - dmg);
-              particles?.spawnSpark((a.x + b.x) * 0.5, a.y + 0.4, (a.z + b.z) * 0.5, a.vx, a.vz, a.heading);
-              if (a.controllerType === 'local' || b.controllerType === 'local') {
-                onTrauma?.(Math.min(0.65, impact * 0.035));
-                audio?.impact(Math.min(0.9, impact * 0.045), impact > 16);
-              }
+        for (let axis = 0; axis < 4; axis++) {
+          const ax = axis === 0 ? fwdAx : axis === 1 ? rightAx : axis === 2 ? fwdBx : rightBx;
+          const az = axis === 0 ? fwdAz : axis === 1 ? rightAz : axis === 2 ? fwdBz : rightBz;
+
+          const rA = halfL * Math.abs(ax * fwdAx + az * fwdAz) + halfW * Math.abs(ax * rightAx + az * rightAz);
+          const rB = halfL * Math.abs(ax * fwdBx + az * fwdBz) + halfW * Math.abs(ax * rightBx + az * rightBz);
+          const proj = dx * ax + dz * az;
+          const pen = rA + rB - Math.abs(proj);
+          if (pen <= 0) {
+            separated = true;
+            break;
+          }
+          if (pen < minPen) {
+            minPen = pen;
+            const sign = proj < 0 ? -1 : 1;
+            nx = ax * sign;
+            nz = az * sign;
+          }
+        }
+
+        if (separated) continue;
+
+        const push = minPen * 0.52;
+        a.x -= nx * push;
+        a.z -= nz * push;
+        b.x += nx * push;
+        b.z += nz * push;
+
+        const rvx = b.vx - a.vx;
+        const rvz = b.vz - a.vz;
+        const relVn = rvx * nx + rvz * nz;
+        if (relVn < 0) {
+          const impact = Math.abs(relVn);
+          const scale = mode === 'light' && (a.controllerType === 'remote' || b.controllerType === 'remote') ? 0.45 : 1;
+          const impulse = -relVn * (impact > 14 ? 0.68 : 0.58) * scale;
+          a.vx -= nx * impulse;
+          a.vz -= nz * impulse;
+          b.vx += nx * impulse;
+          b.vz += nz * impulse;
+
+          const spinA = fwdAx * nz - fwdAz * nx;
+          const spinB = fwdBx * -nz - fwdBz * -nx;
+          const spinScale = Math.min(2.4, impact * 0.11);
+          a.yawRate += spinA * spinScale;
+          b.yawRate += spinB * spinScale;
+
+          if (impact > 5) {
+            const dmg = Math.min(22, impact * 0.85);
+            a.frontWing = Math.max(25, a.frontWing - dmg);
+            b.frontWing = Math.max(25, b.frontWing - dmg);
+            particles?.spawnSpark((a.x + b.x) * 0.5, a.y + 0.4, (a.z + b.z) * 0.5, a.vx, a.vz, a.heading);
+            if (a.controllerType === 'local' || b.controllerType === 'local') {
+              onTrauma?.(Math.min(0.65, impact * 0.035));
+              audio?.impact(Math.min(0.9, impact * 0.045), impact > 16);
+              onHaptic?.(impact > 16 ? [30, 20, 40] : 22);
             }
           }
         }

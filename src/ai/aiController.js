@@ -309,7 +309,7 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
     car.inBrake = 0;
   }
 
-  car.ersActive =
+  const wantErs =
     !car.inPitLane &&
     !followPitSpline &&
     !car.punctured &&
@@ -318,4 +318,6 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
     car.ers > 28 &&
     speed > 42 &&
     car.fuelKg > 0.5;
+  car.ersMode = wantErs ? 'overtake' : 'balanced';
+  car.ersActive = wantErs;
 }

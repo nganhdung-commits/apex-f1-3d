@@ -94,6 +94,8 @@
       <div id="hud-top-right">
         <div id="quick-btns">
           <button id="btn-rot-toggle" class="hud-btn" type="button" style="display:none;">XOAY</button>
+          <button id="btn-look-back" class="hud-btn" type="button" title="Nhìn sau (B)">SAU</button>
+          <button id="btn-gyro-cal" class="hud-btn" type="button" style="display:none;" title="Hiệu chuẩn Gyro 0°">0° CAL</button>
           <button id="btn-cam" class="hud-btn" type="button">T-CAM</button>
           <button id="btn-ctrl" class="hud-btn" type="button">TRƯỢT</button>
           <button id="btn-bot" class="hud-btn" type="button">BOT</button>
@@ -128,7 +130,7 @@
           <button id="btn-steer-l" class="steer-btn" type="button">◀</button>
           <button id="btn-steer-r" class="steer-btn" type="button">▶</button>
         </div>
-        <div id="tilt-indicator" class="hud-glass">GYRO: NGHIÊNG MÁY</div>
+        <div id="tilt-indicator" class="hud-glass">GYRO: NGHIÊNG MÁY<div id="tilt-bar"></div></div>
       </div>
 
       <!-- BOTTOM CENTER: F1 Digital Telemetry Dash -->
@@ -161,7 +163,9 @@
       <!-- BOTTOM RIGHT: ERS/DRS + Pedals -->
       <div id="controls-right">
         <div id="boost-row">
-          <button id="btn-ers" class="boost-btn" type="button">ERS</button>
+          <button id="btn-shift-down" class="boost-btn shift-btn" type="button" style="display:none;">-SỐ</button>
+          <button id="btn-shift-up" class="boost-btn shift-btn" type="button" style="display:none;">+SỐ</button>
+          <button id="btn-ers" class="boost-btn ers-balanced" type="button">ERS: BAL</button>
           <button id="btn-drs" class="boost-btn" type="button">DRS</button>
         </div>
         <div id="pedal-row">
@@ -242,9 +246,18 @@
           <div class="menu-col">
             <div class="sec-lbl">CHẾ ĐỘ LÁI CẢM ỨNG</div>
             <div class="chip-row" id="ctrl-chips">
-              <button class="chip active" data-ctrl="slider" type="button">Trượt tuyến tính</button>
+              <button class="chip active" data-ctrl="slider" type="button">Trượt phi tuyến</button>
               <button class="chip" data-ctrl="buttons" type="button">Nút Trái/Phải</button>
               <button class="chip" data-ctrl="gyro" type="button">Nghiêng Gyro</button>
+            </div>
+            <div class="sec-lbl">HỘP SỐ &amp; ÂM THANH ĐỘNG CƠ</div>
+            <div class="chip-row" id="gearbox-chips">
+              <button class="chip active" data-gearbox="auto" type="button">Tự động (Auto)</button>
+              <button class="chip" data-gearbox="manual" type="button">Số sàn (Manual)</button>
+            </div>
+            <div class="chip-row" id="engine-chips">
+              <button class="chip active" data-engine="v6" type="button">V6 Hybrid</button>
+              <button class="chip" data-engine="v10" type="button">V10 Classic</button>
             </div>
             <button id="btn-edit-hud" class="hud-edit-open-btn" type="button">🎛️ CHỈNH VỊ TRÍ &amp; CỠ NÚT</button>
             <div class="sec-lbl">HỖ TRỢ LÁI &amp; ĐIỀU KHIỂN</div>
@@ -253,8 +266,9 @@
               <div class="toggle-row"><span>Chống bó cứng phanh (ABS)</span><button id="tog-abs" class="toggle-btn on" type="button">BẬT</button></div>
               <div class="toggle-row"><span>Kiểm soát lực kéo (TC)</span><button id="tog-tc" class="toggle-btn on" type="button">BẬT</button></div>
               <div class="toggle-row"><span>Phanh tự động (Brake Assist)</span><button id="tog-ba" class="toggle-btn" type="button">TẮT</button></div>
+              <div class="toggle-row"><span>Rung phản hồi (Haptics)</span><button id="tog-haptics" class="toggle-btn on" type="button">BẬT</button></div>
             </div>
-            <div class="kbd-hint">PC: <b>W/S</b> Ga/Phanh (Giữ S để lùi) • <b>A/D</b> Lái • <b>E</b> ERS • <b>R</b> DRS • <b>L</b> Pit Lim • <b>1-5</b> Lốp • <b>C</b> Cam • <b>T</b> Bot</div>
+            <div class="kbd-hint">PC: <b>W/S</b> Ga/Phanh • <b>A/D</b> Lái • <b>Q/Z</b> Số +/- • <b>E</b> ERS • <b>R</b> DRS • <b>B</b> Nhìn sau • <b>L</b> Pit • <b>1-5</b> Lốp • <b>C</b> Cam</div>
             <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready (v14.1 Online P2P)</div>
           </div>
         </div>

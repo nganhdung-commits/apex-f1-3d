@@ -60,7 +60,31 @@ export function createMenuUi(settings, callbacks) {
     callbacks.onControlModeChange?.(mode);
   }
 
-  bindChipGroup('ctrl-chips', 'ctrl', (val) => syncControlModeUi(val));
+  bindChipGroup('ctrl-chips', 'ctrl', async (val) => {
+    if (val === 'gyro') {
+      await callbacks.onRequestGyroPermission?.();
+    }
+    syncControlModeUi(val);
+  });
+
+  const btnShiftUp = document.getElementById('btn-shift-up');
+  const btnShiftDown = document.getElementById('btn-shift-down');
+  function syncGearboxUi(mode) {
+    settings.gearbox = mode === 'manual' ? 'manual' : 'auto';
+    const show = settings.gearbox === 'manual';
+    if (btnShiftUp) btnShiftUp.style.display = show ? 'inline-flex' : 'none';
+    if (btnShiftDown) btnShiftDown.style.display = show ? 'inline-flex' : 'none';
+    document.getElementById('gearbox-chips')?.querySelectorAll('.chip').forEach((c) => {
+      c.classList.toggle('active', c.dataset.gearbox === settings.gearbox);
+    });
+    callbacks.onGearboxChange?.(settings.gearbox);
+  }
+  bindChipGroup('gearbox-chips', 'gearbox', (val) => syncGearboxUi(val));
+
+  bindChipGroup('engine-chips', 'engine', (val) => {
+    settings.enginePreset = val === 'v10' ? 'v10' : 'v6';
+    callbacks.onEnginePresetChange?.(settings.enginePreset);
+  });
 
   const bindToggle = (btnId, key, onChange) => {
     const btn = document.getElementById(btnId);
@@ -81,6 +105,7 @@ export function createMenuUi(settings, callbacks) {
   bindToggle('tog-abs', 'abs');
   bindToggle('tog-tc', 'tc');
   bindToggle('tog-ba', 'brakeAssist');
+  bindToggle('tog-haptics', 'haptics');
 
   const btnStartRace = document.getElementById('btn-start-race');
   const btnStartBot = document.getElementById('btn-start-bot');
@@ -140,11 +165,32 @@ export function createMenuUi(settings, callbacks) {
     if (label && btnCam) btnCam.textContent = label;
   });
 
-  btnCtrl?.addEventListener('pointerdown', (ev) => {
+  btnCtrl?.addEventListener('pointerdown', async (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
     const next = ctrlModes[(ctrlModes.indexOf(settings.controlMode || 'slider') + 1) % ctrlModes.length];
+    if (next === 'gyro') {
+      await callbacks.onRequestGyroPermission?.();
+    }
     syncControlModeUi(next);
+  });
+
+  document.getElementById('btn-gyro-cal')?.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    callbacks.onCalibrateGyro?.();
+  });
+
+  btnShiftUp?.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    callbacks.onShiftUp?.();
+  });
+
+  btnShiftDown?.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    callbacks.onShiftDown?.();
   });
 
   function syncBotButton() {
@@ -202,6 +248,10 @@ export function createMenuUi(settings, callbacks) {
     document.querySelectorAll('#theme-chips .chip').forEach((c) => c.classList.toggle('active', c.dataset.theme === theme));
   }
 
+  function syncEnginePresetUi(preset) {
+    document.querySelectorAll('#engine-chips .chip').forEach((c) => c.classList.toggle('active', c.dataset.engine === preset));
+  }
+
   function hideOverlays() {
     if (menuOverlay) menuOverlay.style.display = 'none';
     const hud = document.getElementById('hud');
@@ -235,6 +285,8 @@ export function createMenuUi(settings, callbacks) {
     syncBotButton,
     syncCamLabel,
     syncControlModeUi,
+    syncGearboxUi,
+    syncEnginePresetUi,
     syncTrackUi,
     syncLapsUi,
     syncThemeUi,

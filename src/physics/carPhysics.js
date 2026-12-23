@@ -105,12 +105,15 @@ function updateTireWearAndTemp(car, dt, speed, throttle, brake, absOn, isRain, t
   const excessSlip = Math.max(0, car.slipRatio - 0.14);
   const baseHeat = (speed / 74) * 3.9 + throttle * 0.85;
   const latSlipHeat = Math.min(4.2, Math.abs(car.ay) * 0.075) + Math.min(7.5, excessSlip * 11);
-  const heatF = baseHeat + latSlipHeat + brake * 1.85;
-  const heatR = baseHeat + latSlipHeat + throttle * 0.95;
+  const latLoadHeat = Math.max(-0.35, Math.min(0.35, (car.ay / 30) * 0.35));
+  const heatFL = baseHeat + latSlipHeat * (1 + latLoadHeat) + brake * 1.85;
+  const heatFR = baseHeat + latSlipHeat * (1 - latLoadHeat) + brake * 1.85;
+  const heatRL = baseHeat + latSlipHeat * (1 + latLoadHeat * 0.85) + throttle * 0.95;
+  const heatRR = baseHeat + latSlipHeat * (1 - latLoadHeat * 0.85) + throttle * 0.95;
 
   let avgTemp = 0;
   for (let i = 0; i < 4; i++) {
-    const h = i < 2 ? heatF : heatR;
+    const h = i === 0 ? heatFL : i === 1 ? heatFR : i === 2 ? heatRL : heatRR;
     const cool = (car.tireTemp[i] - 32) * (0.048 + (speed / 94) * 0.044);
     car.tireTemp[i] = Math.max(40, Math.min(132, car.tireTemp[i] + (h - cool) * dt));
     avgTemp += car.tireTemp[i];
@@ -196,18 +199,32 @@ function updateFuelAndErs(car, dt, speed, throttle, brake, isRacing) {
     car.fuelKg = Math.max(0, car.fuelKg - burn);
   }
   const fuelEmpty = car.fuelKg <= 0.001;
-  car.ersHarvesting = brake > 0.12 && speed > 12 && car.ers < 100;
+  const mode = car.ersMode || (car.ersActive ? 'overtake' : 'balanced');
+  const harvestRate = mode === 'off' ? 18 : 14;
+  const liftHarvest = mode === 'off' && throttle < 0.1 && speed > 22 ? 2.5 * dt : 0;
+  car.ersHarvesting = (brake > 0.12 && speed > 12 && car.ers < 100) || (liftHarvest > 0 && car.ers < 100);
   if (car.ersHarvesting) {
-    car.ers = Math.min(100, car.ers + brake * 14 * dt);
+    car.ers = Math.min(100, car.ers + brake * harvestRate * dt + liftHarvest);
   }
+
   let ersPowerW = 0;
-  if (!fuelEmpty && car.ersActive && throttle > 0.25 && car.ers > 0.5) {
+  if (!fuelEmpty && mode === 'overtake' && throttle > 0.25 && car.ers > 0.5) {
     ersPowerW = 120000;
     car.ers = Math.max(0, car.ers - 4.5 * dt);
-    if (car.ers <= 0.5) car.ersActive = false;
-  } else if (fuelEmpty) {
+    if (car.ers <= 0.5) {
+      car.ersMode = 'balanced';
+      car.ersActive = false;
+    } else {
+      car.ersActive = true;
+    }
+  } else if (!fuelEmpty && mode === 'balanced' && throttle > 0.65 && speed > 28 && car.ers > 15) {
+    ersPowerW = 55000;
+    car.ers = Math.max(0, car.ers - 1.8 * dt);
+    car.ersActive = false;
+  } else {
     car.ersActive = false;
   }
+
   fuelOut.mass = 798 + car.fuelKg;
   fuelOut.ersPowerW = ersPowerW;
   fuelOut.fuelEmpty = fuelEmpty;
@@ -446,11 +463,16 @@ export function stepCarPhysics(car, dt, ctx) {
   const highSpdSteer = speed > 50 ? 1 + (speed - 50) * 0.013 : 1;
   const maxSteer = 0.46 / ((1 + speed * 0.025) * highSpdSteer);
   let targetSteer = steerIn * maxSteer;
+  if (Math.abs(steerIn) < 0.04 && speed > 6) {
+    // Self-aligning torque: gentle return-to-center proportional to slip/speed
+    targetSteer -= car.yawRate * Math.min(0.06, speed * 0.0008);
+  }
   if (car.punctured && car.puncturedWheel >= 0 && speed > 6) {
     const pullSign = car.puncturedWheel === 0 || car.puncturedWheel === 2 ? -1 : 1;
     targetSteer += pullSign * Math.min(0.035, speed * 0.0008);
   }
-  car.steerAngle += (targetSteer - car.steerAngle) * Math.min(1, dt * 13);
+  const steerReturnRate = Math.abs(steerIn) < 0.04 ? 17 : 13;
+  car.steerAngle += (targetSteer - car.steerAngle) * Math.min(1, dt * steerReturnRate);
 
   const { mass, ersPowerW, fuelEmpty } = updateFuelAndErs(car, dt, speed, throttle, brake, state.phase === 'racing');
   const aero = computeAero(car, cars, fwdX, fwdZ, rightX, rightZ, speed, aeroOut);
@@ -484,6 +506,8 @@ export function stepCarPhysics(car, dt, ctx) {
   let brakeForce = 0;
   let reverseForce = 0;
   let frontLockRatio = 0;
+  let actualF = 0;
+  let actualR = 0;
 
   if (wantReverse) {
     if (vLong > -6.94) reverseForce = -Math.max(0.6, brake) * 5800;
@@ -492,12 +516,11 @@ export function stepCarPhysics(car, dt, ctx) {
     const reqF = reqBrk * CAR_SPEC.brakeBiasFront;
     const reqR = reqBrk * (1 - CAR_SPEC.brakeBiasFront);
     const maxFIn = mu * frontInnerLoad * 1.18;
-    const maxFOut = mu * frontOuterLoad * 1.18;
-    const maxF = maxFIn + maxFOut;
+    const maxF = maxFIn + mu * frontOuterLoad * 1.18;
     const maxR = mu * rearLoad * 1.16;
 
-    let actualF = Math.min(reqF, maxF);
-    let actualR = Math.min(reqR, maxR);
+    actualF = Math.min(reqF, maxF);
+    actualR = Math.min(reqR, maxR);
     const innerLock = reqF * 0.5 > maxFIn * 1.05;
     if (!absOn && (reqF > maxF * 0.96 || (innerLock && Math.abs(car.steerAngle) > 0.04))) {
       frontLockRatio = Math.min(1, (reqF - maxFIn * 1.8) / Math.max(1000, maxF));
@@ -530,9 +553,17 @@ export function stepCarPhysics(car, dt, ctx) {
       kerbSpinGrip = 1 - Math.min(0.46, car.kerbDepth * steerFac * thrFac * spdFac * (tcOn ? 0.72 : 1.25));
     }
 
+    // 4-wheel Friction Circle combined slip capacity
+    const frontLongUtil = Math.min(0.88, actualF / Math.max(1, mu * frontLoad * 1.22));
+    const rearBrkUtil = Math.min(0.88, actualR / Math.max(1, mu * rearLoad * 1.38));
+    const rearThrUtil = Math.min(0.75, throttle * 0.55 * (tcOn ? 0.65 : 1));
+    const frontCircleScale = Math.sqrt(Math.max(0.24, 1 - frontLongUtil * frontLongUtil * 0.65));
+    const rearLongUtil = Math.max(rearBrkUtil, rearThrUtil);
+    const rearCircleScale = Math.sqrt(Math.max(0.24, 1 - rearLongUtil * rearLongUtil * 0.62));
+
     const lockGrip = 1 - frontLockRatio * 0.38;
-    const peakF = mu * frontLoad * 1.22 * offTrackGrip * latSensitivity * lockGrip;
-    const peakR = mu * rearLoad * 1.38 * (avgTemp > 118 ? 0.93 : 1) * latSensitivity * kerbSpinGrip;
+    const peakF = mu * frontLoad * 1.22 * offTrackGrip * latSensitivity * lockGrip * frontCircleScale;
+    const peakR = mu * rearLoad * 1.38 * (avgTemp > 118 ? 0.93 : 1) * latSensitivity * kerbSpinGrip * rearCircleScale;
 
     latForceF = -peakF * Math.sin(1.42 * Math.atan(4.4 * alphaF));
     latForceR = -peakR * Math.sin(1.42 * Math.atan(4.9 * alphaR));
@@ -549,17 +580,48 @@ export function stepCarPhysics(car, dt, ctx) {
   const targetRpm = Math.max(CAR_SPEC.idleRpm, Math.min(CAR_SPEC.maxRpm, wheelRpm * totalRatio + throttle * 420));
   car.rpm += (targetRpm - car.rpm) * Math.min(1, dt * 16);
 
+  const manualBox = isManualLocal && settings.gearbox === 'manual';
   if (!car.inReverse && car.shiftCooldown <= 0) {
-    if (car.rpm > 13800 && car.gear < 8 && vLong > 10) {
+    if (manualBox) {
+      if (car.manualShiftReq > 0 && car.gear < 8) {
+        car.gear++;
+        car.shiftCooldown = 0.13;
+        car.manualShiftReq = 0;
+        audio?.shiftPop(true);
+        ctx.onHaptic?.(14);
+      } else if (car.manualShiftReq < 0 && car.gear > 1) {
+        car.gear--;
+        car.shiftCooldown = 0.11;
+        car.manualShiftReq = 0;
+        audio?.shiftPop(false);
+        ctx.onHaptic?.(12);
+      } else if (speed < 1.5 && car.gear > 1) {
+        car.gear = 1;
+      }
+      car.manualShiftReq = 0;
+    } else if (car.rpm > 13800 && car.gear < 8 && vLong > 10) {
       car.gear++;
       car.shiftCooldown = 0.13;
-      if (isLocal) audio?.shiftPop(true);
+      if (isLocal) {
+        audio?.shiftPop(true);
+        ctx.onHaptic?.(12);
+      }
     } else if (car.rpm < 8800 && car.gear > 1) {
       car.gear--;
       car.shiftCooldown = 0.11;
-      if (isLocal) audio?.shiftPop(false);
+      if (isLocal) {
+        audio?.shiftPop(false);
+        ctx.onHaptic?.(10);
+      }
     }
+  } else {
+    car.manualShiftReq = 0;
   }
+
+  if (isLocal && car.prevThrottle > 0.45 && throttle < 0.12 && car.rpm > 9500) {
+    audio?.exhaustPop?.();
+  }
+  car.prevThrottle = throttle;
 
   const rpmNorm = Math.max(0, Math.min(1, (car.rpm - 3500) / 11500));
   const baseTorque = (fuelEmpty ? 155 : 435) * (0.86 + 0.18 * Math.sin(rpmNorm * Math.PI * 0.88));

@@ -2073,3 +2073,34 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
     background: rgba(10, 13, 20, 0.88);
   }
 }
+
+.boost-btn.ers-balanced {
+  border-color: rgba(255, 214, 0, 0.55);
+  color: #fde047;
+}
+.boost-btn.ers-overtake {
+  border-color: #38bdf8;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.22);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.45);
+}
+.boost-btn.shift-btn {
+  min-width: 48px;
+  border-color: rgba(148, 163, 184, 0.45);
+  color: #f8fafc;
+}
+#tilt-indicator {
+  position: relative;
+  overflow: hidden;
+}
+#tilt-bar {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 14px;
+  height: 4px;
+  background: #38bdf8;
+  border-radius: 2px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}

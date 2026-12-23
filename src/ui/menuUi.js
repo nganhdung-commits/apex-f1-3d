@@ -240,6 +240,45 @@ export function createMenuUi(settings, callbacks) {
     document.querySelectorAll('#track-chips .chip').forEach((c) => c.classList.toggle('active', c.dataset.track === trackId));
   }
 
+  function syncTrackPreview(track) {
+    const canvas = document.getElementById('menu-track-preview');
+    const meta = document.getElementById('menu-track-meta');
+    if (meta && track) {
+      meta.textContent = `${track.shortName || track.name} • ${(track.totalLength / 1000).toFixed(1)} km • ${track.type === 'street' ? 'Street' : 'Circuit'}`;
+    }
+    if (!canvas || !track || !track.points || track.points.length < 4) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    const b = track.bounds;
+    const spanX = Math.max(1, b.maxX - b.minX);
+    const spanZ = Math.max(1, b.maxZ - b.minZ);
+    const pad = 8;
+    const sc = Math.min((w - pad * 2) / spanX, (h - pad * 2) / spanZ);
+    const ox = (w - spanX * sc) * 0.5 - b.minX * sc;
+    const oz = (h - spanZ * sc) * 0.5 - b.minZ * sc;
+
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    const pts = track.points;
+    for (let i = 0; i < pts.length; i += 2) {
+      const px = pts[i].x * sc + ox;
+      const py = pts[i].z * sc + oz;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+
+    // Start/finish marker
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(pts[0].x * sc + ox, pts[0].z * sc + oz, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   function syncLapsUi(laps) {
     document.querySelectorAll('#laps-chips .chip').forEach((c) => c.classList.toggle('active', Number(c.dataset.laps) === Number(laps)));
   }
@@ -288,6 +327,7 @@ export function createMenuUi(settings, callbacks) {
     syncGearboxUi,
     syncEnginePresetUi,
     syncTrackUi,
+    syncTrackPreview,
     syncLapsUi,
     syncThemeUi,
   };

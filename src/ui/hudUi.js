@@ -38,7 +38,24 @@ export function createHudUi() {
     btnPitLim: document.getElementById('btn-pitlim'),
     qualiBoard: document.getElementById('quali-board'),
     qbRows: document.getElementById('qb-rows'),
+    radar: document.getElementById('proximity-radar'),
+    timingTower: document.getElementById('timing-tower'),
+    ttRows: document.getElementById('tt-rows'),
+    btnTower: document.getElementById('btn-tower'),
+    itBrk: document.getElementById('it-brk'),
+    itThr: document.getElementById('it-thr'),
+    itStr: document.getElementById('it-str'),
   };
+
+  const radarCtx = els.radar ? els.radar.getContext('2d') : null;
+  let towerVisible = false;
+  els.btnTower?.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    towerVisible = !towerVisible;
+    if (els.timingTower) els.timingTower.style.display = towerVisible ? 'block' : 'none';
+    els.btnTower.classList.toggle('bot-on', towerVisible);
+  });
 
   const leds = [];
   if (els.rpmLeds) {
@@ -54,6 +71,8 @@ export function createHudUi() {
   let bannerTimer = 0;
   let lastHudMs = 0;
   let lastQualiMs = 0;
+  let lastTowerMs = 0;
+  let lastRadarMs = 0;
 
   function showBanner(text, duration = 2.2, color = '#ffffff') {
     if (!els.banner) return;
@@ -63,7 +82,7 @@ export function createHudUi() {
     bannerTimer = duration;
   }
 
-  function update(car, raceState, standings, track, dt, nowMs) {
+  function update(car, raceState, standings, track, dt, nowMs, allCars = null) {
     if (!car) return;
     const kmh = Math.round(Math.abs(car.speed) * 3.6);
 
@@ -250,6 +269,76 @@ export function createHudUi() {
       els.drsInd.classList.toggle('active', car.drsActive);
     }
 
+    if (els.itBrk) els.itBrk.style.width = `${Math.round(Math.max(0, Math.min(1, car.inBrake || 0)) * 100)}%`;
+    if (els.itThr) els.itThr.style.width = `${Math.round(Math.max(0, Math.min(1, car.inThrottle || 0)) * 100)}%`;
+    if (els.itStr) {
+      const st = Math.max(-1, Math.min(1, car.inSteer || 0));
+      els.itStr.style.left = `${50 + st * 42}%`;
+    }
+
+    if (radarCtx && allCars && nowMs - lastRadarMs > 50) {
+      lastRadarMs = nowMs;
+      const w = 84;
+      const cx = 42;
+      const cy = 42;
+      radarCtx.clearRect(0, 0, w, w);
+      radarCtx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      radarCtx.lineWidth = 1;
+      radarCtx.beginPath();
+      radarCtx.arc(cx, cy, 36, 0, Math.PI * 2);
+      radarCtx.stroke();
+      radarCtx.beginPath();
+      radarCtx.arc(cx, cy, 18, 0, Math.PI * 2);
+      radarCtx.stroke();
+
+      // Player car center chevron
+      radarCtx.fillStyle = '#ffffff';
+      radarCtx.fillRect(cx - 2.5, cy - 4.5, 5, 9);
+
+      const sinH = Math.sin(car.heading);
+      const cosH = Math.cos(car.heading);
+      const fwdX = -sinH;
+      const fwdZ = -cosH;
+      const rightX = cosH;
+      const rightZ = -sinH;
+      const maxRange = 24;
+
+      for (let i = 0; i < allCars.length; i++) {
+        const o = allCars[i];
+        if (!o.active || o === car) continue;
+        const dx = o.x - car.x;
+        const dz = o.z - car.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > maxRange * maxRange) continue;
+        const dist = Math.sqrt(d2);
+        const relRight = dx * rightX + dz * rightZ;
+        const relFwd = dx * fwdX + dz * fwdZ;
+        const px = cx + (relRight / maxRange) * 36;
+        const py = cy - (relFwd / maxRange) * 36;
+        radarCtx.fillStyle = dist < 7 ? '#ff3b30' : dist < 14 ? '#ffd600' : '#38bdf8';
+        radarCtx.beginPath();
+        radarCtx.arc(px, py, dist < 9 ? 3.5 : 2.8, 0, Math.PI * 2);
+        radarCtx.fill();
+      }
+    }
+
+    if (towerVisible && els.ttRows && nowMs - lastTowerMs > 250) {
+      lastTowerMs = nowMs;
+      const leaderProg = standings[0]?.progress || 0;
+      const count = Math.min(8, standings.length);
+      let html = '';
+      for (let i = 0; i < count; i++) {
+        const c = standings[i];
+        const compCol = (CAR_SPEC.compounds[c.compound] || CAR_SPEC.compounds.soft).color;
+        const gapSec =
+          i === 0
+            ? 'LDR'
+            : `+${(((leaderProg - c.progress) * track.totalLength) / Math.max(45, Math.abs(c.speed))).toFixed(1)}s`;
+        html += `<div class="tt-row${c.controllerType === 'local' ? ' me' : ''}"><span class="tt-pos">${i + 1}</span><span class="tt-bar" style="background:${c.team.css}"></span><span class="tt-drv">${c.team.driver}</span><span class="tt-dot" style="background:${compCol}"></span><span class="tt-gap">${gapSec}</span></div>`;
+      }
+      els.ttRows.innerHTML = html;
+    }
+
     if (els.qualiBoard) {
       const showQuali = raceState.sessionMode === 'quali' && raceState.phase === 'racing';
       els.qualiBoard.style.display = showQuali ? 'block' : 'none';
@@ -271,8 +360,17 @@ export function createHudUi() {
 }
 
 export function createMfdUi(onSelectCompound, onTogglePitLimiter) {
+  const mfdBox = document.getElementById('mfd-box');
+  const mfdToggle = document.getElementById('btn-mfd-toggle');
   const btns = Array.from(document.querySelectorAll('.mfd-btn[data-mfd]'));
   const pitLimBtn = document.getElementById('btn-pitlim');
+
+  mfdToggle?.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const collapsed = mfdBox?.classList.toggle('mfd-collapsed');
+    mfdToggle.textContent = collapsed ? 'MFD ▾' : 'MFD ▴';
+  });
 
   function selectCompound(compound) {
     btns.forEach((b) => b.classList.toggle('active', b.dataset.mfd === compound));
@@ -286,6 +384,10 @@ export function createMfdUi(onSelectCompound, onTogglePitLimiter) {
       if (comp && CAR_SPEC.compounds[comp]) {
         selectCompound(comp);
         onSelectCompound?.(comp);
+        if (mfdBox && !mfdBox.classList.contains('mfd-collapsed')) {
+          mfdBox.classList.add('mfd-collapsed');
+          if (mfdToggle) mfdToggle.textContent = 'MFD ▾';
+        }
       }
     });
   });

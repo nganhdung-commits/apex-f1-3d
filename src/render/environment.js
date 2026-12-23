@@ -121,6 +121,7 @@ function createSkyDome() {
 
 function createRainSystem() {
   const dropCount = 480;
+  let activeDrops = 320;
   const positions = new Float32Array(dropCount * 6);
   const drops = [];
   for (let i = 0; i < dropCount; i++) {
@@ -140,21 +141,29 @@ function createRainSystem() {
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setDrawRange(0, activeDrops * 2);
   const mat = new THREE.LineBasicMaterial({
     color: 0xcbd5e1,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.44,
     depthWrite: false,
   });
   const mesh = new THREE.LineSegments(geo, mat);
   mesh.frustumCulled = false;
   mesh.visible = false;
 
-  function updateRain(cx, cy, cz, dt) {
+  function setQuality(quality) {
+    activeDrops = quality === 'low' ? 140 : quality === 'med' ? 300 : dropCount;
+    geo.setDrawRange(0, activeDrops * 2);
+  }
+
+  function updateRain(cx, cy, cz, dt, vx = 0, vz = 0) {
     if (!mesh.visible) return;
     const step = Math.min(0.05, dt || 0.016);
     mesh.position.set(cx, cy, cz);
-    for (let i = 0; i < dropCount; i++) {
+    const tiltX = Math.max(-1.4, Math.min(1.4, -vx * 0.028)) - 0.12;
+    const tiltZ = Math.max(-1.4, Math.min(1.4, -vz * 0.028)) - 0.12;
+    for (let i = 0; i < activeDrops; i++) {
       const d = drops[i];
       d.y -= d.spd * step;
       if (d.y < -1) {
@@ -166,14 +175,14 @@ function createRainSystem() {
       positions[base] = d.x;
       positions[base + 1] = d.y;
       positions[base + 2] = d.z;
-      positions[base + 3] = d.x - 0.14;
+      positions[base + 3] = d.x + tiltX;
       positions[base + 4] = d.y - 1.15;
-      positions[base + 5] = d.z - 0.14;
+      positions[base + 5] = d.z + tiltZ;
     }
     geo.attributes.position.needsUpdate = true;
   }
 
-  return { mesh, updateRain };
+  return { mesh, updateRain, setQuality };
 }
 
 export function createEnvironment(scene, renderer, assets) {
@@ -212,6 +221,50 @@ export function createEnvironment(scene, renderer, assets) {
   let shadowsEnabled = false;
   const nightObjects = [];
   let racingLineMat = null;
+  const pmremCache = Object.create(null);
+
+  function getThemeEnvMap(theme) {
+    if (theme === 'day' && assets.hdriDay?.envMap) return assets.hdriDay.envMap;
+    if (theme === 'night' && assets.hdriNight?.envMap) return assets.hdriNight.envMap;
+    if (pmremCache[theme]) return pmremCache[theme];
+    if (!assets.pmrem) return assets.fallbackEnvMap;
+
+    const envScene = new THREE.Scene();
+    const u = skyMesh.material.uniforms;
+    const domeGeo = new THREE.SphereGeometry(50, 16, 12);
+    const domeMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      uniforms: {
+        uSunDir: { value: u.uSunDir.value.clone() },
+        uLowCol: { value: u.uLowCol.value.clone() },
+        uMidCol: { value: u.uMidCol.value.clone() },
+        uZenCol: { value: u.uZenCol.value.clone() },
+        uNight: { value: u.uNight.value },
+      },
+      vertexShader: skyMesh.material.vertexShader,
+      fragmentShader: skyMesh.material.fragmentShader,
+    });
+    const dome = new THREE.Mesh(domeGeo, domeMat);
+    envScene.add(dome);
+    const gnd = new THREE.Mesh(
+      new THREE.PlaneGeometry(100, 100),
+      new THREE.MeshBasicMaterial({
+        color: theme === 'night' ? 0x090d16 : theme === 'rain' ? 0x1e293b : 0x2a2e24,
+        side: THREE.DoubleSide,
+      })
+    );
+    gnd.rotation.x = -Math.PI / 2;
+    gnd.position.y = -2;
+    envScene.add(gnd);
+
+    const tex = assets.pmrem.fromScene(envScene, 0.04).texture;
+    domeGeo.dispose();
+    domeMat.dispose();
+    gnd.geometry.dispose();
+    gnd.material.dispose();
+    pmremCache[theme] = tex;
+    return tex;
+  }
 
   function registerNightObject(obj) {
     nightObjects.push(obj);
@@ -242,7 +295,6 @@ export function createEnvironment(scene, renderer, assets) {
       scene.fog.color.setHex(0x04070e);
       scene.fog.density = 0.0012;
       scene.background = assets.hdriNight ? assets.hdriNight.background : new THREE.Color(0x02040a);
-      scene.environment = assets.hdriNight ? assets.hdriNight.envMap : assets.fallbackEnvMap;
       skyMesh.visible = !assets.hdriNight;
       sunLight.color.setHex(0x8ab7ff);
       sunLight.intensity = 0.68;
@@ -260,7 +312,6 @@ export function createEnvironment(scene, renderer, assets) {
       scene.fog.color.setHex(0x475569);
       scene.fog.density = 0.0019;
       scene.background = new THREE.Color(0x334155);
-      scene.environment = assets.fallbackEnvMap;
       skyMesh.visible = true;
       sunLight.color.setHex(0xcbd5e1);
       sunLight.intensity = 1.15;
@@ -278,7 +329,6 @@ export function createEnvironment(scene, renderer, assets) {
       scene.fog.color.setHex(0xc8e4f4);
       scene.fog.density = 0.0005;
       scene.background = assets.hdriDay ? assets.hdriDay.background : new THREE.Color(0x87b8e8);
-      scene.environment = assets.hdriDay ? assets.hdriDay.envMap : assets.fallbackEnvMap;
       skyMesh.visible = !assets.hdriDay;
       sunLight.color.setHex(0xfffaf0);
       sunLight.intensity = 2.85;
@@ -296,7 +346,6 @@ export function createEnvironment(scene, renderer, assets) {
       scene.fog.color.setHex(0xd9c8b2);
       scene.fog.density = 0.00075;
       scene.background = assets.hdriDay ? assets.hdriDay.background : new THREE.Color(0xd9c4a3);
-      scene.environment = assets.hdriDay ? assets.hdriDay.envMap : assets.fallbackEnvMap;
       skyMesh.visible = !assets.hdriDay;
       sunLight.color.setHex(0xffe3a2);
       sunLight.intensity = 2.55;
@@ -307,8 +356,10 @@ export function createEnvironment(scene, renderer, assets) {
       renderer.toneMappingExposure = 1.12;
     }
 
+    scene.environment = getThemeEnvMap(theme);
     starPoints.visible = isNight && !assets.hdriNight;
     rain.mesh.visible = isRain;
+    rain.setQuality(quality);
 
     if (assets.materials.asphalt) {
       assets.materials.asphalt.roughness = isRain ? 0.22 : 0.86;
@@ -340,13 +391,14 @@ export function createEnvironment(scene, renderer, assets) {
     shadowsEnabled = quality !== 'low';
     renderer.shadowMap.enabled = shadowsEnabled;
     sunLight.castShadow = shadowsEnabled;
+    rain.setQuality(quality);
     applyTheme(currentTheme, quality);
   }
 
   function update(car, dt = 0.016) {
     if (!car) return;
     skyMesh.position.set(car.renderX, 0, car.renderZ);
-    rain.updateRain(car.renderX, car.renderY, car.renderZ, dt);
+    rain.updateRain(car.renderX, car.renderY, car.renderZ, dt, car.vx || 0, car.vz || 0);
     if (shadowsEnabled) {
       sunLight.position.set(car.renderX - 42, car.renderY + 46, car.renderZ - 48);
       sunLight.target.position.set(car.renderX, car.renderY, car.renderZ);

@@ -7,9 +7,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#07090e" />
   <title>APEX F1 3D — Multi-Track PBR Sim (v14.1)</title>
-  <link rel="icon" type="image/png" href="./icon-192.png" />  <script type="module" crossorigin src="./assets/index-BRMYAao6.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/three-B7tj7h0E.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-CqTVCSMT.css">
+  <link rel="icon" type="image/png" href="./icon-192.png" />  <script type="module" crossorigin src="./assets/index-CxK6AYv5.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/three-CYy_b0mq.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-B4tx4yoz.css">
 <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
 <body>
   <div id="stage">
@@ -52,14 +52,18 @@
           <span id="hud-tl-val">TL 0/3</span>
           <span id="fuel-lbl">49.5kg</span>
         </div>
-        <div id="mfd-box" class="hud-glass">
-          <span class="mfd-lbl">PIT:</span>
+        <div id="mfd-box" class="hud-glass mfd-collapsed">
+          <button id="btn-mfd-toggle" type="button" title="Mở/Đóng MFD Lốp">MFD ▾</button>
           <button class="mfd-btn active soft" data-mfd="soft" type="button">1·S</button>
           <button class="mfd-btn medium" data-mfd="medium" type="button">2·M</button>
           <button class="mfd-btn hard" data-mfd="hard" type="button">3·H</button>
           <button class="mfd-btn inter" data-mfd="inter" type="button">4·I</button>
           <button class="mfd-btn wet" data-mfd="wet" type="button">5·W</button>
           <button id="btn-pitlim" type="button" title="Pit Limiter (L)">L·PIT</button>
+        </div>
+        <div id="timing-tower" class="hud-glass" style="display:none;">
+          <div class="tt-head">TIMING TOWER</div>
+          <div id="tt-rows"></div>
         </div>
         <div id="pit-limiter-badge">PIT LIMITER 80 KM/H</div>
         <div id="penalty-badge">+5.0s PENALTY</div>
@@ -97,6 +101,7 @@
           <button id="btn-rot-toggle" class="hud-btn" type="button" style="display:none;">XOAY</button>
           <button id="btn-look-back" class="hud-btn" type="button" title="Nhìn sau (B)">SAU</button>
           <button id="btn-gyro-cal" class="hud-btn" type="button" style="display:none;" title="Hiệu chuẩn Gyro 0°">0° CAL</button>
+          <button id="btn-tower" class="hud-btn" type="button" title="Bảng xếp hạng mini">TOP</button>
           <button id="btn-cam" class="hud-btn" type="button">T-CAM</button>
           <button id="btn-ctrl" class="hud-btn" type="button">TRƯỢT</button>
           <button id="btn-bot" class="hud-btn" type="button">BOT</button>
@@ -134,7 +139,13 @@
         <div id="tilt-indicator" class="hud-glass">GYRO: NGHIÊNG MÁY<div id="tilt-bar"></div></div>
       </div>
 
-      <!-- BOTTOM CENTER: F1 Digital Telemetry Dash -->
+      <!-- BOTTOM CENTER: F1 Digital Telemetry Dash + Proximity Radar + Input Telemetry -->
+      <canvas id="proximity-radar" class="hud-glass" width="84" height="84"></canvas>
+      <div id="input-telemetry" class="hud-glass">
+        <div class="it-row"><span class="it-lbl">B</span><div class="it-bg"><div id="it-brk" class="it-fill brk"></div></div></div>
+        <div class="it-row"><span class="it-lbl">G</span><div class="it-bg"><div id="it-thr" class="it-fill thr"></div></div></div>
+        <div class="it-row"><span class="it-lbl">L</span><div class="it-bg center"><div id="it-str" class="it-fill str"></div></div></div>
+      </div>
       <div id="hud-dash" class="hud-glass">
         <div id="rpm-leds"></div>
         <div class="dash-main">
@@ -207,6 +218,10 @@
             <div class="chip-row" id="track-chips">
               <button class="chip active" data-track="apex_gp" type="button">Apex GP (4.5 km)</button>
               <button class="chip" data-track="hanoi" type="button">Hà Nội Street (5.6 km)</button>
+            </div>
+            <div class="menu-track-preview-row">
+              <canvas id="menu-track-preview" width="124" height="68"></canvas>
+              <span id="menu-track-meta">Apex GP • 4.5 km • Circuit</span>
             </div>
             <div class="chip-row" id="laps-chips">
               <button class="chip active" data-laps="5" type="button">5 Lap</button>

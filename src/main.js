@@ -34,6 +34,9 @@ async function bootstrap() {
     sessionMode: 'race',
     carCount: 10,
     controlMode: 'slider',
+    gearbox: 'auto',
+    enginePreset: 'v6',
+    haptics: true,
     quality: 'med',
     theme: 'sunset',
     racingLine: true,
@@ -44,6 +47,15 @@ async function bootstrap() {
     isOnlineRace: false,
     onlineCollisionMode: 'normal',
   };
+
+  function triggerHaptic(pattern) {
+    if (!settings.haptics) return;
+    try {
+      navigator.vibrate?.(pattern);
+    } catch {
+      // Ignore unsupported/blocked haptics (iOS Safari)
+    }
+  }
 
   const vp = createRendererAndViewport(canvasEl, stageEl);
   const { renderer } = vp;
@@ -106,6 +118,7 @@ async function bootstrap() {
     audio,
     onBanner: hud.showBanner,
     onTrauma: camRig.addTrauma,
+    onHaptic: triggerHaptic,
     onRaceFinish: () => raceMgr.showResults(),
   };
 
@@ -239,7 +252,42 @@ async function bootstrap() {
     },
     onToggleErs() {
       const localCar = raceMgr.getLocalCar();
-      if (localCar.ers > 2) localCar.ersActive = !localCar.ersActive;
+      const modes = ['off', 'balanced', 'overtake'];
+      const cur = localCar.ersMode || 'balanced';
+      const next = modes[(modes.indexOf(cur) + 1) % modes.length];
+      localCar.ersMode = next;
+      localCar.ersActive = next === 'overtake' && localCar.ers > 2;
+      hud.showBanner(
+        next === 'overtake' ? 'ERS: OVERTAKE (MAX BOOST)' : next === 'off' ? 'ERS: OFF (SẠC TỐI ĐA)' : 'ERS: BALANCED',
+        1.4,
+        next === 'overtake' ? '#38bdf8' : next === 'off' ? '#94a3b8' : '#ffd600'
+      );
+    },
+    onShiftUp() {
+      if (settings.gearbox !== 'manual') return;
+      const localCar = raceMgr.getLocalCar();
+      if (localCar) localCar.manualShiftReq = 1;
+    },
+    onShiftDown() {
+      if (settings.gearbox !== 'manual') return;
+      const localCar = raceMgr.getLocalCar();
+      if (localCar) localCar.manualShiftReq = -1;
+    },
+    onGearboxChange(mode) {
+      settings.gearbox = mode === 'manual' ? 'manual' : 'auto';
+      hud.showBanner(settings.gearbox === 'manual' ? 'HỘP SỐ: SỐ SÀN (Q/Z)' : 'HỘP SỐ: TỰ ĐỘNG', 1.6, '#38bdf8');
+    },
+    onEnginePresetChange(preset) {
+      settings.enginePreset = preset === 'v10' ? 'v10' : 'v6';
+      audio.setEnginePreset(settings.enginePreset);
+      hud.showBanner(settings.enginePreset === 'v10' ? 'ĐỘNG CƠ: V10 CLASSIC' : 'ĐỘNG CƠ: V6 HYBRID', 1.6, '#38bdf8');
+    },
+    onRequestGyroPermission() {
+      return input.requestGyroPermission();
+    },
+    onCalibrateGyro() {
+      input.calibrateGyro();
+      hud.showBanner('ĐÃ HIỆU CHUẨN GYRO 0°', 1.4, '#00e676');
     },
     onToggleDrs() {
       const localCar = raceMgr.getLocalCar();
@@ -577,6 +625,42 @@ async function bootstrap() {
       }
       menuUi.syncCamLabel(camRig.getModeName());
       return camRig.getModeName();
+    },
+    cycleErsMode: () => {
+      actions.onToggleErs();
+      return raceMgr.getLocalCar().ersMode;
+    },
+    setGearbox: (mode) => {
+      menuUi.syncGearboxUi(mode);
+      return settings.gearbox;
+    },
+    setEnginePreset: (preset) => {
+      actions.onEnginePresetChange(preset);
+      menuUi.syncEnginePresetUi(settings.enginePreset);
+      return audio.getEnginePreset();
+    },
+    shiftGear: (dir) => {
+      if (dir > 0) actions.onShiftUp();
+      else actions.onShiftDown();
+      return raceMgr.getLocalCar().gear;
+    },
+    setLookBack: (on) => {
+      input.state.touchLookBack = !!on;
+      input.sample();
+      return input.state.lookBack;
+    },
+    getPhase2State: () => {
+      const m = raceMgr.getLocalCar();
+      return {
+        gearbox: settings.gearbox,
+        enginePreset: audio.getEnginePreset(),
+        haptics: settings.haptics,
+        ersMode: m.ersMode,
+        ersActive: m.ersActive,
+        gear: m.gear,
+        tireTemp: m.tireTemp.slice(),
+        lookBack: input.state.lookBack,
+      };
     },
     toggleDiag: () => diag.toggle(),
     startBotRace: () => {
@@ -1149,7 +1233,12 @@ async function bootstrap() {
 
     if (raceState.phase === 'racing') {
       replayMgr.recordTick(dt, raceState.raceElapsed);
-      raceMgr.resolveCarCollisions(scenery.particles, camRig.addTrauma, settings.isOnlineRace ? settings.onlineCollisionMode : 'normal');
+      raceMgr.resolveCarCollisions(
+        scenery.particles,
+        camRig.addTrauma,
+        settings.isOnlineRace ? settings.onlineCollisionMode : 'normal',
+        triggerHaptic
+      );
       standingsAccum += dt;
       if (standingsAccum >= 0.12) {
         standingsAccum = 0;
@@ -1178,8 +1267,14 @@ async function bootstrap() {
         if (cars[i].active) cars[i].updateVisuals(camMode < 3 ? camMode : 2, nowMs, cars, isWetOrNight);
       }
       env.update(followCar, clampedDt);
-      if (!replayMgr.updateReplayCamera(camRig.camera, followCar, clampedDt)) camRig.update(followCar, clampedDt);
-      audio.update(followCar.rpm || 6000, followCar.speed > 3 ? 0.7 : 0, 0, 0, followCar.speed || 0, true);
+      if (!replayMgr.updateReplayCamera(camRig.camera, followCar, clampedDt)) camRig.update(followCar, clampedDt, false);
+      audio.update(followCar.rpm || 6000, followCar.speed > 3 ? 0.7 : 0, 0, 0, followCar.speed || 0, true, {
+        drsActive: followCar.drsActive,
+        offTrack: followCar.offTrack,
+        isRain: settings.theme === 'rain',
+        ersActive: followCar.ersActive,
+      });
+      audio.updateSpatialAi(followCar, cars);
       renderer.render(scene, camRig.camera);
       diag.recordFrame(rawDt, renderer, nowMs);
       return;
@@ -1213,10 +1308,16 @@ async function bootstrap() {
       scenery.updatePitCrew(localCar.pitState === 'servicing', nowMs * 0.001);
     }
     env.update(localCar, clampedDt);
-    camRig.update(localCar, clampedDt);
+    camRig.update(localCar, clampedDt, input.state.lookBack);
 
     if (simActive) {
-      audio.update(localCar.rpm, localCar.inThrottle, localCar.slipRatio, localCar.onCurb ? localCar.kerbDepth || 0.5 : 0, localCar.speed, true);
+      audio.update(localCar.rpm, localCar.inThrottle, localCar.slipRatio, localCar.onCurb ? localCar.kerbDepth || 0.5 : 0, localCar.speed, true, {
+        drsActive: localCar.drsActive,
+        offTrack: localCar.offTrack,
+        isRain: settings.theme === 'rain',
+        ersActive: localCar.ersActive,
+      });
+      audio.updateSpatialAi(localCar, cars);
       hud.update(localCar, raceState, raceMgr.sortedStandings, track, clampedDt, nowMs);
       minimap.update(cars, nowMs);
       racingLineAccum += clampedDt;

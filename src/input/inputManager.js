@@ -10,8 +10,15 @@ export function createInputManager(callbacks) {
     btnSteerL: false,
     btnSteerR: false,
     gyroSteer: 0,
+    gyroZero: 0,
+    gyroCalibrated: false,
+    touchLookBack: false,
+    lookBack: false,
     controlMode: 'slider',
   };
+
+  let lastRawGyro = 0;
+  const prevGpButtons = new Array(16).fill(false);
 
   window.addEventListener('keydown', (ev) => {
     keys[ev.code] = true;
@@ -21,6 +28,8 @@ export function createInputManager(callbacks) {
     else if (ev.code === 'KeyL') callbacks.onTogglePitLimiter?.();
     else if (ev.code === 'KeyC') callbacks.onCycleCamera?.();
     else if (ev.code === 'KeyT') callbacks.onToggleBot?.();
+    else if (ev.code === 'KeyQ' || ev.code === 'ShiftRight') callbacks.onShiftUp?.();
+    else if (ev.code === 'KeyZ' || ev.code === 'ControlRight') callbacks.onShiftDown?.();
     else if (ev.code === 'Digit1') callbacks.onSelectTire?.('soft');
     else if (ev.code === 'Digit2') callbacks.onSelectTire?.('medium');
     else if (ev.code === 'Digit3') callbacks.onSelectTire?.('hard');
@@ -37,6 +46,7 @@ export function createInputManager(callbacks) {
   let sliderPtrId = null;
   const sliderPad = document.getElementById('steer-slider-pad');
   const sliderKnob = document.getElementById('steer-knob');
+  const stageEl = document.getElementById('stage');
 
   const clearSlider = (ptrId = null) => {
     if (ptrId === null || ptrId === sliderPtrId) {
@@ -47,15 +57,15 @@ export function createInputManager(callbacks) {
   };
 
   if (sliderPad && sliderKnob) {
-    const stageEl = document.getElementById('stage');
     const updateSlider = (clientX, clientY) => {
       const rect = sliderPad.getBoundingClientRect();
       const t = stageEl?.classList.contains('force-landscape')
         ? (clientY - rect.top) / Math.max(1, rect.height)
         : (clientX - rect.left) / Math.max(1, rect.width);
-      const val = Math.max(-1, Math.min(1, t * 2 - 1));
-      state.touchSteer = val;
-      sliderKnob.style.left = `${50 + val * 38}%`;
+      const raw = Math.max(-1, Math.min(1, t * 2 - 1));
+      // Non-linear progressive steering curve for fine center precision
+      state.touchSteer = Math.sign(raw) * Math.pow(Math.abs(raw), 1.6);
+      sliderKnob.style.left = `${50 + raw * 38}%`;
     };
 
     sliderPad.addEventListener('pointerdown', (ev) => {
@@ -129,12 +139,29 @@ export function createInputManager(callbacks) {
   bindHoldButton('btn-brake', (down) => {
     state.touchBrake = down ? 1 : 0;
   });
+  bindHoldButton('btn-look-back', (down) => {
+    state.touchLookBack = down;
+  });
 
   const blockDefault = (ev) => {
     if (ev.cancelable) ev.preventDefault();
   };
 
-  ['stage', 'controls-left', 'controls-right', 'steer-slider-pad', 'btn-steer-l', 'btn-steer-r', 'btn-gas', 'btn-brake', 'btn-ers', 'btn-drs'].forEach((id) => {
+  [
+    'stage',
+    'controls-left',
+    'controls-right',
+    'steer-slider-pad',
+    'btn-steer-l',
+    'btn-steer-r',
+    'btn-gas',
+    'btn-brake',
+    'btn-ers',
+    'btn-drs',
+    'btn-look-back',
+    'btn-shift-up',
+    'btn-shift-down',
+  ].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
     if (id !== 'stage') {
@@ -166,6 +193,7 @@ export function createInputManager(callbacks) {
     state.touchSteer = 0;
     state.btnSteerL = false;
     state.btnSteerR = false;
+    state.touchLookBack = false;
     if (sliderKnob) sliderKnob.style.left = '50%';
   }
 
@@ -196,20 +224,69 @@ export function createInputManager(callbacks) {
   window.addEventListener('touchend', onTouchEnd, { passive: true });
   window.addEventListener('touchcancel', onTouchEnd, { passive: true });
 
+  function getScreenAngle() {
+    if (typeof window.screen?.orientation?.angle === 'number') return window.screen.orientation.angle;
+    if (typeof window.orientation === 'number') return window.orientation;
+    return 0;
+  }
+
+  const tiltBar = document.getElementById('tilt-bar');
   window.addEventListener('deviceorientation', (ev) => {
-    if (state.controlMode !== 'gyro') return;
     const beta = ev.beta != null ? ev.beta : 0;
-    state.gyroSteer = Math.max(-1, Math.min(1, beta / 30));
+    const gamma = ev.gamma != null ? ev.gamma : 0;
+    const angle = getScreenAngle();
+
+    let raw = 0;
+    if (angle === 90) raw = -beta;
+    else if (angle === -90 || angle === 270) raw = beta;
+    else if (angle === 180) raw = -gamma;
+    else raw = stageEl?.classList.contains('force-landscape') ? beta : gamma;
+
+    lastRawGyro = raw;
+    if (!state.gyroCalibrated) {
+      state.gyroZero = raw;
+      state.gyroCalibrated = true;
+    }
+
+    if (state.controlMode !== 'gyro') return;
+    const rel = raw - state.gyroZero;
+    const norm = Math.max(-1, Math.min(1, rel / 28));
+    const dz = Math.abs(norm) < 0.04 ? 0 : (norm - Math.sign(norm) * 0.04) / 0.96;
+    state.gyroSteer = Math.sign(dz) * Math.pow(Math.abs(dz), 1.15);
+    if (tiltBar) {
+      tiltBar.style.left = `${50 + state.gyroSteer * 42}%`;
+    }
   });
+
+  async function requestGyroPermission() {
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      try {
+        const res = await DeviceOrientationEvent.requestPermission();
+        return res === 'granted' ? 'granted' : 'denied';
+      } catch {
+        return 'denied';
+      }
+    }
+    return 'granted';
+  }
+
+  function calibrateGyro() {
+    state.gyroZero = lastRawGyro;
+    state.gyroCalibrated = true;
+    state.gyroSteer = 0;
+    if (tiltBar) tiltBar.style.left = '50%';
+  }
 
   function setControlMode(mode) {
     state.controlMode = mode;
     const sPad = document.getElementById('steer-slider-pad');
     const bPad = document.getElementById('steer-buttons-pad');
     const tInd = document.getElementById('tilt-indicator');
+    const calBtn = document.getElementById('btn-gyro-cal');
     if (sPad) sPad.style.display = mode === 'slider' ? 'flex' : 'none';
     if (bPad) bPad.style.display = mode === 'buttons' ? 'flex' : 'none';
     if (tInd) tInd.style.display = mode === 'gyro' ? 'block' : 'none';
+    if (calBtn) calBtn.style.display = mode === 'gyro' ? 'inline-flex' : 'none';
   }
 
   function getActivePointerCount() {
@@ -254,6 +331,40 @@ export function createInputManager(callbacks) {
     };
   }
 
+  function pollGamepad() {
+    const gps = navigator.getGamepads?.();
+    if (!gps) return null;
+    let gp = null;
+    for (let i = 0; i < gps.length; i++) {
+      if (gps[i] && gps[i].connected) {
+        gp = gps[i];
+        break;
+      }
+    }
+    if (!gp) return null;
+
+    const rawAxis = gp.axes[0] || 0;
+    const gpSteer = Math.abs(rawAxis) < 0.12 ? 0 : (rawAxis - Math.sign(rawAxis) * 0.12) / 0.88;
+    const gpThr = gp.buttons[7]?.value || (gp.buttons[0]?.pressed ? 1 : 0);
+    const gpBrk = gp.buttons[6]?.value || 0;
+    const gpLookBack = !!(gp.buttons[10]?.pressed || gp.buttons[11]?.pressed);
+
+    const edge = (idx) => {
+      const pressed = !!gp.buttons[idx]?.pressed;
+      const fired = pressed && !prevGpButtons[idx];
+      prevGpButtons[idx] = pressed;
+      return fired;
+    };
+
+    if (edge(4)) callbacks.onShiftDown?.();
+    if (edge(5)) callbacks.onShiftUp?.();
+    if (edge(1)) callbacks.onToggleErs?.();
+    if (edge(2)) callbacks.onToggleDrs?.();
+    if (edge(3)) callbacks.onCycleCamera?.();
+
+    return { gpSteer, gpThr, gpBrk, gpLookBack };
+  }
+
   function sample() {
     const kThr = keys.KeyW || keys.ArrowUp ? 1 : 0;
     const kBrk = keys.KeyS || keys.ArrowDown || keys.Space ? 1 : 0;
@@ -264,9 +375,15 @@ export function createInputManager(callbacks) {
     else if (state.controlMode === 'buttons') touchSteer = (state.btnSteerR ? 1 : 0) - (state.btnSteerL ? 1 : 0);
     else if (state.controlMode === 'gyro') touchSteer = state.gyroSteer;
 
-    state.throttle = Math.max(kThr, state.touchThrottle);
-    state.brake = Math.max(kBrk, state.touchBrake);
-    state.steer = kSteer !== 0 ? kSteer : touchSteer;
+    const gp = pollGamepad();
+    const gpThr = gp ? gp.gpThr : 0;
+    const gpBrk = gp ? gp.gpBrk : 0;
+    const gpSteer = gp ? gp.gpSteer : 0;
+
+    state.throttle = Math.max(kThr, state.touchThrottle, gpThr);
+    state.brake = Math.max(kBrk, state.touchBrake, gpBrk);
+    state.steer = kSteer !== 0 ? kSteer : gpSteer !== 0 ? gpSteer : touchSteer;
+    state.lookBack = !!(keys.KeyB || state.touchLookBack || (gp && gp.gpLookBack));
     return state;
   }
 
@@ -274,6 +391,8 @@ export function createInputManager(callbacks) {
     state,
     sample,
     setControlMode,
+    requestGyroPermission,
+    calibrateGyro,
     resetTouch,
     getActivePointerCount,
     auditTouchState,

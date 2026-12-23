@@ -11,6 +11,8 @@ export function createCameraRig(aspect) {
   let modeIdx = 0;
   let trauma = 0;
   let initialized = false;
+  let gLat = 0;
+  let gLong = 0;
 
   function addTrauma(amount) {
     trauma = Math.min(1, trauma + amount);
@@ -36,7 +38,7 @@ export function createCameraRig(aspect) {
     return modes[modeIdx];
   }
 
-  function update(car, dt) {
+  function update(car, dt, lookBack = false) {
     if (!car) return;
     const sinH = Math.sin(car.renderHeading);
     const cosH = Math.cos(car.renderHeading);
@@ -46,19 +48,36 @@ export function createCameraRig(aspect) {
     const rightZ = -sinH;
     const speedNorm = Math.min(1, car.speed / 95);
 
-    if (modeIdx === 0) {
-      targetPos.set(car.renderX - fwdX * 0.28, car.renderY + 1.15, car.renderZ - fwdZ * 0.28);
+    const targetGLat = Math.max(-1.6, Math.min(1.6, (car.ay || 0) * 0.012));
+    const targetGLong = Math.max(-1.2, Math.min(1.2, (car.ax || 0) * 0.008));
+    const gBlend = Math.min(1, dt * 8.5);
+    gLat += (targetGLat - gLat) * gBlend;
+    gLong += (targetGLong - gLong) * gBlend;
+
+    if (lookBack) {
+      targetPos.set(car.renderX + fwdX * 0.35, car.renderY + 1.38, car.renderZ + fwdZ * 0.35);
+      targetLook.set(car.renderX - fwdX * 22, car.renderY + 0.9, car.renderZ - fwdZ * 22);
+    } else if (modeIdx === 0) {
+      targetPos.set(
+        car.renderX - fwdX * (0.28 + gLong * 0.035) - rightX * (gLat * 0.055),
+        car.renderY + 1.15 - gLong * 0.015,
+        car.renderZ - fwdZ * (0.28 + gLong * 0.035) - rightZ * (gLat * 0.055)
+      );
       targetLook.set(
-        car.renderX + fwdX * 22 + rightX * (car.steerAngle * 3.5),
-        car.renderY + 0.72,
-        car.renderZ + fwdZ * 22 + rightZ * (car.steerAngle * 3.5)
+        car.renderX + fwdX * 22 + rightX * (car.steerAngle * 3.5 + gLat * 0.35),
+        car.renderY + 0.72 + gLong * 0.09,
+        car.renderZ + fwdZ * 22 + rightZ * (car.steerAngle * 3.5 + gLat * 0.35)
       );
     } else if (modeIdx === 1) {
-      targetPos.set(car.renderX + fwdX * 0.02, car.renderY + 0.84, car.renderZ + fwdZ * 0.02);
+      targetPos.set(
+        car.renderX + fwdX * (0.02 - gLong * 0.03) - rightX * (gLat * 0.04),
+        car.renderY + 0.84 - gLong * 0.012,
+        car.renderZ + fwdZ * (0.02 - gLong * 0.03) - rightZ * (gLat * 0.04)
+      );
       targetLook.set(
-        car.renderX + fwdX * 26 + rightX * (car.steerAngle * 3.6),
-        car.renderY + 0.76,
-        car.renderZ + fwdZ * 26 + rightZ * (car.steerAngle * 3.6)
+        car.renderX + fwdX * 26 + rightX * (car.steerAngle * 3.6 + gLat * 0.45),
+        car.renderY + 0.76 + gLong * 0.11,
+        car.renderZ + fwdZ * 26 + rightZ * (car.steerAngle * 3.6 + gLat * 0.45)
       );
     } else {
       const dist = 5.9 + speedNorm * 1.1;
@@ -66,7 +85,7 @@ export function createCameraRig(aspect) {
       targetLook.set(car.renderX + fwdX * 14, car.renderY + 0.95, car.renderZ + fwdZ * 14);
     }
 
-    if (initialized) {
+    if (initialized && !lookBack) {
       if (modeIdx === 2) {
         smoothPos.lerp(targetPos, Math.min(1, dt * 11));
         smoothLook.lerp(targetLook, Math.min(1, dt * 15));

@@ -228,12 +228,19 @@ export function createHudUi() {
     }
 
     const ersPct = Math.round(car.ers);
+    const ersMode = car.ersMode || (car.ersActive ? 'overtake' : 'balanced');
     if (els.ersPct) els.ersPct.textContent = `${ersPct}%`;
     if (els.ersFill) {
       els.ersFill.style.width = `${ersPct}%`;
-      els.ersFill.style.background = car.ersActive ? '#38bdf8' : '#ffd600';
+      els.ersFill.style.background =
+        ersMode === 'overtake' && car.ersActive ? '#38bdf8' : ersMode === 'off' ? '#64748b' : '#ffd600';
     }
-    if (els.btnErs) els.btnErs.classList.toggle('ers-on', car.ersActive);
+    if (els.btnErs) {
+      els.btnErs.classList.toggle('ers-on', car.ersActive);
+      els.btnErs.classList.toggle('ers-balanced', ersMode === 'balanced');
+      els.btnErs.classList.toggle('ers-overtake', ersMode === 'overtake');
+      els.btnErs.textContent = ersMode === 'overtake' ? 'ERS: OVT' : ersMode === 'off' ? 'ERS: OFF' : 'ERS: BAL';
+    }
     if (els.btnDrs) {
       els.btnDrs.classList.toggle('drs-ready', car.drsAvail && !car.drsActive);
       els.btnDrs.classList.toggle('drs-on', car.drsActive);

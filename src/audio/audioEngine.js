@@ -1,19 +1,28 @@
 export function createAudioEngine() {
   let ctx = null;
+  let compressor = null;
   let masterGain = null;
   let osc1 = null;
   let osc2 = null;
+  let osc3 = null;
   let oscWhine = null;
   let bpFilter = null;
+  let lpFilter = null;
   let engGain = null;
   let whineGain = null;
   let skidGain = null;
+  let windFilter = null;
+  let windGain = null;
+  let gravelGain = null;
   let kerbOsc = null;
   let kerbFilter = null;
   let kerbGain = null;
+  let noiseBuf = null;
+  let aiVoices = [];
   let muted = false;
   let unlocked = false;
   let recDest = null;
+  let enginePreset = 'v6';
 
   function setTarget(param, val, t, tc) {
     if (param && Number.isFinite(val) && Number.isFinite(t) && Number.isFinite(tc)) {
@@ -33,6 +42,16 @@ export function createAudioEngine() {
         // Ignore
       }
     }
+  }
+
+  function makeRaspCurve(amount = 18) {
+    const n = 256;
+    const curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / n - 1;
+      curve[i] = ((3 + amount) * x * 20 * (Math.PI / 180)) / (Math.PI + amount * Math.abs(x));
+    }
+    return curve;
   }
 
   function playSilentKick() {
@@ -70,8 +89,16 @@ export function createAudioEngine() {
         }
       };
 
+      compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -8;
+      compressor.knee.value = 12;
+      compressor.ratio.value = 10;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.15;
+
       masterGain = ctx.createGain();
-      masterGain.gain.value = muted ? 0 : 0.28;
+      masterGain.gain.value = muted ? 0 : 0.3;
+      compressor.connect(masterGain);
       masterGain.connect(ctx.destination);
 
       osc1 = ctx.createOscillator();
@@ -82,27 +109,40 @@ export function createAudioEngine() {
       osc2.type = 'triangle';
       osc2.frequency.value = 142;
 
+      osc3 = ctx.createOscillator();
+      osc3.type = 'sawtooth';
+      osc3.frequency.value = 190;
+
       const osc2Gain = ctx.createGain();
-      osc2Gain.gain.value = 0.55;
+      osc2Gain.gain.value = 0.52;
+      const osc3Gain = ctx.createGain();
+      osc3Gain.gain.value = 0.32;
+
+      const shaper = ctx.createWaveShaper();
+      shaper.curve = makeRaspCurve(16);
+      shaper.oversample = '2x';
 
       bpFilter = ctx.createBiquadFilter();
       bpFilter.type = 'bandpass';
       bpFilter.frequency.value = 460;
-      bpFilter.Q.value = 1.65;
+      bpFilter.Q.value = 1.4;
 
-      const lpFilter = ctx.createBiquadFilter();
+      lpFilter = ctx.createBiquadFilter();
       lpFilter.type = 'lowpass';
-      lpFilter.frequency.value = 1950;
+      lpFilter.frequency.value = 2300;
 
       engGain = ctx.createGain();
       engGain.gain.value = 0;
 
-      osc1.connect(bpFilter);
+      osc1.connect(shaper);
       osc2.connect(osc2Gain);
-      osc2Gain.connect(bpFilter);
+      osc2Gain.connect(shaper);
+      osc3.connect(osc3Gain);
+      osc3Gain.connect(shaper);
+      shaper.connect(bpFilter);
       bpFilter.connect(lpFilter);
       lpFilter.connect(engGain);
-      engGain.connect(masterGain);
+      engGain.connect(compressor);
 
       oscWhine = ctx.createOscillator();
       oscWhine.type = 'sine';
@@ -110,13 +150,14 @@ export function createAudioEngine() {
       whineGain = ctx.createGain();
       whineGain.gain.value = 0;
       oscWhine.connect(whineGain);
-      whineGain.connect(masterGain);
+      whineGain.connect(compressor);
 
       osc1.start();
       osc2.start();
+      osc3.start();
       oscWhine.start();
 
-      const noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const data = noiseBuf.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
       const noiseSrc = ctx.createBufferSource();
@@ -127,12 +168,31 @@ export function createAudioEngine() {
       skidFilter.type = 'bandpass';
       skidFilter.frequency.value = 1750;
       skidFilter.Q.value = 5.5;
-
       skidGain = ctx.createGain();
       skidGain.gain.value = 0;
       noiseSrc.connect(skidFilter);
       skidFilter.connect(skidGain);
-      skidGain.connect(masterGain);
+      skidGain.connect(compressor);
+
+      windFilter = ctx.createBiquadFilter();
+      windFilter.type = 'bandpass';
+      windFilter.frequency.value = 460;
+      windFilter.Q.value = 0.85;
+      windGain = ctx.createGain();
+      windGain.gain.value = 0;
+      noiseSrc.connect(windFilter);
+      windFilter.connect(windGain);
+      windGain.connect(compressor);
+
+      const gravelFilter = ctx.createBiquadFilter();
+      gravelFilter.type = 'lowpass';
+      gravelFilter.frequency.value = 780;
+      gravelGain = ctx.createGain();
+      gravelGain.gain.value = 0;
+      noiseSrc.connect(gravelFilter);
+      gravelFilter.connect(gravelGain);
+      gravelGain.connect(compressor);
+
       noiseSrc.start();
 
       kerbOsc = ctx.createOscillator();
@@ -145,8 +205,32 @@ export function createAudioEngine() {
       kerbGain.gain.value = 0;
       kerbOsc.connect(kerbFilter);
       kerbFilter.connect(kerbGain);
-      kerbGain.connect(masterGain);
+      kerbGain.connect(compressor);
       kerbOsc.start();
+
+      // 3-slot Spatial Audio pool for nearest AI cars
+      aiVoices = [];
+      for (let i = 0; i < 3; i++) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.value = 120;
+        const filt = ctx.createBiquadFilter();
+        filt.type = 'lowpass';
+        filt.frequency.value = 1150;
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        const panner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+        osc.connect(filt);
+        filt.connect(gain);
+        if (panner) {
+          gain.connect(panner);
+          panner.connect(compressor);
+        } else {
+          gain.connect(compressor);
+        }
+        osc.start();
+        aiVoices.push({ osc, filt, gain, panner });
+      }
 
       ensureResumed();
     } catch {
@@ -181,11 +265,15 @@ export function createAudioEngine() {
   function setMuted(isMuted) {
     muted = !!isMuted;
     if (masterGain && ctx) {
-      setTarget(masterGain.gain, muted ? 0 : 0.28, ctx.currentTime, 0.04);
+      setTarget(masterGain.gain, muted ? 0 : 0.3, ctx.currentTime, 0.04);
     }
   }
 
-  function update(rpm, throttle, slipRatio, kerbDepth, speed, active) {
+  function setEnginePreset(preset) {
+    enginePreset = preset === 'v10' ? 'v10' : 'v6';
+  }
+
+  function update(rpm, throttle, slipRatio, kerbDepth, speed, active, extra = {}) {
     if (!ctx || !engGain || ctx.state !== 'running') return;
     const now = ctx.currentTime;
     if (!Number.isFinite(now)) return;
@@ -195,6 +283,8 @@ export function createAudioEngine() {
       setTarget(whineGain.gain, 0, now, 0.06);
       setTarget(skidGain.gain, 0, now, 0.05);
       setTarget(kerbGain.gain, 0, now, 0.05);
+      if (windGain) setTarget(windGain.gain, 0, now, 0.05);
+      if (gravelGain) setTarget(gravelGain.gain, 0, now, 0.05);
       return;
     }
 
@@ -204,25 +294,122 @@ export function createAudioEngine() {
     const safeSpd = Number.isFinite(speed) ? Math.max(0, speed) : 0;
 
     const rpmNorm = Math.max(0, Math.min(1, (safeRpm - 3500) / 11500));
-    const baseFreq = 68 + rpmNorm * 355;
+    const isV10 = enginePreset === 'v10';
+    const baseFreq = isV10 ? 92 + rpmNorm * 495 : 68 + rpmNorm * 355;
 
     setTarget(osc1.frequency, baseFreq, now, 0.025);
-    setTarget(osc2.frequency, baseFreq * 1.502, now, 0.025);
-    setTarget(bpFilter.frequency, 280 + rpmNorm * 1450 + safeThr * 260, now, 0.03);
-    setTarget(engGain.gain, 0.18 + safeThr * 0.28 + rpmNorm * 0.1, now, 0.035);
-    setTarget(oscWhine.frequency, 950 + rpmNorm * 2600, now, 0.04);
-    setTarget(whineGain.gain, safeThr * rpmNorm * 0.055, now, 0.05);
+    setTarget(osc2.frequency, baseFreq * (isV10 ? 1.667 : 1.502), now, 0.025);
+    if (osc3) setTarget(osc3.frequency, baseFreq * (isV10 ? 2.5 : 2.0), now, 0.025);
+    setTarget(bpFilter.frequency, (isV10 ? 420 : 280) + rpmNorm * (isV10 ? 1950 : 1450) + safeThr * 280, now, 0.03);
+    if (lpFilter) setTarget(lpFilter.frequency, isV10 ? 3400 : 2200, now, 0.05);
+    setTarget(engGain.gain, (isV10 ? 0.16 : 0.18) + safeThr * 0.25 + rpmNorm * 0.1, now, 0.035);
 
-    const skidVol = safeSlip > 0.22 && safeSpd > 10 ? Math.min(0.32, (safeSlip - 0.22) * 0.72) : 0;
+    const ersBoost = extra.ersActive ? 1.35 : 1.0;
+    setTarget(oscWhine.frequency, (isV10 ? 1200 : 950) + rpmNorm * 2600 * ersBoost, now, 0.04);
+    const whineVol = (isV10 ? 0.018 : 0.055) * (extra.ersActive ? 1.6 : 1.0) * safeThr * rpmNorm;
+    setTarget(whineGain.gain, whineVol, now, 0.05);
+
+    const skidVol = safeSlip > 0.22 && safeSpd > 10 ? Math.min(0.28, (safeSlip - 0.22) * 0.65) : 0;
     setTarget(skidGain.gain, skidVol, now, 0.03);
+
+    if (windGain && windFilter) {
+      const spdNorm = Math.min(1, safeSpd / 95);
+      const drsMult = extra.drsActive ? 1.55 : 1.0;
+      setTarget(windFilter.frequency, 360 + spdNorm * 720 + (extra.drsActive ? 340 : 0), now, 0.05);
+      setTarget(windGain.gain, Math.pow(spdNorm, 1.5) * 0.14 * drsMult, now, 0.05);
+    }
+
+    if (gravelGain) {
+      const spdNorm = Math.min(1, safeSpd / 65);
+      const gravVol = extra.offTrack ? Math.min(0.22, spdNorm * 0.22) : extra.isRain ? Math.min(0.11, spdNorm * 0.11) : 0;
+      setTarget(gravelGain.gain, gravVol, now, 0.05);
+    }
 
     const kDepth = typeof kerbDepth === 'number' ? kerbDepth : kerbDepth ? 1 : 0;
     if (kerbOsc && kerbFilter) {
       setTarget(kerbOsc.frequency, Math.max(18, Math.min(165, safeSpd / 0.52)), now, 0.02);
       setTarget(kerbFilter.frequency, 150 + Math.min(260, safeSpd * 3.2), now, 0.025);
     }
-    const kerbVol = kDepth > 0.02 && safeSpd > 4 ? Math.min(0.36, (0.065 + safeSpd * 0.0045) * kDepth) : 0;
+    const kerbVol = kDepth > 0.02 && safeSpd > 4 ? Math.min(0.32, (0.065 + safeSpd * 0.0045) * kDepth) : 0;
     setTarget(kerbGain.gain, kerbVol, now, 0.02);
+  }
+
+  function updateSpatialAi(localCar, cars) {
+    if (!ctx || !aiVoices.length || ctx.state !== 'running' || !localCar || !cars) return;
+    const now = ctx.currentTime;
+    if (!Number.isFinite(now)) return;
+
+    const rightX = Math.cos(localCar.heading);
+    const rightZ = -Math.sin(localCar.heading);
+
+    // Find up to 3 nearest active AI cars within 65m
+    const nearest = [];
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      if (!c.active || c === localCar || c.pitState === 'servicing') continue;
+      const dx = c.x - localCar.x;
+      const dz = c.z - localCar.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > 4225 || d2 < 0.01) continue;
+      nearest.push({ c, dx, dz, d2 });
+    }
+    nearest.sort((a, b) => a.d2 - b.d2);
+
+    const isV10 = enginePreset === 'v10';
+    for (let slot = 0; slot < aiVoices.length; slot++) {
+      const v = aiVoices[slot];
+      if (slot >= nearest.length) {
+        setTarget(v.gain.gain, 0, now, 0.06);
+        continue;
+      }
+      const { c, dx, dz, d2 } = nearest[slot];
+      const dist = Math.sqrt(d2);
+      const pan = Math.max(-0.95, Math.min(0.95, ((dx * rightX + dz * rightZ) / Math.max(4, dist)) * 1.1));
+      const relVx = (localCar.vx - c.vx) * (dx / dist);
+      const relVz = (localCar.vz - c.vz) * (dz / dist);
+      const radialSpeed = relVx + relVz;
+      const doppler = Math.max(0.78, Math.min(1.28, 1 + radialSpeed / 340));
+      const rpmNorm = Math.max(0, Math.min(1, ((c.rpm || 6000) - 3500) / 11500));
+      const freq = ((isV10 ? 95 : 72) + rpmNorm * (isV10 ? 440 : 320)) * doppler;
+      const vol = Math.min(0.14, (1 / (1 + dist * 0.095)) * 0.16);
+
+      setTarget(v.osc.frequency, freq, now, 0.03);
+      setTarget(v.filt.frequency, Math.max(450, 1500 - dist * 16), now, 0.04);
+      setTarget(v.gain.gain, vol, now, 0.04);
+      if (v.panner) setTarget(v.panner.pan, pan, now, 0.04);
+    }
+  }
+
+  function exhaustPop() {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    setValue(osc.frequency, 115 + Math.random() * 45, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.065);
+    setValue(g.gain, 0.2, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    osc.connect(g);
+    g.connect(compressor);
+    osc.start(now);
+    osc.stop(now + 0.075);
+
+    if (noiseBuf) {
+      const nSrc = ctx.createBufferSource();
+      nSrc.buffer = noiseBuf;
+      const nf = ctx.createBiquadFilter();
+      nf.type = 'bandpass';
+      nf.frequency.value = 620;
+      const ng = ctx.createGain();
+      setValue(ng.gain, 0.14, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      nSrc.connect(nf);
+      nf.connect(ng);
+      ng.connect(compressor);
+      nSrc.start(now);
+      nSrc.stop(now + 0.06);
+    }
   }
 
   function beep(freq = 640, dur = 0.14) {
@@ -234,7 +421,7 @@ export function createAudioEngine() {
     setValue(g.gain, 0.22, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
     osc.connect(g);
-    g.connect(masterGain);
+    g.connect(compressor);
     osc.start(now);
     osc.stop(now + dur);
   }
@@ -247,10 +434,10 @@ export function createAudioEngine() {
     osc.type = 'sawtooth';
     setValue(osc.frequency, up ? 190 : 280, now);
     osc.frequency.exponentialRampToValueAtTime(up ? 75 : 130, now + 0.065);
-    setValue(g.gain, 0.26, now);
+    setValue(g.gain, 0.24, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
     osc.connect(g);
-    g.connect(masterGain);
+    g.connect(compressor);
     osc.start(now);
     osc.stop(now + 0.075);
   }
@@ -267,7 +454,7 @@ export function createAudioEngine() {
       setValue(g.gain, 0.18, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
       osc.connect(g);
-      g.connect(masterGain);
+      g.connect(compressor);
       osc.start(now);
       osc.stop(now + 0.125);
     }
@@ -283,10 +470,10 @@ export function createAudioEngine() {
     osc.type = heavy ? 'triangle' : 'sine';
     setValue(osc.frequency, heavy ? 78 : 115, now);
     osc.frequency.exponentialRampToValueAtTime(heavy ? 32 : 55, now + dur);
-    setValue(g.gain, Math.min(0.45, (heavy ? 0.36 : 0.22) * s), now);
+    setValue(g.gain, Math.min(0.42, (heavy ? 0.34 : 0.22) * s), now);
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
     osc.connect(g);
-    g.connect(masterGain);
+    g.connect(compressor);
     osc.start(now);
     osc.stop(now + dur + 0.01);
   }
@@ -308,11 +495,15 @@ export function createAudioEngine() {
     init,
     ensureResumed,
     setMuted,
+    setEnginePreset,
     isMuted: () => muted,
     isRunning: () => !!(ctx && ctx.state === 'running'),
     getAudioState: () => (ctx ? ctx.state : 'uninitialized'),
+    getEnginePreset: () => enginePreset,
     getRecordStream,
     update,
+    updateSpatialAi,
+    exhaustPop,
     beep,
     shiftPop,
     pitGun,

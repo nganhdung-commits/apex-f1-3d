@@ -382,6 +382,12 @@ function buildProceduralF1Car(car, assets) {
   const rainLightMat = new THREE.MeshStandardMaterial({ color: 0xff1f1f, emissive: 0xff0000, emissiveIntensity: 0.4, roughness: 0.2 });
   const rainLight = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.05), rainLightMat);
   rainLight.position.set(0, 0.36, 2.42);
+  const rainHalo = new THREE.Mesh(
+    new THREE.CircleGeometry(0.18, 12),
+    new THREE.MeshBasicMaterial({ color: 0xff2222, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+  );
+  rainHalo.position.set(0, 0, 0.04);
+  rainLight.add(rainHalo);
   bodyGroup.add(rainLight);
 
   const wheelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.2 });

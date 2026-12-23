@@ -165,11 +165,11 @@ function computeAero(car, allCars, fwdX, fwdZ, rightX, rightZ, speed, out) {
       const dx = other.x - car.x;
       const dz = other.z - car.z;
       const d2 = dx * dx + dz * dz;
-      if (d2 < 1600 && d2 > 9) {
+      if (d2 < 3600 && d2 > 9) {
         const ahead = dx * fwdX + dz * fwdZ;
         const lat = Math.abs(dx * rightX + dz * rightZ);
-        if (ahead > 3 && ahead < 40 && lat < 2.6) {
-          const strength = (1 - ahead / 40) * (1 - lat / 2.6);
+        if (ahead > 3 && ahead < 60 && lat < 2.8) {
+          const strength = (1 - ahead / 60) * (1 - lat / 2.8);
           if (strength > slipstream) slipstream = strength;
           if (ahead < 24 && Math.abs(car.ay) > 4.5) {
             const da = 1 - ahead / 24;
@@ -184,7 +184,8 @@ function computeAero(car, allCars, fwdX, fwdZ, rightX, rightZ, speed, out) {
   car.dirtyAir = dirtyAir;
   const wingAero = 0.65 + 0.35 * (car.frontWing / 100);
   const dfCoef = (car.drsActive ? 2.25 : 3.35) * (1 - dirtyAir * 0.18);
-  const dragCoef = (car.drsActive ? 0.72 : 0.88) * (1 - slipstream * 0.15);
+  const ersTopSpeedDrag = car.ersActive ? 0.89 : 1.0;
+  const dragCoef = (car.drsActive ? 0.68 : 0.88) * (1 - slipstream * 0.24) * ersTopSpeedDrag;
   const v2 = speed * speed;
 
   out.wingAero = wingAero;
@@ -200,8 +201,8 @@ function updateFuelAndErs(car, dt, speed, throttle, brake, isRacing) {
   }
   const fuelEmpty = car.fuelKg <= 0.001;
   const mode = car.ersMode || (car.ersActive ? 'overtake' : 'balanced');
-  const harvestRate = mode === 'off' ? 18 : 14;
-  const liftHarvest = mode === 'off' && throttle < 0.1 && speed > 22 ? 2.5 * dt : 0;
+  const harvestRate = mode === 'off' ? 24 : 14;
+  const liftHarvest = mode === 'off' && throttle < 0.1 && speed > 22 ? 4.0 * dt : 0;
   car.ersHarvesting = (brake > 0.12 && speed > 12 && car.ers < 100) || (liftHarvest > 0 && car.ers < 100);
   if (car.ersHarvesting) {
     car.ers = Math.min(100, car.ers + brake * harvestRate * dt + liftHarvest);
@@ -209,17 +210,17 @@ function updateFuelAndErs(car, dt, speed, throttle, brake, isRacing) {
 
   let ersPowerW = 0;
   if (!fuelEmpty && mode === 'overtake' && throttle > 0.25 && car.ers > 0.5) {
-    ersPowerW = 120000;
-    car.ers = Math.max(0, car.ers - 4.5 * dt);
+    ersPowerW = 145000;
+    car.ers = Math.max(0, car.ers - 7.5 * dt);
     if (car.ers <= 0.5) {
       car.ersMode = 'balanced';
       car.ersActive = false;
     } else {
       car.ersActive = true;
     }
-  } else if (!fuelEmpty && mode === 'balanced' && throttle > 0.65 && speed > 28 && car.ers > 15) {
+  } else if (!fuelEmpty && mode === 'balanced' && throttle > 0.5 && speed > 22 && car.ers > 10) {
     ersPowerW = 55000;
-    car.ers = Math.max(0, car.ers - 1.8 * dt);
+    car.ers = Math.max(0, car.ers - 2.0 * dt);
     car.ersActive = false;
   } else {
     car.ersActive = false;

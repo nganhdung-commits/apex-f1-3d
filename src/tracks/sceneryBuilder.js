@@ -542,10 +542,178 @@ export function buildScenery(scene, track, assets, env) {
     gsBody.instanceMatrix.needsUpdate = true;
     gsRoof.instanceMatrix.needsUpdate = true;
     group.add(gsBody, gsRoof);
+
+    // Grandstand colorful spectator dots (1 InstancedMesh draw call)
+    const dotsPerStand = 24;
+    const crowdMesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.45, 0.45, 0.45),
+      new THREE.MeshBasicMaterial(),
+      grandstands.length * dotsPerStand
+    );
+    const crowdPalette = [0xef4444, 0x38bdf8, 0xfacc15, 0xf8fafc, 0x22c55e, 0xf97316];
+    const cTmp = new THREE.Color();
+    let cIdx = 0;
+    grandstands.forEach((gs) => {
+      const cosY = Math.cos(gs.yaw);
+      const sinY = Math.sin(gs.yaw);
+      for (let d = 0; d < dotsPerStand; d++) {
+        const row = d % 4;
+        const col = Math.floor(d / 4);
+        const lx = (row - 1.5) * -gs.side * 1.4;
+        const lz = (col - 2.5) * 6.2;
+        dummy.position.set(
+          gs.gx + lx * cosY + lz * sinY,
+          gs.y + 4.2 + row * 1.35,
+          gs.gz - lx * sinY + lz * cosY
+        );
+        dummy.rotation.set(0, gs.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        crowdMesh.setMatrixAt(cIdx, dummy.matrix);
+        cTmp.setHex(crowdPalette[(cIdx * 7) % crowdPalette.length]);
+        crowdMesh.setColorAt(cIdx, cTmp);
+        cIdx++;
+      }
+    });
+    crowdMesh.instanceMatrix.needsUpdate = true;
+    if (crowdMesh.instanceColor) crowdMesh.instanceColor.needsUpdate = true;
+    group.add(crowdMesh);
+    detailObjects.push(crowdMesh);
   }
 
-  // City buildings (street) or trees (circuit)
+  // Trackside Sponsor Ad Billboards (1 InstancedMesh draw call, glows at night)
+  {
+    const adTex = createSignTexture('APEX F1 • PIRELLI • ROLEX', '#0f172a', '#f8fafc', '#e10600', 18);
+    const adMat = new THREE.MeshStandardMaterial({
+      map: adTex,
+      emissiveMap: adTex,
+      emissive: 0xffffff,
+      emissiveIntensity: 0.45,
+      roughness: 0.45,
+    });
+    const adList = [];
+    for (let i = 0; i < 24; i++) {
+      const idx = Math.floor((i / 24) * n);
+      const s = idx / n;
+      const side = i % 2 === 0 ? 1 : -1;
+      if (side < 0 && track.isLeftWallCutAtIndex(idx)) continue;
+      const p = track.points[idx];
+      const r = track.rights[idx];
+      const t = track.tangents[idx];
+      const bound = (side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + 1.25;
+      const ax = p.x + r.x * side * bound;
+      const az = p.z + r.z * side * bound;
+      if (!overlapsTrack(ax, az, 1.0, track)) {
+        adList.push({ x: ax, y: p.y + 1.45, z: az, yaw: Math.atan2(-r.x * side, -r.z * side) });
+      }
+    }
+    if (adList.length > 0) {
+      const adMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(8.2, 1.5, 0.25), adMat, adList.length);
+      adList.forEach((a, i) => {
+        dummy.position.set(a.x, a.y, a.z);
+        dummy.rotation.set(0, a.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        adMesh.setMatrixAt(i, dummy.matrix);
+      });
+      adMesh.instanceMatrix.needsUpdate = true;
+      group.add(adMesh);
+      detailObjects.push(adMesh);
+    }
+  }
+
+  let blimpGroup = null;
+  let blimpCenter = { x: centerX, z: centerZ };
+
+  // City buildings + My Dinh Stadium (street) or Horizon Mountains + Blimp + Trees (circuit)
   if (isStreet) {
+    // Iconic My Dinh National Stadium landmark placed safely outside the street track
+    const stRad = 52;
+    let stPlaced = null;
+    for (let i = 0; i < 12 && !stPlaced; i++) {
+      const idx = Math.floor(((0.18 + i * 0.06) % 1) * n);
+      const s = idx / n;
+      const p = track.points[idx];
+      const r = track.rights[idx];
+      for (const side of [1, -1]) {
+        const off = (side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + stRad + 16;
+        const sx = p.x + r.x * side * off;
+        const sz = p.z + r.z * side * off;
+        if (isClearOfTrack(sx, sz, stRad, track, 8)) {
+          stPlaced = { x: sx, y: p.y, z: sz, yaw: Math.atan2(track.tangents[idx].x, track.tangents[idx].z) };
+          break;
+        }
+      }
+    }
+    if (stPlaced) {
+      const stGroup = new THREE.Group();
+      const bowl = new THREE.Mesh(
+        new THREE.CylinderGeometry(46, 40, 18, 24, 1, true),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.2, side: THREE.DoubleSide })
+      );
+      bowl.position.y = 9;
+      const roof = new THREE.Mesh(
+        new THREE.TorusGeometry(42, 4.2, 8, 28, Math.PI * 1.45),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, emissive: 0x38bdf8, emissiveIntensity: 0.28, roughness: 0.35 })
+      );
+      roof.rotation.x = Math.PI / 2;
+      roof.position.y = 18.5;
+      const arch = new THREE.Mesh(
+        new THREE.TorusGeometry(44, 1.5, 6, 24, Math.PI),
+        new THREE.MeshStandardMaterial({ color: 0xe10600, emissive: 0xff2a2a, emissiveIntensity: 0.35, roughness: 0.3 })
+      );
+      arch.position.y = 18;
+      stGroup.add(bowl, roof, arch);
+      stGroup.position.set(stPlaced.x, stPlaced.y, stPlaced.z);
+      stGroup.rotation.y = stPlaced.yaw;
+      group.add(stGroup);
+      detailObjects.push(stGroup);
+    }
+
+    // Sidewalk urban trees along Hanoi streets
+    const sTrees = [];
+    for (let i = 0; i < 44; i++) {
+      const idx = Math.floor((i / 44) * n);
+      const s = idx / n;
+      const p = track.points[idx];
+      const r = track.rights[idx];
+      const side = i % 2 === 0 ? 1 : -1;
+      if (side < 0 && track.isLeftWallCutAtIndex(idx)) continue;
+      const bound = (side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + 4.8;
+      const tx = p.x + r.x * side * bound;
+      const tz = p.z + r.z * side * bound;
+      if (isClearOfTrack(tx, tz, 2.6, track, 2.2)) {
+        sTrees.push({ tx, tz, y: p.y, sc: 0.72 + (i % 3) * 0.14 });
+        placedBounds.trees.push({ x: tx, z: tz, radius: 2.6 });
+      }
+    }
+    if (sTrees.length > 0) {
+      const stTrunk = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.28, 0.38, 4.0, 5),
+        new THREE.MeshStandardMaterial({ color: 0x4b3b2c, roughness: 0.92 }),
+        sTrees.length
+      );
+      const stCrown = new THREE.InstancedMesh(
+        new THREE.DodecahedronGeometry(2.2, 0),
+        new THREE.MeshStandardMaterial({ color: 0x2f5e32, roughness: 0.9 }),
+        sTrees.length
+      );
+      sTrees.forEach((tr, i) => {
+        dummy.position.set(tr.tx, tr.y + 2.0 * tr.sc, tr.tz);
+        dummy.rotation.set(0, i, 0);
+        dummy.scale.setScalar(tr.sc);
+        dummy.updateMatrix();
+        stTrunk.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(tr.tx, tr.y + 4.8 * tr.sc, tr.tz);
+        dummy.updateMatrix();
+        stCrown.setMatrixAt(i, dummy.matrix);
+      });
+      stTrunk.instanceMatrix.needsUpdate = true;
+      stCrown.instanceMatrix.needsUpdate = true;
+      group.add(stTrunk, stCrown);
+      detailObjects.push(stTrunk, stCrown);
+    }
     const bldgs = [];
     for (let i = 0; i < 110; i++) {
       const idx = Math.floor((i / 110) * n);
@@ -642,6 +810,42 @@ export function buildScenery(scene, track, assets, env) {
       detailObjects.push(catchFenceMesh);
     }
   } else {
+    // Horizon mountains ring (1 InstancedMesh draw call)
+    const mCount = 28;
+    const mGeo = new THREE.ConeGeometry(1, 1, 5);
+    const mMat = new THREE.MeshStandardMaterial({ color: 0x4b5d47, roughness: 0.95, metalness: 0.02 });
+    const mountainMesh = new THREE.InstancedMesh(mGeo, mMat, mCount);
+    const mRad = Math.max(spanX, spanZ) * 0.44;
+    for (let i = 0; i < mCount; i++) {
+      const ang = (i / mCount) * Math.PI * 2;
+      const dist = mRad + (i % 3) * 90;
+      const h = 85 + (i % 5) * 32;
+      const w = 130 + (i % 4) * 35;
+      dummy.position.set(centerX + Math.cos(ang) * dist, h * 0.42, centerZ + Math.sin(ang) * dist);
+      dummy.rotation.set(0, ang, 0);
+      dummy.scale.set(w, h, w);
+      dummy.updateMatrix();
+      mountainMesh.setMatrixAt(i, dummy.matrix);
+    }
+    mountainMesh.instanceMatrix.needsUpdate = true;
+    group.add(mountainMesh);
+
+    // Distant aerial camera blimp
+    blimpGroup = new THREE.Group();
+    const blimpHull = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 12, 8),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.25 })
+    );
+    blimpHull.scale.set(16, 5.5, 5.5);
+    const blimpBanner = new THREE.Mesh(
+      new THREE.BoxGeometry(11, 2.6, 11.4),
+      new THREE.MeshBasicMaterial({ color: 0xe10600 })
+    );
+    blimpGroup.add(blimpHull, blimpBanner);
+    blimpGroup.position.set(centerX, 82, centerZ);
+    group.add(blimpGroup);
+    detailObjects.push(blimpGroup);
+
     const trees = [];
     for (let i = 0; i < 160; i++) {
       const idx = Math.floor((i / 160) * n);
@@ -1246,25 +1450,40 @@ export function buildScenery(scene, track, assets, env) {
   poolCanvas.height = 128;
   const poolCtx = poolCanvas.getContext('2d');
   const poolGrad = poolCtx.createRadialGradient(64, 64, 4, 64, 64, 62);
-  poolGrad.addColorStop(0, isStreet ? 'rgba(255,236,185,0.58)' : 'rgba(225,238,255,0.60)');
-  poolGrad.addColorStop(0.45, isStreet ? 'rgba(255,215,140,0.22)' : 'rgba(180,210,255,0.22)');
+  poolGrad.addColorStop(0, isStreet ? 'rgba(255,240,190,0.82)' : 'rgba(230,242,255,0.84)');
+  poolGrad.addColorStop(0.45, isStreet ? 'rgba(255,215,140,0.34)' : 'rgba(180,215,255,0.34)');
   poolGrad.addColorStop(1, 'rgba(140,180,255,0.0)');
   poolCtx.fillStyle = poolGrad;
   poolCtx.fillRect(0, 0, 128, 128);
+  const poolTex = new THREE.CanvasTexture(poolCanvas);
 
-  const poolGeo = new THREE.PlaneGeometry(24, 24);
+  const poolGeo = new THREE.PlaneGeometry(26, 26);
   poolGeo.rotateX(-Math.PI / 2);
   const poolMesh = new THREE.InstancedMesh(
     poolGeo,
     new THREE.MeshBasicMaterial({
-      map: new THREE.CanvasTexture(poolCanvas),
+      map: poolTex,
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.56,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
+    }),
+    postCount
+  );
+
+  const haloGeo = new THREE.PlaneGeometry(4.2, 4.2);
+  const haloMesh = new THREE.InstancedMesh(
+    haloGeo,
+    new THREE.MeshBasicMaterial({
+      map: poolTex,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
     }),
     postCount
   );
@@ -1281,21 +1500,73 @@ export function buildScenery(scene, track, assets, env) {
     dummy.updateMatrix();
     headMesh.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(lp.px, lp.py + 0.155, lp.pz);
+    dummy.position.set(lp.lx, lp.py + poleHeight - 0.1, lp.lz);
+    dummy.rotation.set(0, lp.yaw, 0);
+    dummy.updateMatrix();
+    haloMesh.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(lp.px, lp.py + 0.16, lp.pz);
     dummy.rotation.set(0, 0, 0);
     dummy.updateMatrix();
     poolMesh.setMatrixAt(i, dummy.matrix);
   });
   poleMesh.instanceMatrix.needsUpdate = true;
   headMesh.instanceMatrix.needsUpdate = true;
+  haloMesh.instanceMatrix.needsUpdate = true;
   poolMesh.instanceMatrix.needsUpdate = true;
   poleMesh.userData.nightOnly = !isStreet;
   headMesh.userData.nightOnly = !isStreet;
+  haloMesh.userData.nightOnly = !isStreet;
   poolMesh.userData.nightOnly = !isStreet;
-  group.add(poleMesh, headMesh, poolMesh);
+  group.add(poleMesh, headMesh, haloMesh, poolMesh);
   env.registerNightObject(poleMesh);
   env.registerNightObject(headMesh);
+  env.registerNightObject(haloMesh);
   env.registerNightObject(poolMesh);
+
+  // 2 dynamic PointLights that follow the 2 nearest lampposts to the player car
+  const dynLights = [
+    new THREE.PointLight(isStreet ? 0xffe4ad : 0xdbeafe, 0, 38, 1.7),
+    new THREE.PointLight(isStreet ? 0xffe4ad : 0xdbeafe, 0, 38, 1.7),
+  ];
+  group.add(dynLights[0], dynLights[1]);
+
+  function updateDynamicLights(car, active) {
+    if (!active || !car || lightPosts.length === 0) {
+      dynLights[0].intensity = 0;
+      dynLights[1].intensity = 0;
+      return;
+    }
+    let b1 = -1;
+    let d1 = Infinity;
+    let b2 = -1;
+    let d2 = Infinity;
+    for (let i = 0; i < lightPosts.length; i++) {
+      const lp = lightPosts[i];
+      const dx = lp.lx - car.renderX;
+      const dz = lp.lz - car.renderZ;
+      const dist2 = dx * dx + dz * dz;
+      if (dist2 < d1) {
+        d2 = d1;
+        b2 = b1;
+        d1 = dist2;
+        b1 = i;
+      } else if (dist2 < d2) {
+        d2 = dist2;
+        b2 = i;
+      }
+    }
+    if (b1 >= 0) {
+      const lp1 = lightPosts[b1];
+      dynLights[0].position.set(lp1.lx, lp1.py + poleHeight - 2.0, lp1.lz);
+      dynLights[0].intensity = 24;
+    }
+    if (b2 >= 0) {
+      const lp2 = lightPosts[b2];
+      dynLights[1].position.set(lp2.lx, lp2.py + poleHeight - 2.0, lp2.lz);
+      dynLights[1].intensity = 20;
+    }
+  }
 
   // Particles: Continuous Skidmarks, Sparks, Instanced Soft Billboard Sprites (Smoke / Dust / Rain Spray)
   const tmpMat = new THREE.Matrix4();
@@ -1504,11 +1775,20 @@ export function buildScenery(scene, track, assets, env) {
     });
   }
 
+  function updateAmbient(tSec) {
+    if (!blimpGroup || !blimpGroup.visible) return;
+    const ang = tSec * 0.045;
+    blimpGroup.position.set(blimpCenter.x + Math.cos(ang) * 280, 82 + Math.sin(tSec * 0.4) * 3, blimpCenter.z + Math.sin(ang) * 280);
+    blimpGroup.rotation.y = -ang;
+  }
+
   return {
     gantryLightMats,
     particles,
     updatePitCrew,
     updateBridgeLed,
+    updateDynamicLights,
+    updateAmbient,
     auditSceneryOverlaps,
     setQuality,
     dispose,

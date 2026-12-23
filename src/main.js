@@ -33,6 +33,7 @@ async function bootstrap() {
     compound: 'soft',
     sessionMode: 'race',
     carCount: 10,
+    aiDifficulty: 'pro',
     controlMode: 'slider',
     gearbox: 'auto',
     enginePreset: 'v6',
@@ -1319,7 +1320,9 @@ async function bootstrap() {
       }
       scenery.particles.update(clampedDt, camRig.camera.quaternion);
       scenery.updatePitCrew(localCar.pitState === 'servicing', nowMs * 0.001);
+      scenery.updateAmbient?.(nowMs * 0.001);
     }
+    scenery.updateDynamicLights?.(localCar, (settings.theme === 'night' || settings.theme === 'rain') && settings.quality !== 'low');
     env.update(localCar, clampedDt);
     if (raceState.phase === 'menu') {
       camRig.updateShowroom(localCar, clampedDt);
@@ -1335,7 +1338,7 @@ async function bootstrap() {
         ersActive: localCar.ersActive,
       });
       audio.updateSpatialAi(localCar, cars);
-      hud.update(localCar, raceState, raceMgr.sortedStandings, track, clampedDt, nowMs, cars);
+      hud.update(localCar, raceState, raceMgr.sortedStandings, track, clampedDt, nowMs, cars, () => audio.beep(980, 0.08));
       minimap.update(cars, nowMs);
       racingLineAccum += clampedDt;
       if (racingLineAccum >= 0.1) {

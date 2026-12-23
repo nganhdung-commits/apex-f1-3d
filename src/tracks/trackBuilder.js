@@ -1126,7 +1126,7 @@ export function buildTrack(scene, assets, env, config) {
       const hw = halfWidths[i];
       return { lx: p.x - r.x * (hw + 1.3), lz: p.z - r.z * (hw + 1.3), rx: p.x - r.x * (hw - 0.12), rz: p.z - r.z * (hw - 0.12), y: p.y };
     },
-    0.17,
+    0.195,
     1,
     skipLeftCurbFn,
     true
@@ -1140,7 +1140,7 @@ export function buildTrack(scene, assets, env, config) {
       const hw = halfWidths[i];
       return { lx: p.x + r.x * (hw - 0.12), lz: p.z + r.z * (hw - 0.12), rx: p.x + r.x * (hw + 1.3), rz: p.z + r.z * (hw + 1.3), y: p.y };
     },
-    0.17,
+    0.195,
     1,
     null,
     true
@@ -1199,6 +1199,27 @@ export function buildTrack(scene, assets, env, config) {
   startLineMesh.rotation.x = -Math.PI / 2;
   startLineMesh.position.set(points[0].x, points[0].y + 0.153, points[0].z);
   group.add(startLineMesh);
+
+  // Green DRS activation lines on track surface
+  const drsLineMat = new THREE.MeshBasicMaterial({
+    color: 0x00e676,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+  for (let i = 0; i < drsZones.length; i++) {
+    const s = wrapNorm(drsZones[i].startS);
+    const idx = Math.floor(s * samples) % samples;
+    const p = points[idx];
+    const t = tangents[idx];
+    const drsLine = new THREE.Mesh(new THREE.PlaneGeometry(halfWidths[idx] * 2, 0.85), drsLineMat);
+    drsLine.rotation.order = 'YXZ';
+    drsLine.rotation.y = Math.atan2(-t.x, -t.z);
+    drsLine.rotation.x = -Math.PI / 2;
+    drsLine.position.set(p.x, p.y + 0.1535, p.z);
+    group.add(drsLine);
+  }
 
   // 3D Dynamic Racing Line
   const rlPos = new Float32Array((samples + 1) * 2 * 3);

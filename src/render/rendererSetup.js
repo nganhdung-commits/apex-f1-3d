@@ -113,6 +113,8 @@ export function createRendererAndViewport(canvas, stageEl) {
     lastDpr = dpr;
     lastQuality = quality;
     state.resizeCount++;
+    dynamicDpr = dpr;
+    lastDynAdjustMs = performance.now();
 
     renderer.setPixelRatio(dpr);
     renderer.shadowMap.enabled = quality !== 'low';
@@ -125,5 +127,42 @@ export function createRendererAndViewport(canvas, stageEl) {
     return true;
   }
 
-  return { renderer, state, resize };
+  let dynamicDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  let lowFpsAccum = 0;
+  let highFpsAccum = 0;
+  let lastDynAdjustMs = 0;
+
+  function stepDynamicResolution(fps, quality, dtSec, nowMs) {
+    if (!fps || fps <= 0 || nowMs - lastDynAdjustMs < 2500) return;
+    const maxCap = quality === 'low' ? 1 : quality === 'high' ? 2 : 1.5;
+    const maxDpr = Math.min(window.devicePixelRatio || 1, maxCap);
+    const minDpr = 0.75;
+
+    if (fps < 46) {
+      highFpsAccum = 0;
+      lowFpsAccum += dtSec;
+      if (lowFpsAccum >= 1.8 && dynamicDpr > minDpr) {
+        lowFpsAccum = 0;
+        dynamicDpr = Math.max(minDpr, Number((dynamicDpr - 0.2).toFixed(2)));
+        lastDynAdjustMs = nowMs;
+        renderer.setPixelRatio(dynamicDpr);
+        renderer.setSize(state.width, state.height, false);
+      }
+    } else if (fps > 57) {
+      lowFpsAccum = 0;
+      highFpsAccum += dtSec;
+      if (highFpsAccum >= 3.0 && dynamicDpr < maxDpr) {
+        highFpsAccum = 0;
+        dynamicDpr = Math.min(maxDpr, Number((dynamicDpr + 0.15).toFixed(2)));
+        lastDynAdjustMs = nowMs;
+        renderer.setPixelRatio(dynamicDpr);
+        renderer.setSize(state.width, state.height, false);
+      }
+    } else {
+      lowFpsAccum = 0;
+      highFpsAccum = 0;
+    }
+  }
+
+  return { renderer, state, resize, stepDynamicResolution, getDynamicDpr: () => dynamicDpr };
 }

@@ -8,12 +8,31 @@ const projRL = { idx: 0, sNorm: 0, lateral: 0, y: 0, surfaceY: 0, trackY: 0, slo
 const projRR = { idx: 0, sNorm: 0, lateral: 0, y: 0, surfaceY: 0, trackY: 0, slope: 0, tx: 0, tz: -1, rx: 1, rz: 0 };
 const projPit = {};
 const aeroOut = { wingAero: 1, downforce: 0, dragForce: 0 };
+const surfOut = { surfaceY: 0.16, roadSlope: 0, roadBank: 0 };
+const gripOut = { mu: 1.9, avgWear: 100, avgTemp: 84, comp: null };
+const fuelOut = { mass: 810, ersPowerW: 0, fuelEmpty: false };
 
 export function wrapAngle(a) {
   return Math.atan2(Math.sin(a), Math.cos(a));
 }
 
-function computeWheelSurfacePlane(car, track, centerProj, fwdX, fwdZ, rightX, rightZ) {
+function computeWheelSurfacePlane(car, track, centerProj, fwdX, fwdZ, rightX, rightZ, isLocal) {
+  const baseY = Number.isFinite(centerProj.surfaceY) ? centerProj.surfaceY : centerProj.center ? centerProj.center.y + 0.16 : 0.16;
+  if (!isLocal) {
+    if (car.wheelSurfaceY) {
+      car.wheelSurfaceY[0] = baseY;
+      car.wheelSurfaceY[1] = baseY;
+      car.wheelSurfaceY[2] = baseY;
+      car.wheelSurfaceY[3] = baseY;
+    } else {
+      car.wheelSurfaceY = [baseY, baseY, baseY, baseY];
+    }
+    surfOut.surfaceY = baseY;
+    surfOut.roadSlope = Number.isFinite(centerProj.slope) ? centerProj.slope : 0;
+    surfOut.roadBank = 0;
+    return surfOut;
+  }
+
   const fz = CAR_SPEC.frontAxleZ;
   const rz = CAR_SPEC.rearAxleZ;
   const hw = CAR_SPEC.halfTrackWidth;
@@ -23,7 +42,6 @@ function computeWheelSurfacePlane(car, track, centerProj, fwdX, fwdZ, rightX, ri
   track.projectToTrack(car.x - fwdX * rz - rightX * hw, car.z - fwdZ * rz - rightZ * hw, centerProj.idx, projRL, centerProj.sNorm);
   track.projectToTrack(car.x - fwdX * rz + rightX * hw, car.z - fwdZ * rz + rightZ * hw, centerProj.idx, projRR, centerProj.sNorm);
 
-  const baseY = Number.isFinite(centerProj.surfaceY) ? centerProj.surfaceY : centerProj.center ? centerProj.center.y + 0.16 : 0.16;
   const flY = Number.isFinite(projFL.surfaceY) ? projFL.surfaceY : baseY;
   const frY = Number.isFinite(projFR.surfaceY) ? projFR.surfaceY : baseY;
   const rlY = Number.isFinite(projRL.surfaceY) ? projRL.surfaceY : baseY;
@@ -44,11 +62,10 @@ function computeWheelSurfacePlane(car, track, centerProj, fwdX, fwdZ, rightX, ri
   const rightY = 0.5 * (frY + rrY);
   const avgY = 0.25 * (flY + frY + rlY + rrY);
 
-  return {
-    surfaceY: Math.max(baseY, avgY),
-    roadSlope: Math.atan2(frontY - rearY, CAR_SPEC.wheelbase),
-    roadBank: Math.atan2(leftY - rightY, hw * 2),
-  };
+  surfOut.surfaceY = Math.max(baseY, avgY);
+  surfOut.roadSlope = Math.atan2(frontY - rearY, CAR_SPEC.wheelbase);
+  surfOut.roadBank = Math.atan2(leftY - rightY, hw * 2);
+  return surfOut;
 }
 
 function computeTireGrip(car, isRain) {
@@ -75,12 +92,11 @@ function computeTireGrip(car, isRain) {
   const surfFactor = car.offTrack ? 0.72 : car.onCurb ? 1 - 0.045 * (car.kerbDepth || 0) : 1;
   const puncFactor = car.punctured ? 0.78 : 1;
 
-  return {
-    mu: 1.9 * comp.grip * wearFactor * tempFactor * surfFactor * weatherFactor * puncFactor,
-    avgWear,
-    avgTemp,
-    comp,
-  };
+  gripOut.mu = 1.9 * comp.grip * wearFactor * tempFactor * surfFactor * weatherFactor * puncFactor;
+  gripOut.avgWear = avgWear;
+  gripOut.avgTemp = avgTemp;
+  gripOut.comp = comp;
+  return gripOut;
 }
 
 function updateTireWearAndTemp(car, dt, speed, throttle, brake, absOn, isRain, track, raceState, onPuncture) {
@@ -192,7 +208,10 @@ function updateFuelAndErs(car, dt, speed, throttle, brake, isRacing) {
   } else if (fuelEmpty) {
     car.ersActive = false;
   }
-  return { mass: 798 + car.fuelKg, ersPowerW, fuelEmpty };
+  fuelOut.mass = 798 + car.fuelKg;
+  fuelOut.ersPowerW = ersPowerW;
+  fuelOut.fuelEmpty = fuelEmpty;
+  return fuelOut;
 }
 
 export function resolveWallImpact(car, wallSide, nx, nz, tx, tz, ctx, isPitWall = false) {
@@ -373,7 +392,7 @@ export function stepCarPhysics(car, dt, ctx) {
   car.sNorm = projCenter.sNorm;
   car.lateral = projCenter.lateral;
 
-  const surf = computeWheelSurfacePlane(car, track, projCenter, fwdX, fwdZ, rightX, rightZ);
+  const surf = computeWheelSurfacePlane(car, track, projCenter, fwdX, fwdZ, rightX, rightZ, isLocal);
   car.y = surf.surfaceY;
 
   if (pitStop.handleCarPitState(car, dt, projCenter, ctx)) {
@@ -674,7 +693,7 @@ export function stepCarPhysics(car, dt, ctx) {
   car.sNorm = projCenter.sNorm;
   car.lateral = projCenter.lateral;
 
-  const nextSurf = computeWheelSurfacePlane(car, track, projCenter, nFwdX, nFwdZ, nRightX, nRightZ);
+  const nextSurf = computeWheelSurfacePlane(car, track, projCenter, nFwdX, nFwdZ, nRightX, nRightZ, isLocal);
   car.y = nextSurf.surfaceY;
   car.roadSlope += (nextSurf.roadSlope - car.roadSlope) * Math.min(1, dt * 48);
   car.roadBank += (nextSurf.roadBank - car.roadBank) * Math.min(1, dt * 36);

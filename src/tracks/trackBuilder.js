@@ -1260,12 +1260,19 @@ export function buildTrack(scene, assets, env, config) {
   group.add(rlMesh);
   env.setRacingLineMat(rlMat);
 
+  let rlFullInit = false;
   function updateRacingLine(car, show) {
     rlMesh.visible = show;
     if (!show || !car) return;
     const spd = car.speed;
-    for (let i = 0; i <= samples; i++) {
-      const idx = i % samples;
+    const centerIdx = ((car.trackIdx || 0) % samples + samples) % samples;
+    const win = rlFullInit ? 80 : samples;
+    const startOff = rlFullInit ? -24 : 0;
+    const endOff = rlFullInit ? win : samples;
+    rlFullInit = true;
+
+    for (let d = startOff; d <= endOff; d++) {
+      const idx = (centerIdx + d + samples) % samples;
       const diff = spd - recSpeeds[idx];
       let r = 0;
       let g = 0.92;
@@ -1279,13 +1286,22 @@ export function buildTrack(scene, assets, env, config) {
         g = 0.82;
         b = 0.05;
       }
-      const base = i * 6;
+      const base = idx * 6;
       rlCol[base] = r;
       rlCol[base + 1] = g;
       rlCol[base + 2] = b;
       rlCol[base + 3] = r;
       rlCol[base + 4] = g;
       rlCol[base + 5] = b;
+      if (idx === 0) {
+        const lastBase = samples * 6;
+        rlCol[lastBase] = r;
+        rlCol[lastBase + 1] = g;
+        rlCol[lastBase + 2] = b;
+        rlCol[lastBase + 3] = r;
+        rlCol[lastBase + 4] = g;
+        rlCol[lastBase + 5] = b;
+      }
     }
     rlGeo.attributes.color.needsUpdate = true;
   }

@@ -18,6 +18,7 @@ export function createPitStopSystem() {
     car.pitDuration = 0;
     car.pitBrakeTimer = 0;
     car.pitServicedThisLap = true;
+    car.pitServicedThisVisit = true;
     car.pitSpeedPenalized = false;
     car.pitStops = (car.pitStops || 0) + 1;
 
@@ -80,6 +81,7 @@ export function createPitStopSystem() {
     } else if (!inPit && car.inPitLane && car.pitState === 'none') {
       car.inPitLane = false;
       car.pitSpeedZone = false;
+      car.pitServicedThisVisit = false;
       if (isLocal && car.pitLimiterActive) car.pitLimiterActive = false;
     }
 
@@ -201,6 +203,7 @@ export function createPitStopSystem() {
     if (
       car.inPitLane &&
       !car.pitServicedThisLap &&
+      !car.pitServicedThisVisit &&
       track.pitBoxPt &&
       car.speed <= 25.5 &&
       pProj &&

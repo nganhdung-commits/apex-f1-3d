@@ -115,6 +115,7 @@ export function createCarState(index, team, controllerType = 'ai', playerId = nu
     pitDuration: 0,
     pitBrakeTimer: 0,
     pitServicedThisLap: false,
+    pitServicedThisVisit: false,
     pos: index + 1,
     lap: 0,
     lapTime: 0,
@@ -343,6 +344,7 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
       car.pitDuration = 0;
       car.pitBrakeTimer = 0;
       car.pitServicedThisLap = false;
+      car.pitServicedThisVisit = false;
       car.lapTime = 0;
       car.lastLapTime = 0;
       car.bestLap = 0;

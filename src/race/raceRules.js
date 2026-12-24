@@ -165,7 +165,7 @@ export function updateLapAndProgress(car, dt, raceState, onBanner, onRaceFinish,
       car.lapTime = 0;
       car.lap++;
       car.nextCheckpoint = 0;
-      car.pitServicedThisLap = false;
+      if (!car.inPitLane) car.pitServicedThisLap = false;
       car.pitSpeedPenalized = false;
 
       if (car.controllerType === 'local' && raceState.sessionMode === 'race' && car.lap === 2) {

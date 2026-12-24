@@ -1002,6 +1002,7 @@ async function bootstrap() {
       m.inPitLane = true;
       m.pitState = 'none';
       m.pitServicedThisLap = false;
+      m.pitServicedThisVisit = false;
       m.inThrottle = 0.2;
       m.inBrake = 0;
       m.inSteer = 0;
@@ -1047,6 +1048,7 @@ async function bootstrap() {
       m.pitSpeedZone = false;
       m.pitLimiterActive = false;
       m.pitServicedThisLap = false;
+      m.pitServicedThisVisit = false;
       checkPitZoneAt(0.09);
       const beforeLimOff = m.pitSpeedZone === false;
       checkPitZoneAt(0.3);

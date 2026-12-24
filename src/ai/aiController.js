@@ -372,6 +372,7 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
       targetSpd = Math.min(targetSpd, pitEntrySpd);
     }
     if (Math.abs(angleErr) > 0.24) targetSpd *= 0.82;
+    if (raceState.vscActive) targetSpd = Math.min(targetSpd, 48);
   }
 
   car.lastAngleErr = angleErr;

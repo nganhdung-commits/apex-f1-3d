@@ -158,6 +158,7 @@ export function updateLapAndProgress(car, dt, raceState, onBanner, onRaceFinish,
         if (car.controllerType === 'local') {
           onBanner?.(`VÒNG NHANH NHẤT MỚI: ${formatLapTime(car.bestLap)}`, 2.4, '#a855f7');
           audio?.beep(960, 0.14);
+          audio?.speakRadio?.('Fastest lap');
         }
       }
 
@@ -208,6 +209,66 @@ export function checkBlueFlag(car, allCars, track, raceState) {
   }
   car.blueFlag = flag;
   return flag;
+}
+
+export function updateYellowAndVsc(cars, raceState, dt, onBanner, onRadio) {
+  if (!raceState || raceState.phase !== 'racing' || raceState.raceElapsed < 6) {
+    if (raceState) {
+      raceState.yellowSectors = [false, false, false];
+      raceState.vscActive = false;
+      raceState.vscTimer = 0;
+    }
+    return;
+  }
+  if (!raceState.yellowSectors) raceState.yellowSectors = [false, false, false];
+  if (!raceState.yellowTimers) raceState.yellowTimers = [0, 0, 0];
+
+  let incidentCount = 0;
+  for (let i = 0; i < cars.length; i++) {
+    const c = cars[i];
+    if (!c.active || c.finished || c.inPitLane || c.pitState !== 'none' || c.lap < 1) continue;
+    const isSlowOrSpun = c.speed < 4.2 || Math.abs(c.yawRate || 0) > 2.4;
+    if (isSlowOrSpun) {
+      c._slowIncidentSec = (c._slowIncidentSec || 0) + dt;
+      if (c._slowIncidentSec > 0.65) {
+        const sec = Math.min(2, Math.floor((c.sNorm || 0) * 3));
+        if (!raceState.yellowSectors[sec]) {
+          raceState.yellowSectors[sec] = true;
+          onBanner?.(`CỜ VÀNG SECTOR ${sec + 1} — CHÚ Ý PHÍA TRƯỚC`, 2.2, '#ffd600');
+          onRadio?.('Yellow flag ahead');
+        }
+        raceState.yellowTimers[sec] = 4.2;
+        incidentCount++;
+      }
+    } else {
+      c._slowIncidentSec = 0;
+    }
+  }
+
+  for (let s = 0; s < 3; s++) {
+    if (raceState.yellowTimers[s] > 0) {
+      raceState.yellowTimers[s] = Math.max(0, raceState.yellowTimers[s] - dt);
+      if (raceState.yellowTimers[s] <= 0) raceState.yellowSectors[s] = false;
+    }
+  }
+
+  if (incidentCount >= 2 && !raceState.vscActive && (raceState.vscCooldown || 0) <= 0) {
+    raceState.vscActive = true;
+    raceState.vscTimer = 5.0;
+    raceState.vscCooldown = 18.0;
+    onBanner?.('VIRTUAL SAFETY CAR (VSC) — GIẢM TỐC ĐỘ', 3.0, '#ffd600');
+    onRadio?.('Virtual Safety Car deployed');
+  }
+  if (raceState.vscTimer > 0) {
+    raceState.vscTimer = Math.max(0, raceState.vscTimer - dt);
+    if (raceState.vscTimer <= 0) {
+      raceState.vscActive = false;
+      onBanner?.('GREEN FLAG — VSC KẾT THÚC', 2.0, '#00e676');
+    }
+  }
+  if ((raceState.vscCooldown || 0) > 0) {
+    raceState.vscCooldown = Math.max(0, raceState.vscCooldown - dt);
+  }
 }
 
 export function formatLapTime(sec) {

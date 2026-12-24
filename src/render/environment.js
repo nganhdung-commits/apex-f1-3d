@@ -292,8 +292,8 @@ export function createEnvironment(scene, renderer, assets) {
       uniforms.uMidCol.value.setRGB(0.03, 0.05, 0.13);
       uniforms.uZenCol.value.setRGB(0.012, 0.022, 0.06);
       uniforms.uNight.value = 1;
-      scene.fog.color.setHex(0x050914);
-      scene.fog.density = 0.00085;
+      scene.fog.color.setHex(0x060b18);
+      scene.fog.density = 0.00078;
       scene.background = assets.hdriNight ? assets.hdriNight.background : new THREE.Color(0x030612);
       skyMesh.visible = !assets.hdriNight;
       sunLight.color.setHex(0x93c5fd);
@@ -309,8 +309,8 @@ export function createEnvironment(scene, renderer, assets) {
       uniforms.uMidCol.value.setRGB(0.25, 0.31, 0.4);
       uniforms.uZenCol.value.setRGB(0.15, 0.2, 0.28);
       uniforms.uNight.value = 0.68;
-      scene.fog.color.setHex(0x475569);
-      scene.fog.density = 0.0016;
+      scene.fog.color.setHex(0x3f4e61);
+      scene.fog.density = 0.00145;
       scene.background = new THREE.Color(0x334155);
       skyMesh.visible = true;
       sunLight.color.setHex(0xe2e8f0);
@@ -326,8 +326,8 @@ export function createEnvironment(scene, renderer, assets) {
       uniforms.uMidCol.value.setRGB(0.48, 0.76, 0.98);
       uniforms.uZenCol.value.setRGB(0.16, 0.46, 0.88);
       uniforms.uNight.value = 0;
-      scene.fog.color.setHex(0xd4ecfa);
-      scene.fog.density = 0.00038;
+      scene.fog.color.setHex(0xcbe7fa);
+      scene.fog.density = 0.00034;
       scene.background = assets.hdriDay ? assets.hdriDay.background : new THREE.Color(0x93c5fd);
       skyMesh.visible = !assets.hdriDay;
       sunLight.color.setHex(0xfffdf5);
@@ -343,8 +343,8 @@ export function createEnvironment(scene, renderer, assets) {
       uniforms.uMidCol.value.setRGB(0.78, 0.76, 0.74);
       uniforms.uZenCol.value.setRGB(0.24, 0.48, 0.78);
       uniforms.uNight.value = 0;
-      scene.fog.color.setHex(0xe6d3ba);
-      scene.fog.density = 0.00048;
+      scene.fog.color.setHex(0xe8cfb0);
+      scene.fog.density = 0.00044;
       scene.background = assets.hdriDay ? assets.hdriDay.background : new THREE.Color(0xe2ceb2);
       skyMesh.visible = !assets.hdriDay;
       sunLight.color.setHex(0xffebb8);
@@ -390,7 +390,6 @@ export function createEnvironment(scene, renderer, assets) {
 
   function setQuality(quality) {
     shadowsEnabled = quality !== 'low';
-    renderer.shadowMap.enabled = shadowsEnabled;
     sunLight.castShadow = shadowsEnabled;
     rain.setQuality(quality);
     applyTheme(currentTheme, quality);

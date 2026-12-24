@@ -86,13 +86,13 @@ export function createCameraRig(aspect) {
       );
     } else if (modeIdx === 1) {
       targetPos.set(
-        car.renderX + fwdX * (0.12 - gLong * 0.03) - rightX * (gLat * 0.04),
-        car.renderY + 0.96 - gLong * 0.012,
-        car.renderZ + fwdZ * (0.12 - gLong * 0.03) - rightZ * (gLat * 0.04)
+        car.renderX + fwdX * (0.08 - gLong * 0.03) - rightX * (gLat * 0.04),
+        car.renderY + 0.88 - gLong * 0.012,
+        car.renderZ + fwdZ * (0.08 - gLong * 0.03) - rightZ * (gLat * 0.04)
       );
       targetLook.set(
         car.renderX + fwdX * 26 + rightX * (car.steerAngle * 3.6 + gLat * 0.45),
-        car.renderY + 0.82 + gLong * 0.11,
+        car.renderY + 0.78 + gLong * 0.11,
         car.renderZ + fwdZ * 26 + rightZ * (car.steerAngle * 3.6 + gLat * 0.45)
       );
     } else {
@@ -125,7 +125,7 @@ export function createCameraRig(aspect) {
     camera.position.copy(smoothPos);
     camera.lookAt(smoothLook);
 
-    const desiredFov = (modeIdx === 1 ? 68 : modeIdx === 0 ? 63 : 60) + speedNorm * 11 + (car.drsActive ? 2.5 : 0);
+    const desiredFov = (modeIdx === 1 ? 70 : modeIdx === 0 ? 63 : 60) + speedNorm * 11 + (car.drsActive ? 2.5 : 0);
     if (Math.abs(camera.fov - desiredFov) > 0.05) {
       camera.fov += (desiredFov - camera.fov) * Math.min(1, dt * 7);
       camera.updateProjectionMatrix();

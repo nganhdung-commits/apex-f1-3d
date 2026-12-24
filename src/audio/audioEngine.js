@@ -504,11 +504,44 @@ export function createAudioEngine() {
     return recDest.stream;
   }
 
+  let radioEnabled = true;
+  let lastRadioMs = 0;
+
+  function setRadioEnabled(on) {
+    radioEnabled = !!on;
+  }
+
+  function speakRadio(text) {
+    if (!radioEnabled || muted || !text) return;
+    const nowMs = performance.now();
+    if (nowMs - lastRadioMs < 2400) return;
+    lastRadioMs = nowMs;
+    beep(1240, 0.055);
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined') {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'en-US';
+        u.rate = 1.08;
+        u.pitch = 0.94;
+        u.volume = 0.85;
+        window.speechSynthesis.speak(u);
+      } else {
+        setTimeout(() => beep(980, 0.07), 90);
+      }
+    } catch {
+      setTimeout(() => beep(980, 0.07), 90);
+    }
+  }
+
   return {
     init,
     ensureResumed,
     setMuted,
     setEnginePreset,
+    setRadioEnabled,
+    isRadioEnabled: () => radioEnabled,
+    speakRadio,
     isMuted: () => muted,
     isRunning: () => !!(ctx && ctx.state === 'running'),
     getAudioState: () => (ctx ? ctx.state : 'uninitialized'),

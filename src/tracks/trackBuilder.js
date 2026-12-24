@@ -1145,7 +1145,7 @@ export function buildTrack(scene, assets, env, config) {
     null,
     true
   );
-  const curbMesh = new THREE.Mesh(mergeGeometries([curbL, curbR]), assets.materials.carbon ? assets.materials.curb : assets.materials.curb);
+  const curbMesh = new THREE.Mesh(mergeGeometries([curbL, curbR]), assets.materials.curb);
   curbL.dispose();
   curbR.dispose();
   curbMesh.receiveShadow = true;
@@ -1159,7 +1159,7 @@ export function buildTrack(scene, assets, env, config) {
       const p = points[i];
       const r = rights[i];
       const off = optOffsets[i];
-      return { lx: p.x + r.x * (off - 1.55), lz: p.z + r.z * (off - 1.55), rx: p.x + r.x * (off + 1.55), rz: p.z + r.z * (off + 1.55), y: p.y };
+      return { lx: p.x + r.x * (off - 1.75), lz: p.z + r.z * (off - 1.75), rx: p.x + r.x * (off + 1.75), rz: p.z + r.z * (off + 1.75), y: p.y };
     },
     0.151,
     24,
@@ -1170,9 +1170,9 @@ export function buildTrack(scene, assets, env, config) {
     new THREE.Mesh(
       grooveGeo,
       new THREE.MeshBasicMaterial({
-        color: 0x0b0d12,
+        color: 0x090b10,
         transparent: true,
-        opacity: 0.32,
+        opacity: 0.38,
         depthWrite: false,
         side: THREE.DoubleSide,
         polygonOffset: true,

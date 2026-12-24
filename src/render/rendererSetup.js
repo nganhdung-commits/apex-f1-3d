@@ -117,7 +117,6 @@ export function createRendererAndViewport(canvas, stageEl) {
     lastDynAdjustMs = performance.now();
 
     renderer.setPixelRatio(dpr);
-    renderer.shadowMap.enabled = quality !== 'low';
     renderer.setSize(w, h, false);
 
     if (camera) {

@@ -845,6 +845,12 @@ export function stepCarPhysics(car, dt, ctx) {
     if (car.slipRatio > 0.3 || brake > 0.8) {
       particles?.spawnSmoke(rx, car.y + 0.25, rz, car.vx, car.vz);
     }
+    if (brake > 0.78 && car.speed > 20 && Math.random() < 0.5) {
+      const fx = car.x + nFwdX * 1.55;
+      const fz = car.z + nFwdZ * 1.55;
+      particles?.spawnSmoke(fx - nRightX * 0.75, car.y + 0.24, fz - nRightZ * 0.75, car.vx, car.vz);
+      particles?.spawnSmoke(fx + nRightX * 0.75, car.y + 0.24, fz + nRightZ * 0.75, car.vx, car.vz);
+    }
   }
 
   if (car.offTrack && car.speed > 5 && Math.random() < 0.52) {
@@ -852,8 +858,8 @@ export function stepCarPhysics(car, dt, ctx) {
   }
 
   if (
-    ((car.speed > 64 && aero.downforce > 11000 && Math.random() < 0.32) ||
-      (car.onCurb && car.speed > 55.6 && aero.downforce > 9000 && car.kerbDepth > 0.45 && Math.random() < 0.42)) &&
+    ((car.speed > 69.4 && aero.downforce > 10500 && Math.random() < 0.36) ||
+      (car.onCurb && car.speed > 52 && (aero.downforce > 8500 || brake > 0.65) && car.kerbDepth > 0.4 && Math.random() < 0.48)) &&
     !car.offTrack
   ) {
     particles?.spawnSpark(car.x - nFwdX * 1.8, car.y + 0.08, car.z - nFwdZ * 1.8, car.vx, car.vz, car.heading);

@@ -2130,24 +2130,40 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
   }
 }
 
-/* Phase 3: Mini Timing Tower */
+/* Phase 3: F1 Broadcast Timing Tower */
 #timing-tower {
-  width: 156px;
+  width: 172px;
   padding: 5px 7px;
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
+#timing-tower.collapsed #tt-rows {
+  display: none;
+}
 .tt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   font-size: 8.5px;
   font-weight: 900;
   color: #94a3b8;
   letter-spacing: 0.6px;
   margin-bottom: 3px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.tt-vsc {
+  background: #ffd600;
+  color: #090d16;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 8px;
+  font-weight: 900;
 }
 .tt-row {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   padding: 1.5px 3px;
   border-radius: 4px;
 }
@@ -2170,6 +2186,14 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
   flex: 1;
   font-weight: 800;
 }
+.tt-badge {
+  font-size: 7.5px;
+  font-weight: 900;
+  padding: 0 3px;
+  border-radius: 2px;
+}
+.tt-badge.pit { background: #ff9f0a; color: #090d16; }
+.tt-badge.drs { background: #00e676; color: #090d16; }
 .tt-dot {
   width: 6px;
   height: 6px;
@@ -2180,7 +2204,7 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
   font-size: 9px;
 }
 
-/* Phase 3 & 4: Proximity Radar & Input Telemetry (clear of center screen) */
+/* Phase 3 & 4: Proximity Radar & Input Telemetry (clear of center screen and ERS/DRS) */
 #proximity-radar {
   position: absolute;
   left: calc(var(--safe-l) + 196px);
@@ -2190,9 +2214,9 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
 }
 #input-telemetry {
   position: absolute;
-  right: calc(var(--safe-r) + 188px);
-  bottom: calc(var(--safe-b) + 14px);
-  width: 106px;
+  right: calc(var(--safe-r) + 154px);
+  bottom: calc(var(--safe-b) + 146px);
+  width: 98px;
   padding: 5px 7px;
   display: flex;
   flex-direction: column;
@@ -2253,7 +2277,7 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
 /* Low-height mobile landscape: prevent Timing Tower from touching LÁI slider */
 @media (max-height: 430px) {
   #timing-tower {
-    max-height: 112px;
+    max-height: 108px;
     overflow-y: auto;
   }
 }
@@ -2270,6 +2294,10 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
   font-size: 8.5px;
   min-height: 24px;
 }
+#stage.force-landscape #timing-tower {
+  max-height: 104px;
+  overflow-y: auto;
+}
 #stage.force-landscape #proximity-radar {
   left: calc(var(--safe-l) + 150px);
   bottom: calc(var(--safe-b) + 6px);
@@ -2277,8 +2305,8 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
   transform-origin: bottom left;
 }
 #stage.force-landscape #input-telemetry {
-  right: calc(var(--safe-r) + 156px);
-  bottom: calc(var(--safe-b) + 10px);
+  right: calc(var(--safe-r) + 150px);
+  bottom: calc(var(--safe-b) + 132px);
   transform: scale(0.82);
   transform-origin: bottom right;
 }

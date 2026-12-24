@@ -610,25 +610,6 @@ function toStandardMaterial(srcMat) {
   });
 }
 
-const sharedHaloClipUniform = { value: 0 };
-
-function applyHaloClipShader(mat) {
-  if (!mat || mat.userData.__haloClipApplied) return;
-  mat.userData.__haloClipApplied = true;
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uHideHalo = sharedHaloClipUniform;
-    shader.vertexShader = 'varying vec3 vHaloLocalPos;\nvarying vec3 vHaloWorldPos;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      '#include <begin_vertex>\nvHaloLocalPos = position;\nvHaloWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
-    );
-    shader.fragmentShader = 'uniform float uHideHalo;\nvarying vec3 vHaloLocalPos;\nvarying vec3 vHaloWorldPos;\n' + shader.fragmentShader.replace(
-      '#include <clipping_planes_fragment>',
-      '#include <clipping_planes_fragment>\nif (uHideHalo > 0.5 && distance(vHaloWorldPos, cameraPosition) < 1.35 && vHaloLocalPos.y > 0.48 && vHaloLocalPos.z > -0.95 && vHaloLocalPos.z < 0.22 && abs(vHaloLocalPos.x) < 0.48) discard;'
-    );
-  };
-  mat.customProgramCacheKey = () => 'apex_halo_clip_v4';
-}
-
 function buildGlbF1Car(car, assets) {
   const root = new THREE.Group();
   const chassisPitchGroup = new THREE.Group();
@@ -637,7 +618,6 @@ function buildGlbF1Car(car, assets) {
   chassisPitchGroup.add(bodyGroup);
 
   const isLocal = car.controllerType === 'local' || car.isPlayer;
-  const haloClipUniform = isLocal ? sharedHaloClipUniform : null;
   const livery = TEAMS_LIVERY[car.team.id] || {
     primary: car.team.color,
     secondary: car.team.accent,
@@ -670,9 +650,6 @@ function buildGlbF1Car(car, assets) {
     const srcMat = obj.material;
     if (!srcMat || !srcMat.name) return;
     const matName = srcMat.name;
-    if (isLocal && (matName === 'mat_cockpit_detail' || matName === 'mat_carbon')) {
-      applyHaloClipShader(srcMat);
-    }
     if (!TEAM_MAT_NAMES.has(matName)) return;
 
     let mat = matCache.get(matName);
@@ -682,7 +659,6 @@ function buildGlbF1Car(car, assets) {
         mat.color.setHex(livery.primary);
       } else if (matName === 'mat_body_secondary') {
         mat.color.setHex(livery.secondary);
-        if (isLocal) applyHaloClipShader(mat);
       } else if (matName === 'mat_driver_suit') {
         mat.color.setHex(livery.suit);
       } else if (matName === 'mat_helmet') {
@@ -871,14 +847,6 @@ function createGlbFlatOled() {
     }
   });
 
-  let glbOled = null;
-  if (isLocal) {
-    glbOled = createGlbFlatOled();
-    ownedTextures.push(glbOled.tex);
-    ownedMaterials.push(glbOled.mat);
-    bodyGroup.add(glbOled.group);
-  }
-
   const blobShadow = new THREE.Mesh(getSharedBlobShadowGeo(), assets.materials.blobShadow);
   blobShadow.rotation.x = -Math.PI / 2;
   blobShadow.position.set(0, 0.012, 0);
@@ -899,7 +867,6 @@ function createGlbFlatOled() {
     lod2Group,
     lod1HiddenNodes,
     haloNodes,
-    haloClipUniform,
     helmet: helmet || null,
     blobShadow,
     drsPivot: drsFlap || null,
@@ -909,7 +876,7 @@ function createGlbFlatOled() {
     spokeBlurs,
     spokeBlurMat,
     frontSteerPivots,
-    oled: glbOled,
+    oled: null,
     mirrorL: null,
     mirrorR: null,
     isV14Glb: !!assets.carModelIsV14Glb,
@@ -1120,14 +1087,6 @@ export function attachCarVisuals(car, scene, assets) {
     if (car.controllerType === 'local') {
       const isCockpit = camMode === 1;
       if (rig.helmet) rig.helmet.visible = !isCockpit;
-      if (rig.haloClipUniform) {
-        rig.haloClipUniform.value = isCockpit ? 1 : 0;
-      }
-      if (rig.haloNodes && !rig.haloClipUniform) {
-        for (let i = 0; i < rig.haloNodes.length; i++) {
-          rig.haloNodes[i].visible = !isCockpit;
-        }
-      }
       if (rig.oled) {
         rig.oled.group.visible = isCockpit;
         if (isCockpit) {

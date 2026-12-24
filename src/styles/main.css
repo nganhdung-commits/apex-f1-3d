@@ -2291,20 +2291,23 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
   }
 }
 
-/* Force-landscape fixed CSS Grid so buttons never jump rows or shift */
+/* Force-landscape fixed CSS Grid: single row so buttons never jump or eat track view */
 #stage.force-landscape #quick-btns {
   display: grid;
-  grid-template-columns: repeat(4, 54px);
-  grid-auto-flow: row;
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  grid-auto-columns: 44px;
   gap: 3px;
   max-width: none;
   justify-content: end;
 }
 #stage.force-landscape #quick-btns .hud-btn {
-  width: 54px;
-  padding: 3px 2px;
-  font-size: 8.5px;
+  width: 44px;
+  padding: 3px 1px;
+  font-size: 7.5px;
   min-height: 24px;
+  white-space: nowrap;
+  overflow: hidden;
 }
 #gyro-row {
   display: flex;
@@ -2318,7 +2321,7 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
   border-color: rgba(56, 189, 248, 0.65);
   color: #38bdf8;
 }
-/* Compact bottom dash in COCKPIT mode so steering wheel OLED stays unobstructed */
+/* Compact bottom dash in COCKPIT mode so steering wheel stays unobstructed */
 #stage.cockpit-mode #hud-dash {
   bottom: 2px;
   padding: 3px 10px;
@@ -2330,17 +2333,74 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
   max-height: 104px;
   overflow-y: auto;
 }
+#stage.force-landscape #controls-left {
+  width: 148px;
+}
 #stage.force-landscape #proximity-radar {
-  left: calc(var(--safe-l) + 150px);
+  left: calc(var(--safe-l) + 162px);
   bottom: calc(var(--safe-b) + 6px);
-  transform: scale(0.8);
+  transform: scale(0.74);
   transform-origin: bottom left;
 }
+#stage.force-landscape #hud-dash {
+  bottom: 2px;
+  min-width: 214px;
+  padding: 3px 9px;
+  transform: translate(-50%) scale(0.76);
+  transform-origin: bottom center;
+}
 #stage.force-landscape #input-telemetry {
-  right: calc(var(--safe-r) + 150px);
-  bottom: calc(var(--safe-b) + 132px);
+  right: calc(var(--safe-r) + 216px);
+  bottom: calc(var(--safe-b) + 6px);
+  width: 82px;
+  padding: 3px 5px;
   transform: scale(0.82);
   transform-origin: bottom right;
+}
+
+/* Mobile native landscape (e.g., 844x390): single-row quick-btns, clear radar/dash/LÁI spacing, bottom telemetry */
+@media (max-height: 500px) {
+  #quick-btns {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    grid-auto-columns: 46px;
+    gap: 3px;
+    max-width: none;
+    justify-content: end;
+  }
+  #quick-btns .hud-btn {
+    width: 46px;
+    min-height: 25px;
+    font-size: 7.5px;
+    padding: 3px 1px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  #controls-left {
+    width: 150px;
+  }
+  #proximity-radar {
+    left: calc(var(--safe-l) + 168px);
+    bottom: calc(var(--safe-b) + 6px);
+    transform: scale(0.78);
+    transform-origin: bottom left;
+  }
+  #hud-dash {
+    bottom: 2px;
+    min-width: 216px;
+    padding: 3px 9px;
+    transform: translate(-50%) scale(0.76);
+    transform-origin: bottom center;
+  }
+  #input-telemetry {
+    right: calc(var(--safe-r) + 232px);
+    bottom: calc(var(--safe-b) + 6px);
+    width: 82px;
+    padding: 3px 5px;
+    transform: scale(0.84);
+    transform-origin: bottom right;
+  }
 }
 
 /* High-contrast TOP / active HUD button & neon DRS ready button */

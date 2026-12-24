@@ -278,22 +278,37 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
     let targetAvoid = 0;
 
     if (car.aiState === 'OVERTAKE' && (car.aiCommitTimer > 0 || (nearestAhead && minAheadM < 26))) {
-      targetAvoid = (car.aiCommitSide || 1) * 2.35;
-    } else if (nearestAhead && minAheadM < 24 && Math.abs(nearestAhead.lateral - car.lateral) < 2.8) {
-      // Initiate committed OVERTAKE
+      targetAvoid = (car.aiCommitSide || 1) * (car.aiCommitAmp || 2.35);
+    } else if (
+      nearestAhead &&
+      ((minAheadM < 24 && Math.abs(nearestAhead.lateral - car.lateral) < 2.8) ||
+        (minAheadM < 18 &&
+          Math.abs(nearestAhead.lateral - car.lateral) < 2.6 &&
+          maxAheadCurv < 0.0018 &&
+          speed >= (nearestAhead.speed || 0) - 2.5))
+    ) {
+      // Initiate committed OVERTAKE only when chosen side has safe room inside track bounds
       const roomR = maxOffset - nearestAhead.lateral;
       const roomL = nearestAhead.lateral - -maxOffset;
       let dir = nearestAhead.lateral < 0 ? 1 : -1;
       if (!track.hasCustomPitSpline && track.isInPitRange(targetS)) dir = 1;
       else if (dir > 0 && roomR < 2.1 && roomL >= 2.1) dir = -1;
       else if (dir < 0 && roomL < 2.1 && roomR >= 2.1) dir = 1;
-      car.aiState = 'OVERTAKE';
-      car.aiCommitSide = dir;
-      car.aiCommitTimer = 1.45;
-      car.aiTargetId = nearestAhead.id;
-      targetAvoid = dir * 2.35;
-    } else if (nearestAhead && minAheadM >= 22 && minAheadM <= 65 && maxAheadCurv < 0.0018) {
-      // DRAFT on straight
+      const chosenRoom = dir > 0 ? roomR : roomL;
+      if (chosenRoom >= 2.0) {
+        const amp = Math.min(2.35, chosenRoom - 0.15);
+        car.aiState = 'OVERTAKE';
+        car.aiCommitSide = dir;
+        car.aiCommitAmp = amp;
+        car.aiCommitTimer = 1.5;
+        car.aiTargetId = nearestAhead.id;
+        targetAvoid = dir * amp;
+      } else {
+        car.aiState = 'DRAFT';
+        targetAvoid = Math.max(-1.6, Math.min(1.6, nearestAhead.lateral - baseOptLat));
+      }
+    } else if (nearestAhead && minAheadM >= 18 && minAheadM <= 65 && maxAheadCurv < 0.0018) {
+      // DRAFT in slipstream on straight
       car.aiState = 'DRAFT';
       targetAvoid = Math.max(-1.8, Math.min(1.8, nearestAhead.lateral - baseOptLat));
     } else if (
@@ -386,6 +401,9 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
     car.inThrottle = 1;
     car.inBrake = 0;
   }
+
+  // Rare controlled visual-only front lock-up smoke on heavy corner braking (> 162 km/h)
+  car._aiLockupSmoke = !car.inPitLane && !followPitSpline && car.inBrake > 0.85 && speed > 45 && Math.random() < 0.08;
 
   const wantErs =
     !car.inPitLane &&

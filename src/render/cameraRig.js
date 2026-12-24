@@ -85,20 +85,21 @@ export function createCameraRig(aspect) {
         car.renderZ + fwdZ * 22 + rightZ * (car.steerAngle * 3.5 + gLat * 0.35)
       );
     } else if (modeIdx === 1) {
+      // Natural driver eye height showing center Halo pillar + front wheels cleanly (no clipping)
       targetPos.set(
-        car.renderX + fwdX * (-0.06 - gLong * 0.03) - rightX * (gLat * 0.04),
-        car.renderY + 0.84 - gLong * 0.012,
-        car.renderZ + fwdZ * (-0.06 - gLong * 0.03) - rightZ * (gLat * 0.04)
+        car.renderX + fwdX * (-0.14 - gLong * 0.045) - rightX * (gLat * 0.04),
+        car.renderY + 0.92 - Math.max(0, -gLong) * 0.022 + gLong * 0.01,
+        car.renderZ + fwdZ * (-0.14 - gLong * 0.045) - rightZ * (gLat * 0.04)
       );
       targetLook.set(
-        car.renderX + fwdX * 24 + rightX * (car.steerAngle * 3.6 + gLat * 0.45),
-        car.renderY + 0.56 + gLong * 0.11,
-        car.renderZ + fwdZ * 24 + rightZ * (car.steerAngle * 3.6 + gLat * 0.45)
+        car.renderX + fwdX * 26 + rightX * (car.steerAngle * 3.6 + gLat * 0.45),
+        car.renderY + 0.76 + gLong * 0.14,
+        car.renderZ + fwdZ * 26 + rightZ * (car.steerAngle * 3.6 + gLat * 0.45)
       );
     } else {
       const dist = 5.9 + speedNorm * 1.1;
-      targetPos.set(car.renderX - fwdX * dist, car.renderY + 2.15, car.renderZ - fwdZ * dist);
-      targetLook.set(car.renderX + fwdX * 14, car.renderY + 0.95, car.renderZ + fwdZ * 14);
+      targetPos.set(car.renderX - fwdX * dist, car.renderY + 2.15 - gLong * 0.04, car.renderZ - fwdZ * dist);
+      targetLook.set(car.renderX + fwdX * 14, car.renderY + 0.95 + gLong * 0.1, car.renderZ + fwdZ * 14);
     }
 
     if (initialized && !lookBack) {
@@ -115,6 +116,14 @@ export function createCameraRig(aspect) {
       initialized = true;
     }
 
+    if (car.speed > 77.8 && !lookBack) {
+      // Subtle floor micro-vibration at 280+ km/h (±0.004m)
+      const vibAmp = Math.min(1, (car.speed - 77.8) / 18) * 0.004;
+      const t = performance.now() * 0.08;
+      smoothPos.y += Math.sin(t) * vibAmp;
+      smoothPos.x += Math.cos(t * 1.37) * vibAmp * 0.5;
+    }
+
     if (trauma > 0.001) {
       const shake = trauma * trauma * 0.14;
       smoothPos.x += (Math.random() - 0.5) * shake;
@@ -125,7 +134,8 @@ export function createCameraRig(aspect) {
     camera.position.copy(smoothPos);
     camera.lookAt(smoothLook);
 
-    const desiredFov = (modeIdx === 1 ? 70 : modeIdx === 0 ? 63 : 60) + speedNorm * 11 + (car.drsActive ? 2.5 : 0);
+    const highSpdWarp = car.speed > 77.8 && (car.drsActive || car.ersActive) ? 3.5 : car.drsActive ? 2.5 : 0;
+    const desiredFov = (modeIdx === 1 ? 68 : modeIdx === 0 ? 63 : 60) + speedNorm * 11.5 + highSpdWarp;
     if (Math.abs(camera.fov - desiredFov) > 0.05) {
       camera.fov += (desiredFov - camera.fov) * Math.min(1, dt * 7);
       camera.updateProjectionMatrix();

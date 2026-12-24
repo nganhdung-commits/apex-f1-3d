@@ -142,7 +142,7 @@ export function createCarState(index, team, controllerType = 'ai', playerId = nu
 
 export function computeFuelLoad(track, totalLaps, sessionMode) {
   const km = Math.max(2, (track.totalLength || 4500) / 1000);
-  if (sessionMode === 'quali') return Math.round(km * 2.5 * 2 * 10) / 10;
+  if (sessionMode === 'quali') return Math.round(km * 2.5 * 2.4 * 10) / 10;
   const dist = km * Math.max(1, totalLaps || 5);
   return Math.round(dist * 2 * 1.1 * 10) / 10;
 }

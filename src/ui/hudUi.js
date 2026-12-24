@@ -50,9 +50,30 @@ export function createHudUi() {
   };
 
   const radarCtx = els.radar ? els.radar.getContext('2d') : null;
-  let towerVisible = window.innerWidth >= 1024;
-  if (els.timingTower) els.timingTower.style.display = towerVisible ? 'block' : 'none';
-  if (els.btnTower) els.btnTower.classList.toggle('bot-on', towerVisible);
+  const stageEl = document.getElementById('stage');
+  let towerManualOverride = null;
+  function applyTowerVisibility(visible) {
+    if (els.timingTower) els.timingTower.style.display = visible ? 'block' : 'none';
+    if (els.btnTower) els.btnTower.classList.toggle('bot-on', visible);
+  }
+  function isWideViewport() {
+    return window.innerWidth >= 1024 && !stageEl?.classList.contains('force-landscape');
+  }
+  let towerVisible = isWideViewport();
+  applyTowerVisibility(towerVisible);
+  function syncTowerResponsive() {
+    if (towerManualOverride !== null && isWideViewport()) {
+      towerVisible = towerManualOverride;
+    } else if (!isWideViewport()) {
+      towerVisible = false;
+      towerManualOverride = null;
+    } else {
+      towerVisible = true;
+    }
+    applyTowerVisibility(towerVisible);
+  }
+  window.addEventListener('resize', syncTowerResponsive);
+  window.addEventListener('orientationchange', () => setTimeout(syncTowerResponsive, 60));
   els.ttHead?.addEventListener('pointerdown', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
@@ -62,8 +83,8 @@ export function createHudUi() {
     ev.preventDefault();
     ev.stopPropagation();
     towerVisible = !towerVisible;
-    if (els.timingTower) els.timingTower.style.display = towerVisible ? 'block' : 'none';
-    els.btnTower.classList.toggle('bot-on', towerVisible);
+    towerManualOverride = towerVisible;
+    applyTowerVisibility(towerVisible);
   });
 
   const leds = [];

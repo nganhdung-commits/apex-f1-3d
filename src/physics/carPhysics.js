@@ -121,7 +121,7 @@ function updateTireWearAndTemp(car, dt, speed, throttle, brake, absOn, isRain, t
   avgTemp *= 0.25;
 
   const distM = speed * dt;
-  const lapsDenom = Math.max(2, raceState.sessionMode === 'quali' ? 3 : raceState.totalLaps || 5);
+  const lapsDenom = Math.max(2, raceState.sessionMode === 'quali' ? 6 : raceState.totalLaps || 5);
   const lifeDist = Math.max(6000, lapsDenom * track.totalLength) * comp.raceLifeFrac;
   const overheatMul = avgTemp > 116 ? 1.28 : 1;
   const wrongWetMul = !isRain && (car.compound === 'wet' || car.compound === 'inter') ? 1.45 : 1;
@@ -845,7 +845,7 @@ export function stepCarPhysics(car, dt, ctx) {
     if (car.slipRatio > 0.3 || brake > 0.8) {
       particles?.spawnSmoke(rx, car.y + 0.25, rz, car.vx, car.vz);
     }
-    if (brake > 0.78 && car.speed > 20 && Math.random() < 0.5) {
+    if ((brake > 0.78 || car._aiLockupSmoke) && car.speed > 20 && Math.random() < 0.5) {
       const fx = car.x + nFwdX * 1.55;
       const fz = car.z + nFwdZ * 1.55;
       particles?.spawnSmoke(fx - nRightX * 0.75, car.y + 0.24, fz - nRightZ * 0.75, car.vx, car.vz);

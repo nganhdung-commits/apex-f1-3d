@@ -342,28 +342,41 @@ export function createAudioEngine() {
     const rightX = Math.cos(localCar.heading);
     const rightZ = -Math.sin(localCar.heading);
 
-    // Find up to 3 nearest active AI cars within 65m
-    const nearest = [];
+    // Zero-GC top-3 nearest active AI cars within 65m
+    let c0 = null, d0 = 4225, dx0 = 0, dz0 = 0;
+    let c1 = null, d1 = 4225, dx1 = 0, dz1 = 0;
+    let c2 = null, d2 = 4225, dx2 = 0, dz2 = 0;
+
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
       if (!c.active || c === localCar || c.pitState === 'servicing') continue;
       const dx = c.x - localCar.x;
       const dz = c.z - localCar.z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 > 4225 || d2 < 0.01) continue;
-      nearest.push({ c, dx, dz, d2 });
+      const dist2 = dx * dx + dz * dz;
+      if (dist2 > 4225 || dist2 < 0.01) continue;
+      if (dist2 < d0) {
+        c2 = c1; d2 = d1; dx2 = dx1; dz2 = dz1;
+        c1 = c0; d1 = d0; dx1 = dx0; dz1 = dz0;
+        c0 = c; d0 = dist2; dx0 = dx; dz0 = dz;
+      } else if (dist2 < d1) {
+        c2 = c1; d2 = d1; dx2 = dx1; dz2 = dz1;
+        c1 = c; d1 = dist2; dx1 = dx; dz1 = dz;
+      } else if (dist2 < d2) {
+        c2 = c; d2 = dist2; dx2 = dx; dz2 = dz;
+      }
     }
-    nearest.sort((a, b) => a.d2 - b.d2);
 
     const isV10 = enginePreset === 'v10';
     for (let slot = 0; slot < aiVoices.length; slot++) {
       const v = aiVoices[slot];
-      if (slot >= nearest.length) {
+      const c = slot === 0 ? c0 : slot === 1 ? c1 : c2;
+      if (!c) {
         setTarget(v.gain.gain, 0, now, 0.06);
         continue;
       }
-      const { c, dx, dz, d2 } = nearest[slot];
-      const dist = Math.sqrt(d2);
+      const dx = slot === 0 ? dx0 : slot === 1 ? dx1 : dx2;
+      const dz = slot === 0 ? dz0 : slot === 1 ? dz1 : dz2;
+      const dist = Math.sqrt(slot === 0 ? d0 : slot === 1 ? d1 : d2);
       const pan = Math.max(-0.95, Math.min(0.95, ((dx * rightX + dz * rightZ) / Math.max(4, dist)) * 1.1));
       const relVx = (localCar.vx - c.vx) * (dx / dist);
       const relVz = (localCar.vz - c.vz) * (dz / dist);

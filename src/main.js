@@ -120,7 +120,19 @@ async function bootstrap() {
     onBanner: hud.showBanner,
     onTrauma: camRig.addTrauma,
     onHaptic: triggerHaptic,
-    onRaceFinish: () => raceMgr.showResults(),
+    onRaceFinish: () => {
+      if (lobby.isOnline() && lobby.getRole() === 'host') {
+        const list = raceMgr.sortedStandings.map((c) => ({
+          id: c.id,
+          pos: c.pos,
+          driver: c.driverName || c.team.driver,
+          finishTime: c.finishTime,
+          timePenalty: c.timePenalty,
+        }));
+        lobby.broadcastRaceFinish?.(list);
+      }
+      raceMgr.showResults();
+    },
   };
 
   function switchTrack(trackId) {
@@ -287,6 +299,9 @@ async function bootstrap() {
     onRequestGyroPermission() {
       return input.requestGyroPermission();
     },
+    onGyroDenied() {
+      hud.showBanner('CẦN CẤP QUYỀN CẢM BIẾN (MOTION & ORIENTATION) TRÊN SAFARI/iOS!', 3.2, '#ff3b30');
+    },
     onCalibrateGyro() {
       input.calibrateGyro();
       hud.showBanner('ĐÃ HIỆU CHUẨN GYRO 0°', 1.4, '#00e676');
@@ -299,8 +314,10 @@ async function bootstrap() {
         const msg =
           raceState.sessionMode === 'race' && localCar.lap < 2
             ? 'DRS BỊ KHÓA Ở VÒNG 1 (LUẬT FIA)'
-            : 'DRS CHƯA ĐỦ ĐIỀU KIỆN (VÒNG 2+, ≥120 KM/H, VÙNG DRS, ≤1.0s)';
-        hud.showBanner(msg, 1.8, '#ff9f0a');
+            : raceState.sessionMode === 'race' && localCar.pos === 1
+              ? 'DRS KHÓA: ĐANG DẪN ĐẦU (CẦN BÁM XE TRƯỚC ≤ 1.5S)'
+              : 'DRS CHƯA ĐỦ ĐIỀU KIỆN (VÒNG 2+, ≥115 KM/H, VÙNG DRS, ≤1.5S)';
+        hud.showBanner(msg, 2.0, '#ff9f0a');
       }
     },
     onTogglePitLimiter() {
@@ -535,7 +552,7 @@ async function bootstrap() {
     getState: () => {
       const m = raceMgr.getLocalCar();
       return {
-        version: 'v14.2',
+        version: 'v14.3',
         trackId: track.id,
         trackName: track.name,
         trackType: track.type,

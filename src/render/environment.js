@@ -297,11 +297,11 @@ export function createEnvironment(scene, renderer, assets) {
       scene.background = assets.hdriNight ? assets.hdriNight.background : new THREE.Color(0x030612);
       skyMesh.visible = !assets.hdriNight;
       sunLight.color.setHex(0x93c5fd);
-      sunLight.intensity = 0.85;
+      sunLight.intensity = quality === 'low' ? 1.05 : 0.85;
       hemiLight.color.setHex(0x334b7d);
       hemiLight.groundColor.setHex(0x070a12);
-      hemiLight.intensity = 0.34;
-      fillLight.intensity = 0.22;
+      hemiLight.intensity = quality === 'low' ? 0.52 : 0.34;
+      fillLight.intensity = quality === 'low' ? 0.34 : 0.22;
       renderer.toneMappingExposure = 1.04;
     } else if (isRain) {
       uniforms.uSunDir.value.set(-0.35, 0.45, -0.52).normalize();
@@ -377,11 +377,11 @@ export function createEnvironment(scene, renderer, assets) {
       racingLineMat.opacity = isNight ? 0.48 : isRain ? 0.65 : 0.82;
     }
 
-    const showLights = (isNight || isRain || isSunset) && quality !== 'low';
+    const showLights = isNight || isRain || isSunset;
     for (let i = 0; i < nightObjects.length; i++) {
       const obj = nightObjects[i];
       if (obj.userData?.nightOnly) {
-        obj.visible = (isNight || isRain) && quality !== 'low';
+        obj.visible = isNight || isRain;
       } else {
         obj.visible = showLights;
       }

@@ -20,7 +20,15 @@ export function createInputManager(callbacks) {
   let lastRawGyro = 0;
   const prevGpButtons = new Array(16).fill(false);
 
+  function isTypingTarget() {
+    const el = document.activeElement;
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable;
+  }
+
   window.addEventListener('keydown', (ev) => {
+    if (isTypingTarget()) return;
     keys[ev.code] = true;
     if (ev.repeat) return;
     if (ev.code === 'KeyE') callbacks.onToggleErs?.();
@@ -39,6 +47,7 @@ export function createInputManager(callbacks) {
   });
 
   window.addEventListener('keyup', (ev) => {
+    if (isTypingTarget()) return;
     keys[ev.code] = false;
   });
 
@@ -237,18 +246,18 @@ export function createInputManager(callbacks) {
     const angle = getScreenAngle();
 
     let raw = 0;
-    if (angle === 90) raw = -beta;
-    else if (angle === -90 || angle === 270) raw = beta;
+    if (angle === 90) raw = beta;
+    else if (angle === -90 || angle === 270) raw = -beta;
     else if (angle === 180) raw = -gamma;
-    else raw = stageEl?.classList.contains('force-landscape') ? beta : gamma;
+    else raw = stageEl?.classList.contains('force-landscape') ? -beta : gamma;
 
     lastRawGyro = raw;
+    if (state.controlMode !== 'gyro') return;
     if (!state.gyroCalibrated) {
       state.gyroZero = raw;
       state.gyroCalibrated = true;
     }
 
-    if (state.controlMode !== 'gyro') return;
     const rel = raw - state.gyroZero;
     const norm = Math.max(-1, Math.min(1, rel / 28));
     const dz = Math.abs(norm) < 0.04 ? 0 : (norm - Math.sign(norm) * 0.04) / 0.96;
@@ -256,6 +265,10 @@ export function createInputManager(callbacks) {
     if (tiltBar) {
       tiltBar.style.left = `${50 + state.gyroSteer * 42}%`;
     }
+  });
+
+  window.addEventListener('orientationchange', () => {
+    state.gyroCalibrated = false;
   });
 
   async function requestGyroPermission() {
@@ -279,6 +292,9 @@ export function createInputManager(callbacks) {
 
   function setControlMode(mode) {
     state.controlMode = mode;
+    if (mode === 'gyro') {
+      calibrateGyro();
+    }
     const sPad = document.getElementById('steer-slider-pad');
     const bPad = document.getElementById('steer-buttons-pad');
     const tInd = document.getElementById('tilt-indicator');
@@ -365,10 +381,22 @@ export function createInputManager(callbacks) {
     return { gpSteer, gpThr, gpBrk, gpLookBack };
   }
 
+  let keyThrSmooth = 0;
+  let keyBrkSmooth = 0;
+  let keySteerSmooth = 0;
+
   function sample() {
-    const kThr = keys.KeyW || keys.ArrowUp ? 1 : 0;
-    const kBrk = keys.KeyS || keys.ArrowDown || keys.Space ? 1 : 0;
-    const kSteer = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+    const kThrTarget = keys.KeyW || keys.ArrowUp ? 1 : 0;
+    const kBrkTarget = keys.KeyS || keys.ArrowDown || keys.Space ? 1 : 0;
+    const kSteerTarget = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+
+    // Progressive ramp for PC keyboard (~100ms ramp at 120Hz)
+    keyThrSmooth += (kThrTarget - keyThrSmooth) * (kThrTarget > keyThrSmooth ? 0.14 : 0.25);
+    keyBrkSmooth += (kBrkTarget - keyBrkSmooth) * (kBrkTarget > keyBrkSmooth ? 0.16 : 0.28);
+    keySteerSmooth += (kSteerTarget - keySteerSmooth) * (kSteerTarget !== 0 ? 0.12 : 0.22);
+    if (Math.abs(keyThrSmooth) < 0.01) keyThrSmooth = 0;
+    if (Math.abs(keyBrkSmooth) < 0.01) keyBrkSmooth = 0;
+    if (Math.abs(keySteerSmooth) < 0.01) keySteerSmooth = 0;
 
     let touchSteer = 0;
     if (state.controlMode === 'slider') touchSteer = state.touchSteer;
@@ -380,9 +408,9 @@ export function createInputManager(callbacks) {
     const gpBrk = gp ? gp.gpBrk : 0;
     const gpSteer = gp ? gp.gpSteer : 0;
 
-    state.throttle = Math.max(kThr, state.touchThrottle, gpThr);
-    state.brake = Math.max(kBrk, state.touchBrake, gpBrk);
-    state.steer = kSteer !== 0 ? kSteer : gpSteer !== 0 ? gpSteer : touchSteer;
+    state.throttle = Math.max(keyThrSmooth, state.touchThrottle, gpThr);
+    state.brake = Math.max(keyBrkSmooth, state.touchBrake, gpBrk);
+    state.steer = kSteerTarget !== 0 || Math.abs(keySteerSmooth) > 0.02 ? keySteerSmooth : gpSteer !== 0 ? gpSteer : touchSteer;
     state.lookBack = !!(keys.KeyB || state.touchLookBack || (gp && gp.gpLookBack));
     return state;
   }

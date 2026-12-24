@@ -1,10 +1,13 @@
-const HUD_LAYOUT_KEY = 'apex_f1_hud_layout_v1';
+const isMobileDevice = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches;
+const HUD_LAYOUT_KEY = isMobileDevice ? 'apex_f1_hud_layout_mobile_v1' : 'apex_f1_hud_layout_desktop_v1';
 const EDITABLE_ITEMS = [
   { id: 'controls-left', label: 'Cụm Lái (Trượt / Nút)' },
   { id: 'pedal-row', label: 'Chân Ga & Phanh' },
   { id: 'boost-row', label: 'Nút ERS & DRS' },
   { id: 'hud-dash', label: 'Đồng hồ Tốc độ' },
   { id: 'minimap-wrap', label: 'Bản đồ (Minimap)' },
+  { id: 'proximity-radar', label: 'Radar Xe Gần' },
+  { id: 'input-telemetry', label: 'Thanh Ga/Phanh/Lái' },
 ];
 
 function clamp(v, min, max) {

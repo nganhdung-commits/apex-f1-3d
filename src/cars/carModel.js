@@ -8,6 +8,7 @@ let sharedLod2BodyGeo = null;
 let sharedLod2CarbonGeo = null;
 let sharedLod2CarbonMat = null;
 let sharedBrakeDiscGeo = null;
+let sharedBlobShadowGeo = null;
 
 function getSharedBrakeDiscGeo() {
   if (!sharedBrakeDiscGeo) {
@@ -15,6 +16,13 @@ function getSharedBrakeDiscGeo() {
     sharedBrakeDiscGeo.rotateY(Math.PI / 2);
   }
   return sharedBrakeDiscGeo;
+}
+
+function getSharedBlobShadowGeo() {
+  if (!sharedBlobShadowGeo) {
+    sharedBlobShadowGeo = new THREE.PlaneGeometry(2.55, 5.6);
+  }
+  return sharedBlobShadowGeo;
 }
 
 function getSharedLod2Assets(assets) {
@@ -332,6 +340,13 @@ function buildProceduralF1Car(car, assets) {
   addCarbonPart(new THREE.BoxGeometry(1.66, 0.032, 0.1), 0, 0.26, -1.78);
   addCarbonPart(new THREE.BoxGeometry(1.68, 0.035, 0.12), 0, 0.36, 1.56);
 
+  const carbonMesh = new THREE.Mesh(mergeGeometries(carbonGeos, false), assets.materials.carbon);
+  carbonGeos.forEach((g) => g.dispose());
+  carbonMesh.castShadow = true;
+  carbonMesh.receiveShadow = true;
+  bodyGroup.add(carbonMesh);
+
+  const haloGeos = [];
   const haloCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-0.34, 0.7, 0.16),
     new THREE.Vector3(-0.38, 0.9, -0.14),
@@ -341,20 +356,17 @@ function buildProceduralF1Car(car, assets) {
     new THREE.Vector3(0.38, 0.9, -0.14),
     new THREE.Vector3(0.34, 0.7, 0.16),
   ]);
-  addCarbonPart(new THREE.TubeGeometry(haloCurve, 24, 0.021, 8, false), 0, 0, 0);
+  haloGeos.push(new THREE.TubeGeometry(haloCurve, 24, 0.021, 8, false));
 
   const haloPillar = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0.58, -0.58),
     new THREE.Vector3(0, 0.78, -0.55),
     new THREE.Vector3(0, 0.97, -0.52),
   ]);
-  addCarbonPart(new THREE.TubeGeometry(haloPillar, 8, 0.018, 8, false), 0, 0, 0);
-
-  const carbonMesh = new THREE.Mesh(mergeGeometries(carbonGeos, false), assets.materials.carbon);
-  carbonGeos.forEach((g) => g.dispose());
-  carbonMesh.castShadow = true;
-  carbonMesh.receiveShadow = true;
-  bodyGroup.add(carbonMesh);
+  haloGeos.push(new THREE.TubeGeometry(haloPillar, 8, 0.018, 8, false));
+  const haloMesh = new THREE.Mesh(mergeGeometries(haloGeos, false), assets.materials.carbon);
+  haloGeos.forEach((g) => g.dispose());
+  bodyGroup.add(haloMesh);
 
   const helmet = new THREE.Mesh(
     new THREE.SphereGeometry(0.155, 12, 10),
@@ -363,7 +375,7 @@ function buildProceduralF1Car(car, assets) {
   helmet.position.set(0, 0.75, 0.06);
   bodyGroup.add(helmet);
 
-  const blobShadow = new THREE.Mesh(new THREE.PlaneGeometry(2.55, 5.6), assets.materials.blobShadow);
+  const blobShadow = new THREE.Mesh(getSharedBlobShadowGeo(), assets.materials.blobShadow);
   blobShadow.rotation.x = -Math.PI / 2;
   blobShadow.position.set(0, 0.012, 0);
   chassisPitchGroup.add(blobShadow);
@@ -429,6 +441,7 @@ function buildProceduralF1Car(car, assets) {
     bodyGroup,
     lod2Group: null,
     lod1HiddenNodes: [],
+    haloNodes: [haloMesh],
     helmet,
     blobShadow,
     drsPivot,
@@ -522,6 +535,25 @@ function toStandardMaterial(srcMat) {
   });
 }
 
+const sharedHaloClipUniform = { value: 0 };
+
+function applyHaloClipShader(mat) {
+  if (!mat || mat.userData.__haloClipApplied) return;
+  mat.userData.__haloClipApplied = true;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uHideHalo = sharedHaloClipUniform;
+    shader.vertexShader = 'varying vec3 vHaloLocalPos;\nvarying vec3 vHaloWorldPos;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\nvHaloLocalPos = position;\nvHaloWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+    );
+    shader.fragmentShader = 'uniform float uHideHalo;\nvarying vec3 vHaloLocalPos;\nvarying vec3 vHaloWorldPos;\n' + shader.fragmentShader.replace(
+      '#include <clipping_planes_fragment>',
+      '#include <clipping_planes_fragment>\nif (uHideHalo > 0.5 && distance(vHaloWorldPos, cameraPosition) < 1.35 && ((vHaloLocalPos.y > 0.58 && vHaloLocalPos.z > -0.82 && vHaloLocalPos.z < 0.14 && abs(vHaloLocalPos.x) < 0.44) || (vHaloLocalPos.y > 0.52 && vHaloLocalPos.z > -0.78 && vHaloLocalPos.z < -0.45 && abs(vHaloLocalPos.x) < 0.08))) discard;'
+    );
+  };
+  mat.customProgramCacheKey = () => 'apex_halo_clip_v2';
+}
+
 function buildGlbF1Car(car, assets) {
   const root = new THREE.Group();
   const chassisPitchGroup = new THREE.Group();
@@ -530,6 +562,7 @@ function buildGlbF1Car(car, assets) {
   chassisPitchGroup.add(bodyGroup);
 
   const isLocal = car.controllerType === 'local' || car.isPlayer;
+  const haloClipUniform = isLocal ? sharedHaloClipUniform : null;
   const livery = TEAMS_LIVERY[car.team.id] || {
     primary: car.team.color,
     secondary: car.team.accent,
@@ -562,6 +595,9 @@ function buildGlbF1Car(car, assets) {
     const srcMat = obj.material;
     if (!srcMat || !srcMat.name) return;
     const matName = srcMat.name;
+    if (isLocal && (matName === 'mat_cockpit_detail' || matName === 'mat_carbon')) {
+      applyHaloClipShader(srcMat);
+    }
     if (!TEAM_MAT_NAMES.has(matName)) return;
 
     let mat = matCache.get(matName);
@@ -571,6 +607,7 @@ function buildGlbF1Car(car, assets) {
         mat.color.setHex(livery.primary);
       } else if (matName === 'mat_body_secondary') {
         mat.color.setHex(livery.secondary);
+        if (isLocal) applyHaloClipShader(mat);
       } else if (matName === 'mat_driver_suit') {
         mat.color.setHex(livery.suit);
       } else if (matName === 'mat_helmet') {
@@ -624,7 +661,14 @@ function buildGlbF1Car(car, assets) {
   const wheels = [wheelFL, wheelFR, wheelRL, wheelRR].filter(Boolean);
   const frontSteerPivots = [steerPivotFL, steerPivotFR].filter(Boolean);
 
-  const blobShadow = new THREE.Mesh(new THREE.PlaneGeometry(2.55, 5.6), assets.materials.blobShadow);
+  const haloNodes = [];
+  bodyGroup.traverse((child) => {
+    if (child.name && child.name.toLowerCase().includes('halo')) {
+      haloNodes.push(child);
+    }
+  });
+
+  const blobShadow = new THREE.Mesh(getSharedBlobShadowGeo(), assets.materials.blobShadow);
   blobShadow.rotation.x = -Math.PI / 2;
   blobShadow.position.set(0, 0.012, 0);
   chassisPitchGroup.add(blobShadow);
@@ -637,23 +681,14 @@ function buildGlbF1Car(car, assets) {
     bodyGroup.add(fallbackLight);
   }
 
-  let oled = null;
-  let mirrorL = null;
-  let mirrorR = null;
-  if (isLocal) {
-    oled = createSteeringWheelOled();
-    bodyGroup.add(oled.group);
-    mirrorL = createSideMirror(-1);
-    mirrorR = createSideMirror(1);
-    bodyGroup.add(mirrorL.holder, mirrorR.holder);
-  }
-
   return {
     root,
     chassisPitchGroup,
     bodyGroup,
     lod2Group,
     lod1HiddenNodes,
+    haloNodes,
+    haloClipUniform,
     helmet: helmet || null,
     blobShadow,
     drsPivot: drsFlap || null,
@@ -661,9 +696,9 @@ function buildGlbF1Car(car, assets) {
     tireCompoundMat,
     wheels,
     frontSteerPivots,
-    oled,
-    mirrorL,
-    mirrorR,
+    oled: null,
+    mirrorL: null,
+    mirrorR: null,
     isV14Glb: !!assets.carModelIsV14Glb,
     livery,
     matCache,
@@ -863,6 +898,14 @@ export function attachCarVisuals(car, scene, assets) {
     if (car.controllerType === 'local') {
       const isCockpit = camMode === 1;
       if (rig.helmet) rig.helmet.visible = !isCockpit;
+      if (rig.haloClipUniform) {
+        rig.haloClipUniform.value = isCockpit ? 1 : 0;
+      }
+      if (rig.haloNodes) {
+        for (let i = 0; i < rig.haloNodes.length; i++) {
+          rig.haloNodes[i].visible = !isCockpit;
+        }
+      }
       if (rig.oled) {
         rig.oled.group.visible = isCockpit;
         if (isCockpit) {

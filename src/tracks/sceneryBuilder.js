@@ -667,7 +667,6 @@ export function buildScenery(scene, track, assets, env) {
       stGroup.position.set(stPlaced.x, stPlaced.y, stPlaced.z);
       stGroup.rotation.y = stPlaced.yaw;
       group.add(stGroup);
-      detailObjects.push(stGroup);
     }
 
     // Sidewalk urban trees along Hanoi streets
@@ -714,6 +713,8 @@ export function buildScenery(scene, track, assets, env) {
       group.add(stTrunk, stCrown);
       detailObjects.push(stTrunk, stCrown);
     }
+    const rcApproxX = track.points[0].x + track.rights[0].x * (track.getRightWallBound(0) + 14);
+    const rcApproxZ = track.points[0].z + track.rights[0].z * (track.getRightWallBound(0) + 14);
     const bldgs = [];
     for (let i = 0; i < 110; i++) {
       const idx = Math.floor((i / 110) * n);
@@ -733,6 +734,7 @@ export function buildScenery(scene, track, assets, env) {
           const off = bound + rad + 7.5 + (i % 4) * 9 + k * 14;
           const bx = p.x + r.x * side * off;
           const bz = p.z + r.z * side * off;
+          if (Math.hypot(bx - rcApproxX, bz - rcApproxZ) < rad + 26) continue;
           if (isClearOfTrack(bx, bz, rad, track, 4)) {
             placed = { bx, bz, y: p.y, bw, bh, bd, yaw: Math.atan2(t.x, t.z), radius: rad };
             break;
@@ -766,30 +768,61 @@ export function buildScenery(scene, track, assets, env) {
       });
       bMesh.instanceMatrix.needsUpdate = true;
       group.add(bMesh);
-      detailObjects.push(bMesh);
     }
 
-    // Street catch-fence mesh along outer barriers (1 InstancedMesh draw call)
+    // Continuous street catch-fence mesh along outer barriers (1 InstancedMesh draw call)
     const fenceTex = createCatchFenceTexture();
     const fenceSegs = [];
-    for (let i = 0; i < n; i += 4) {
+    for (let i = 0; i < n; i++) {
+      const nextIdx = (i + 1) % n;
       const s = i / n;
       const p = track.points[i];
+      const pNext = track.points[nextIdx];
       const r = track.rights[i];
-      const t = track.tangents[i];
-      const yaw = Math.atan2(t.x, t.z);
-      if (!track.isLeftWallCutAtIndex(i)) {
-        const lBound = track.getLeftWallBound(s) + 0.3;
-        fenceSegs.push({ x: p.x - r.x * lBound, y: p.y + 2.1, z: p.z - r.z * lBound, yaw });
+      const rNext = track.rights[nextIdx];
+      const sNext = nextIdx / n;
+      if (!track.isLeftWallCutAtIndex(i) && !track.isLeftWallCutAtIndex(nextIdx)) {
+        const lA = track.getLeftWallBound(s) + 0.3;
+        const lB = track.getLeftWallBound(sNext) + 0.3;
+        const ax = p.x - r.x * lA;
+        const az = p.z - r.z * lA;
+        const bx = pNext.x - rNext.x * lB;
+        const bz = pNext.z - rNext.z * lB;
+        const dx = bx - ax;
+        const dz = bz - az;
+        const len = Math.hypot(dx, dz) * 1.04;
+        if (len > 0.5 && len < 25) {
+          fenceSegs.push({
+            x: (ax + bx) * 0.5,
+            y: (p.y + pNext.y) * 0.5 + 2.1,
+            z: (az + bz) * 0.5,
+            yaw: Math.atan2(dx, dz),
+            len,
+          });
+        }
       }
-      const rBound = track.getRightWallBound(s) + 0.3;
-      fenceSegs.push({ x: p.x + r.x * rBound, y: p.y + 2.1, z: p.z + r.z * rBound, yaw });
+      const rA = track.getRightWallBound(s) + 0.3;
+      const rB = track.getRightWallBound(sNext) + 0.3;
+      const ax = p.x + r.x * rA;
+      const az = p.z + r.z * rA;
+      const bx = pNext.x + rNext.x * rB;
+      const bz = pNext.z + rNext.z * rB;
+      const dx = bx - ax;
+      const dz = bz - az;
+      const len = Math.hypot(dx, dz) * 1.04;
+      if (len > 0.5 && len < 25) {
+        fenceSegs.push({
+          x: (ax + bx) * 0.5,
+          y: (p.y + pNext.y) * 0.5 + 2.1,
+          z: (az + bz) * 0.5,
+          yaw: Math.atan2(dx, dz),
+          len,
+        });
+      }
     }
     if (fenceSegs.length > 0) {
-      const fGeo = new THREE.PlaneGeometry(0.1, 2.0);
-      const fBox = new THREE.PlaneGeometry(7.2, 1.9);
+      const fBox = new THREE.PlaneGeometry(1, 1.9);
       fBox.rotateY(Math.PI / 2);
-      fGeo.dispose();
       const fMat = new THREE.MeshBasicMaterial({
         map: fenceTex,
         transparent: true,
@@ -801,13 +834,12 @@ export function buildScenery(scene, track, assets, env) {
       fenceSegs.forEach((fg, i) => {
         dummy.position.set(fg.x, fg.y, fg.z);
         dummy.rotation.set(0, fg.yaw, 0);
-        dummy.scale.set(1, 1, 1);
+        dummy.scale.set(1, 1, fg.len);
         dummy.updateMatrix();
         catchFenceMesh.setMatrixAt(i, dummy.matrix);
       });
       catchFenceMesh.instanceMatrix.needsUpdate = true;
       group.add(catchFenceMesh);
-      detailObjects.push(catchFenceMesh);
     }
   } else {
     // Horizon mountains ring (1 InstancedMesh draw call)
@@ -1434,7 +1466,21 @@ export function buildScenery(scene, track, assets, env) {
     const lx = p.x + r.x * side * bound;
     const lz = p.z + r.z * side * bound;
     if (!overlapsTrack(lx, lz, 0.5, track)) {
-      lightPosts.push({ lx, lz, px: p.x, py: p.y, pz: p.z, yaw: Math.atan2(-r.x * side, -r.z * side) });
+      const pPrev = track.points[(idx - 1 + n) % n];
+      const pNext = track.points[(idx + 1) % n];
+      const run = Math.max(1, Math.hypot(pNext.x - pPrev.x, pNext.z - pPrev.z));
+      const roadPitch = Math.atan2(pNext.y - pPrev.y, run);
+      const t = track.tangents[idx];
+      lightPosts.push({
+        lx,
+        lz,
+        px: p.x,
+        py: p.y,
+        pz: p.z,
+        yaw: Math.atan2(-r.x * side, -r.z * side),
+        roadYaw: Math.atan2(-t.x, -t.z),
+        roadPitch,
+      });
     }
   }
   const postCount = Math.max(1, lightPosts.length);
@@ -1474,13 +1520,18 @@ export function buildScenery(scene, track, assets, env) {
     postCount
   );
 
-  const haloGeo = new THREE.PlaneGeometry(4.2, 4.2);
+  const hPlane1 = new THREE.PlaneGeometry(4.2, 4.2);
+  const hPlane2 = new THREE.PlaneGeometry(4.2, 4.2);
+  hPlane2.rotateY(Math.PI / 2);
+  const haloGeo = mergeGeometries([hPlane1, hPlane2], false);
+  hPlane1.dispose();
+  hPlane2.dispose();
   const haloMesh = new THREE.InstancedMesh(
     haloGeo,
     new THREE.MeshBasicMaterial({
       map: poolTex,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.68,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -1505,9 +1556,11 @@ export function buildScenery(scene, track, assets, env) {
     dummy.updateMatrix();
     haloMesh.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(lp.px, lp.py + 0.16, lp.pz);
-    dummy.rotation.set(0, 0, 0);
+    dummy.position.set(lp.px, lp.py + 0.19, lp.pz);
+    dummy.rotation.order = 'YXZ';
+    dummy.rotation.set(lp.roadPitch, lp.roadYaw, 0);
     dummy.updateMatrix();
+    dummy.rotation.order = 'XYZ';
     poolMesh.setMatrixAt(i, dummy.matrix);
   });
   poleMesh.instanceMatrix.needsUpdate = true;
@@ -1760,15 +1813,23 @@ export function buildScenery(scene, track, assets, env) {
 
   function dispose() {
     const sharedMats = new Set(Object.values(assets.materials));
+    const disposedTex = new Set();
+    const safeTexDispose = (t) => {
+      if (t && !disposedTex.has(t)) {
+        disposedTex.add(t);
+        t.dispose?.();
+      }
+    };
     scene.remove(group);
     group.traverse((obj) => {
       if (obj.isMesh || obj.isInstancedMesh) {
         obj.geometry?.dispose();
         const mat = obj.material;
         if (mat && !sharedMats.has(mat)) {
-          mat.map?.dispose?.();
-          mat.normalMap?.dispose?.();
-          mat.roughnessMap?.dispose?.();
+          safeTexDispose(mat.map);
+          safeTexDispose(mat.emissiveMap);
+          safeTexDispose(mat.normalMap);
+          safeTexDispose(mat.roughnessMap);
           mat.dispose?.();
         }
       }

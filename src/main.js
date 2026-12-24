@@ -585,7 +585,7 @@ async function bootstrap() {
     getState: () => {
       const m = raceMgr.getLocalCar();
       return {
-        version: 'v15.1.1',
+        version: 'v15.2',
         trackId: track.id,
         trackName: track.name,
         trackType: track.type,
@@ -1108,6 +1108,7 @@ async function bootstrap() {
     auditAiTwoLaps: () => {
       const prevBot = settings.autoTestBot;
       const prevLaps = settings.totalLaps;
+      const prevSession = settings.sessionMode;
       const prevDiagCb = simCtx.onDiagEvent;
       const events = [];
       simCtx.onDiagEvent = (ev) => {
@@ -1115,6 +1116,7 @@ async function bootstrap() {
       };
       settings.autoTestBot = true;
       settings.totalLaps = 3;
+      settings.sessionMode = 'race';
       menuUi.hideOverlays();
       raceMgr.resetGrid(settings);
       raceState.phase = 'racing';
@@ -1156,6 +1158,7 @@ async function bootstrap() {
         localCar.forcePit = false;
         settings.autoTestBot = prevBot;
         settings.totalLaps = prevLaps;
+        settings.sessionMode = prevSession;
       }
 
       const active = cars.filter((c) => c.active);

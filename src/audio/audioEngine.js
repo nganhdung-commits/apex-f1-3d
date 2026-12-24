@@ -9,6 +9,11 @@ export function createAudioEngine() {
   let bpFilter = null;
   let lpFilter = null;
   let engGain = null;
+  let engShaper = null;
+  let engLoopSrc = null;
+  let engLoopGain = null;
+  let engBufV6 = null;
+  let engBufV10 = null;
   let whineGain = null;
   let skidFilter = null;
   let skidGain = null;
@@ -53,6 +58,64 @@ export function createAudioEngine() {
       curve[i] = ((3 + amount) * x * 20 * (Math.PI / 180)) / (Math.PI + amount * Math.abs(x));
     }
     return curve;
+  }
+
+  // Seamless periodic multi-cylinder F1 combustion + exhaust resonance buffer (baked once at init)
+  function createEngineLoopBuffer(audioCtx, preset = 'v6') {
+    const sr = audioCtx.sampleRate || 44100;
+    const isV10 = preset === 'v10';
+    // Choose integer sample count matching integer cycles at reference firing freq so loop is click-free
+    const refFreq = isV10 ? 220 : 165;
+    const cycles = 40;
+    const len = Math.max(2048, Math.round((sr * cycles) / refFreq));
+    const buf = audioCtx.createBuffer(1, len, sr);
+    const ch = buf.getChannelData(0);
+    const cylCount = isV10 ? 5 : 3; // firings per crank rev (4-stroke)
+    const twoPi = Math.PI * 2;
+    for (let i = 0; i < len; i++) {
+      const phase = (i / len) * cycles * twoPi;
+      const crank = phase / cylCount;
+      // Primary combustion harmonic + uneven exhaust manifold resonance + high-order scream
+      let s =
+        Math.sin(phase) * 0.42 +
+        Math.sin(phase * 2 + 0.35) * 0.24 +
+        Math.sin(phase * 3 + 0.9) * (isV10 ? 0.2 : 0.12) +
+        Math.sin(phase * 4 + 1.4) * (isV10 ? 0.14 : 0.08) +
+        Math.sin(phase * 5 + 0.2) * (isV10 ? 0.09 : 0.04) +
+        Math.sin(crank * (isV10 ? 2 : 1.5)) * 0.16;
+      // Gentle pulse shaping for mechanical firing bark
+      s += Math.tanh(Math.sin(phase * 0.5) * 2.2) * 0.12;
+      // Soft exhaust grit (seeded deterministic ripple, zero Math.random seam)
+      s += Math.sin(phase * 11.0) * 0.03 + Math.sin(phase * 17.0) * 0.02;
+      ch[i] = Math.max(-0.98, Math.min(0.98, s * 0.62));
+    }
+    return buf;
+  }
+
+  function startEngineLoopSource(preset) {
+    if (!ctx || !engShaper) return;
+    if (engLoopSrc) {
+      try {
+        engLoopSrc.stop();
+        engLoopSrc.disconnect();
+      } catch {
+        // Ignore already-stopped source
+      }
+      engLoopSrc = null;
+    }
+    const buf = preset === 'v10' ? engBufV10 : engBufV6;
+    if (!buf) return;
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.playbackRate.value = 1.0;
+      src.connect(engLoopGain || engShaper);
+      src.start(0);
+      engLoopSrc = src;
+    } catch {
+      engLoopSrc = null;
+    }
   }
 
   function playSilentKick() {
@@ -133,9 +196,9 @@ export function createAudioEngine() {
       const osc3Gain = ctx.createGain();
       osc3Gain.gain.value = 0.32;
 
-      const shaper = ctx.createWaveShaper();
-      shaper.curve = makeRaspCurve(16);
-      shaper.oversample = '2x';
+      engShaper = ctx.createWaveShaper();
+      engShaper.curve = makeRaspCurve(16);
+      engShaper.oversample = '2x';
 
       bpFilter = ctx.createBiquadFilter();
       bpFilter.type = 'bandpass';
@@ -149,15 +212,23 @@ export function createAudioEngine() {
       engGain = ctx.createGain();
       engGain.gain.value = 0;
 
-      osc1.connect(shaper);
+      engLoopGain = ctx.createGain();
+      engLoopGain.gain.value = 0.85;
+      engLoopGain.connect(engShaper);
+
+      osc1.connect(engShaper);
       osc2.connect(osc2Gain);
-      osc2Gain.connect(shaper);
+      osc2Gain.connect(engShaper);
       osc3.connect(osc3Gain);
-      osc3Gain.connect(shaper);
-      shaper.connect(bpFilter);
+      osc3Gain.connect(engShaper);
+      engShaper.connect(bpFilter);
       bpFilter.connect(lpFilter);
       lpFilter.connect(engGain);
       engGain.connect(compressor);
+
+      engBufV6 = createEngineLoopBuffer(ctx, 'v6');
+      engBufV10 = createEngineLoopBuffer(ctx, 'v10');
+      startEngineLoopSource(enginePreset);
 
       oscWhine = ctx.createOscillator();
       oscWhine.type = 'sine';
@@ -293,6 +364,9 @@ export function createAudioEngine() {
         // Ignore if unsupported
       }
     }
+    if (ctx && engShaper) {
+      startEngineLoopSource(enginePreset);
+    }
   }
 
   function update(rpm, throttle, slipRatio, kerbDepth, speed, active, extra = {}) {
@@ -320,6 +394,14 @@ export function createAudioEngine() {
       const isV10 = enginePreset === 'v10';
       const baseFreq = isV10 ? 92 + rpmNorm * 495 : 68 + rpmNorm * 355;
 
+      if (engLoopSrc && engLoopSrc.playbackRate) {
+        const refFreq = isV10 ? 220 : 165;
+        const rate = Math.max(0.45, Math.min(2.35, baseFreq / refFreq));
+        setTarget(engLoopSrc.playbackRate, rate, now, 0.025);
+      }
+      if (engLoopGain) {
+        setTarget(engLoopGain.gain, 0.72 + safeThr * 0.38, now, 0.03);
+      }
       if (osc1) setTarget(osc1.frequency, baseFreq, now, 0.025);
       if (osc2) setTarget(osc2.frequency, baseFreq * (isV10 ? 1.667 : 1.502), now, 0.025);
       if (osc3) setTarget(osc3.frequency, baseFreq * (isV10 ? 2.5 : 2.0), now, 0.025);
@@ -475,18 +557,78 @@ export function createAudioEngine() {
 
   function shiftPop(up = true) {
     if (!ctx || muted || ctx.state !== 'running') return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'sawtooth';
-    setValue(osc.frequency, up ? 190 : 280, now);
-    osc.frequency.exponentialRampToValueAtTime(up ? 75 : 130, now + 0.065);
-    setValue(g.gain, 0.24, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
-    osc.connect(g);
-    g.connect(compressor);
-    osc.start(now);
-    osc.stop(now + 0.075);
+    try {
+      const now = ctx.currentTime;
+      if (!Number.isFinite(now)) return;
+      if (up) {
+        // Brief ignition-cut dip on engGain + punchy exhaust thump
+        if (engGain) {
+          setValue(engGain.gain, 0.04, now);
+          setTarget(engGain.gain, 0.28, now + 0.032, 0.02);
+        }
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        setValue(osc.frequency, 210, now);
+        osc.frequency.exponentialRampToValueAtTime(62, now + 0.055);
+        setValue(g.gain, 0.28, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.062);
+        osc.connect(g);
+        g.connect(compressor);
+        osc.start(now);
+        osc.stop(now + 0.068);
+        if (noiseBuf) {
+          const nSrc = ctx.createBufferSource();
+          nSrc.buffer = noiseBuf;
+          const nf = ctx.createBiquadFilter();
+          nf.type = 'bandpass';
+          nf.frequency.value = 820;
+          nf.Q.value = 1.6;
+          const ng = ctx.createGain();
+          setValue(ng.gain, 0.2, now);
+          ng.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+          nSrc.connect(nf);
+          nf.connect(ng);
+          ng.connect(compressor);
+          nSrc.start(now);
+          nSrc.stop(now + 0.05);
+        }
+      } else {
+        // 2-3 staggered downshift exhaust crackles
+        const bursts = Math.random() > 0.4 ? 3 : 2;
+        for (let i = 0; i < bursts; i++) {
+          const t = now + i * (0.038 + Math.random() * 0.018);
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sawtooth';
+          setValue(osc.frequency, 260 - i * 42 + Math.random() * 35, t);
+          osc.frequency.exponentialRampToValueAtTime(78, t + 0.048);
+          setValue(g.gain, 0.22 - i * 0.04, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.054);
+          osc.connect(g);
+          g.connect(compressor);
+          osc.start(t);
+          osc.stop(t + 0.058);
+          if (noiseBuf) {
+            const nSrc = ctx.createBufferSource();
+            nSrc.buffer = noiseBuf;
+            const nf = ctx.createBiquadFilter();
+            nf.type = 'bandpass';
+            nf.frequency.value = 580 + Math.random() * 320;
+            const ng = ctx.createGain();
+            setValue(ng.gain, 0.14 - i * 0.025, t);
+            ng.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+            nSrc.connect(nf);
+            nf.connect(ng);
+            ng.connect(compressor);
+            nSrc.start(t);
+            nSrc.stop(t + 0.044);
+          }
+        }
+      }
+    } catch {
+      // Never let a Web Audio edge case abort the render/HUD loop
+    }
   }
 
   function pitGun() {

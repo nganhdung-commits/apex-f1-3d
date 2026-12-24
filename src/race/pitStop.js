@@ -159,9 +159,34 @@ export function createPitStopSystem() {
       }
       if (isLocal && panelEl) {
         panelEl.style.display = 'flex';
-        const pct = Math.min(100, (car.pitTimer / Math.max(0.1, car.pitDuration)) * 100);
-        if (fillEl) fillEl.style.width = pct.toFixed(1) + '%';
-        if (titleEl) titleEl.textContent = `PIT STOP — ${Math.max(0, car.pitDuration - car.pitTimer).toFixed(1)}s`;
+        const penT = car.pitPenaltyPhaseTime || 0;
+        const wingT = car.pitWingRepair || 0;
+        const compName = CAR_SPEC.compounds[car.nextCompound || car.compound]?.name || 'SOFT';
+        const wingSuffix = wingT > 0 ? ' + SỬA CÁNH GIÓ' : '';
+        if (penT > 0 && car.pitTimer < penT) {
+          const pct = Math.min(100, (car.pitTimer / Math.max(0.1, penT)) * 100);
+          if (fillEl) {
+            fillEl.style.width = pct.toFixed(1) + '%';
+            fillEl.style.background = '#f59e0b';
+          }
+          if (titleEl) titleEl.textContent = `PIT STOP — ${Math.max(0, car.pitDuration - car.pitTimer).toFixed(1)}s`;
+          if (subEl) subEl.textContent = `PHA 1/2: TRẢ PHẠT ${penT.toFixed(1)}s`;
+        } else {
+          const workDur = Math.max(0.1, car.pitDuration - penT);
+          const workElapsed = Math.max(0, car.pitTimer - penT);
+          const pct = Math.min(100, (workElapsed / workDur) * 100);
+          if (fillEl) {
+            fillEl.style.width = pct.toFixed(1) + '%';
+            fillEl.style.background = '#00e676';
+          }
+          if (titleEl) titleEl.textContent = `PIT STOP — ${Math.max(0, car.pitDuration - car.pitTimer).toFixed(1)}s`;
+          if (subEl) {
+            subEl.textContent =
+              penT > 0
+                ? `PHA 2/2: THAY LỐP ${compName}${wingSuffix}`
+                : `THAY LỐP ${compName}${wingSuffix}`;
+          }
+        }
       }
       if (car.pitTimer >= car.pitDuration) {
         completePitStop(car, state, ctx);
@@ -192,13 +217,19 @@ export function createPitStopSystem() {
       car.pitStartHeading = car.heading;
       car.pitting = true;
       car.pitTimer = 0;
+      car.pitPenaltyPhaseTime = penTime;
+      car.pitWingRepair = wingRepair;
       car.pitDuration = 2.4 + wingRepair + penTime;
       if (isLocal && subEl) {
         const compName = CAR_SPEC.compounds[car.nextCompound || car.compound]?.name || 'SOFT';
+        const wingSuffix = wingRepair > 0 ? ' + SỬA CÁNH GIÓ' : '';
         subEl.textContent =
           penTime > 0
-            ? `TRẢ PHẠT ${penTime.toFixed(1)}s + THAY LỐP ${compName}...`
-            : `THAY LỐP ${compName}${wingRepair > 0 ? ' + SỬA CÁNH GIÓ' : ''}...`;
+            ? `PHA 1/2: TRẢ PHẠT ${penTime.toFixed(1)}s`
+            : `THAY LỐP ${compName}${wingSuffix}`;
+      }
+      if (isLocal && fillEl) {
+        fillEl.style.background = penTime > 0 ? '#f59e0b' : '#00e676';
       }
       return true;
     }

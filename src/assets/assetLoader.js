@@ -148,13 +148,21 @@ function createCurbTexture() {
   canvas.width = 64;
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#b42522';
+  ctx.fillStyle = '#bd2320';
   ctx.fillRect(0, 0, 64, 64);
-  ctx.fillStyle = '#dcdfe5';
+  ctx.fillStyle = '#e4e8ee';
   ctx.fillRect(0, 64, 64, 64);
-  ctx.fillStyle = 'rgba(16,18,22,0.44)';
-  for (let i = 0; i < 200; i++) {
-    ctx.fillRect((Math.random() * 58) | 0, (Math.random() * 124) | 0, 3 + ((Math.random() * 4) | 0), 8);
+  // Subtle ribbed bevel edges and rubber tire scuff marks
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.fillRect(0, 0, 6, 128);
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fillRect(58, 0, 6, 128);
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.fillRect(0, 62, 64, 4);
+  ctx.fillRect(0, 124, 64, 4);
+  ctx.fillStyle = 'rgba(14,16,20,0.46)';
+  for (let i = 0; i < 240; i++) {
+    ctx.fillRect((Math.random() * 58) | 0, (Math.random() * 124) | 0, 2 + ((Math.random() * 5) | 0), 6 + ((Math.random() * 8) | 0));
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
@@ -171,14 +179,24 @@ function createGravelTexture() {
   const ctx = canvas.getContext('2d');
   const img = ctx.createImageData(256, 256);
   const data = img.data;
-  for (let i = 0; i < data.length; i += 4) {
-    const n = ((Math.random() * 44) | 0) - 22;
-    data[i] = Math.min(255, Math.max(0, 148 + n));
-    data[i + 1] = Math.min(255, Math.max(0, 134 + n));
-    data[i + 2] = Math.min(255, Math.max(0, 108 + n));
-    data[i + 3] = 255;
+  for (let y = 0; y < 256; y++) {
+    for (let x = 0; x < 256; x++) {
+      const i = (y * 256 + x) * 4;
+      const rake = Math.sin(x * 0.24) * 7;
+      const n = ((Math.random() * 48) | 0) - 24 + rake;
+      data[i] = Math.min(255, Math.max(0, 152 + n));
+      data[i + 1] = Math.min(255, Math.max(0, 138 + n));
+      data[i + 2] = Math.min(255, Math.max(0, 110 + n));
+      data[i + 3] = 255;
+    }
   }
   ctx.putImageData(img, 0, 0);
+  // Scattered multi-tone pebbles
+  for (let i = 0; i < 520; i++) {
+    const shade = (Math.random() * 60) | 0;
+    ctx.fillStyle = Math.random() > 0.45 ? `rgba(${185 + shade * 0.4},${172 + shade * 0.35},${144 + shade * 0.3},0.65)` : `rgba(${90 + shade * 0.4},${82 + shade * 0.35},${66 + shade * 0.3},0.55)`;
+    ctx.fillRect((Math.random() * 254) | 0, (Math.random() * 254) | 0, 2 + ((Math.random() * 3) | 0), 2 + ((Math.random() * 3) | 0));
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
@@ -194,14 +212,24 @@ function createGrassTexture() {
   const ctx = canvas.getContext('2d');
   const img = ctx.createImageData(256, 256);
   const data = img.data;
-  for (let i = 0; i < data.length; i += 4) {
-    const n = ((Math.random() * 34) | 0) - 17;
-    data[i] = Math.max(0, 104 + n);
-    data[i + 1] = Math.max(0, 120 + n);
-    data[i + 2] = Math.max(0, 86 + n);
-    data[i + 3] = 255;
+  for (let y = 0; y < 256; y++) {
+    for (let x = 0; x < 256; x++) {
+      const i = (y * 256 + x) * 4;
+      const stripe = ((x >> 4) & 1) === 0 ? 5 : -5;
+      const patch = Math.sin(x * 0.05) * Math.cos(y * 0.05) * 9;
+      const n = ((Math.random() * 36) | 0) - 18 + stripe + patch;
+      data[i] = Math.min(255, Math.max(0, 96 + n));
+      data[i + 1] = Math.min(255, Math.max(0, 122 + n));
+      data[i + 2] = Math.min(255, Math.max(0, 74 + n));
+      data[i + 3] = 255;
+    }
   }
   ctx.putImageData(img, 0, 0);
+  // Fine organic grass blades / dry turf flecks
+  for (let i = 0; i < 420; i++) {
+    ctx.fillStyle = Math.random() > 0.35 ? 'rgba(62,92,46,0.35)' : 'rgba(136,148,88,0.28)';
+    ctx.fillRect((Math.random() * 255) | 0, (Math.random() * 255) | 0, 1, 3 + ((Math.random() * 4) | 0));
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;

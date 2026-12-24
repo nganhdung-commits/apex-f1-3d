@@ -352,7 +352,7 @@ export function createMenuUi(settings, callbacks) {
       assetStatusEl.textContent = `Assets Loaded: ${loaded.join(', ')}`;
       assetStatusEl.style.color = '#00e676';
     } else {
-      assetStatusEl.textContent = 'Assets: Procedural PBR Ready (v15.1.1 Modular + P2P)';
+      assetStatusEl.textContent = 'Assets: Procedural PBR Ready (v15.2 Modular + P2P)';
     }
   }
 

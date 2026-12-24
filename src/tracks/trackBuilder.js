@@ -111,28 +111,27 @@ function countBoundaryFolds(pts, tangents, closed = true) {
 
 function createRacingLineTexture() {
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 256;
+  canvas.width = 64;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, 128, 256);
-  ctx.fillStyle = 'rgba(255,255,255,0.32)';
-  ctx.fillRect(18, 0, 92, 256);
-  ctx.fillStyle = 'rgba(255,255,255,0.95)';
-  for (let y = 20; y < 256; y += 128) {
-    ctx.beginPath();
-    ctx.moveTo(64, y);
-    ctx.lineTo(112, y + 66);
-    ctx.lineTo(90, y + 84);
-    ctx.lineTo(64, y + 46);
-    ctx.lineTo(38, y + 84);
-    ctx.lineTo(16, y + 66);
-    ctx.closePath();
-    ctx.fill();
-  }
+  ctx.clearRect(0, 0, 64, 128);
+  // Soft feathered ribbon core
+  const grad = ctx.createLinearGradient(0, 0, 64, 0);
+  grad.addColorStop(0.0, 'rgba(255,255,255,0.0)');
+  grad.addColorStop(0.22, 'rgba(255,255,255,0.35)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0.92)');
+  grad.addColorStop(0.78, 'rgba(255,255,255,0.35)');
+  grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 128);
+  // Subtle directional tick marks
+  ctx.fillStyle = 'rgba(255,255,255,0.65)';
+  ctx.fillRect(28, 12, 8, 28);
+  ctx.fillRect(28, 76, 8, 28);
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 360);
+  tex.repeat.set(1, 320);
   return tex;
 }
 
@@ -1275,12 +1274,12 @@ export function buildTrack(scene, assets, env, config) {
     const cz = p.z + r.z * off;
     const cy = p.y + 0.152;
     const pBase = i * 6;
-    rlPos[pBase] = cx - r.x * 0.72;
+    rlPos[pBase] = cx - r.x * 0.42;
     rlPos[pBase + 1] = cy;
-    rlPos[pBase + 2] = cz - r.z * 0.72;
-    rlPos[pBase + 3] = cx + r.x * 0.72;
+    rlPos[pBase + 2] = cz - r.z * 0.42;
+    rlPos[pBase + 3] = cx + r.x * 0.42;
     rlPos[pBase + 4] = cy;
-    rlPos[pBase + 5] = cz + r.z * 0.72;
+    rlPos[pBase + 5] = cz + r.z * 0.42;
 
     const uBase = i * 4;
     rlUv[uBase] = 0;
@@ -1310,7 +1309,7 @@ export function buildTrack(scene, assets, env, config) {
     map: createRacingLineTexture(),
     vertexColors: true,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.68,
     side: THREE.DoubleSide,
     depthWrite: false,
     polygonOffset: true,
@@ -1335,17 +1334,22 @@ export function buildTrack(scene, assets, env, config) {
     for (let d = startOff; d <= endOff; d++) {
       const idx = (centerIdx + d + samples) % samples;
       const diff = spd - recSpeeds[idx];
-      let r = 0;
-      let g = 0.92;
-      let b = 0.46;
-      if (diff > 6) {
-        r = 1;
-        g = 0.16;
-        b = 0.16;
-      } else if (diff > -3) {
-        r = 1;
-        g = 0.82;
-        b = 0.05;
+      let r = 0.08;
+      let g = 0.90;
+      let b = 0.48;
+      if (diff > -4) {
+        const t = Math.min(1, (diff + 4) / 10);
+        if (t < 0.5) {
+          const u = t * 2;
+          r = 0.08 + u * 0.92;
+          g = 0.90 - u * 0.08;
+          b = 0.48 * (1 - u);
+        } else {
+          const u = (t - 0.5) * 2;
+          r = 1.0;
+          g = 0.82 - u * 0.68;
+          b = u * 0.14;
+        }
       }
       const base = idx * 6;
       rlCol[base] = r;

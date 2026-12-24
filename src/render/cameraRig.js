@@ -86,14 +86,14 @@ export function createCameraRig(aspect) {
       );
     } else if (modeIdx === 1) {
       targetPos.set(
-        car.renderX + fwdX * (0.08 - gLong * 0.03) - rightX * (gLat * 0.04),
-        car.renderY + 0.88 - gLong * 0.012,
-        car.renderZ + fwdZ * (0.08 - gLong * 0.03) - rightZ * (gLat * 0.04)
+        car.renderX + fwdX * (-0.06 - gLong * 0.03) - rightX * (gLat * 0.04),
+        car.renderY + 0.84 - gLong * 0.012,
+        car.renderZ + fwdZ * (-0.06 - gLong * 0.03) - rightZ * (gLat * 0.04)
       );
       targetLook.set(
-        car.renderX + fwdX * 26 + rightX * (car.steerAngle * 3.6 + gLat * 0.45),
-        car.renderY + 0.78 + gLong * 0.11,
-        car.renderZ + fwdZ * 26 + rightZ * (car.steerAngle * 3.6 + gLat * 0.45)
+        car.renderX + fwdX * 24 + rightX * (car.steerAngle * 3.6 + gLat * 0.45),
+        car.renderY + 0.56 + gLong * 0.11,
+        car.renderZ + fwdZ * 24 + rightZ * (car.steerAngle * 3.6 + gLat * 0.45)
       );
     } else {
       const dist = 5.9 + speedNorm * 1.1;
@@ -132,5 +132,34 @@ export function createCameraRig(aspect) {
     }
   }
 
-  return { camera, update, updateShowroom, addTrauma, cycleMode, setMode, getMode, getModeName };
+  function updateCountdownSweep(car, elapsedSec, dt) {
+    if (!car) return;
+    const t = Math.max(0, Math.min(1, elapsedSec / 1.5));
+    const ease = t * t * (3 - 2 * t);
+    const sinH = Math.sin(car.renderHeading);
+    const cosH = Math.cos(car.renderHeading);
+    const fwdX = -sinH;
+    const fwdZ = -cosH;
+    const rightX = cosH;
+    const rightZ = -sinH;
+    const heroX = car.renderX + fwdX * 5.2 + rightX * 3.8;
+    const heroY = car.renderY + 1.85;
+    const heroZ = car.renderZ + fwdZ * 5.2 + rightZ * 3.8;
+    const endX = car.renderX - fwdX * 0.28;
+    const endY = car.renderY + 1.15;
+    const endZ = car.renderZ - fwdZ * 0.28;
+    camera.position.set(
+      heroX + (endX - heroX) * ease,
+      heroY + (endY - heroY) * ease,
+      heroZ + (endZ - heroZ) * ease
+    );
+    camera.lookAt(car.renderX + fwdX * (1.2 + ease * 18), car.renderY + 0.72, car.renderZ + fwdZ * (1.2 + ease * 18));
+    const fov = 52 + (63 - 52) * ease;
+    if (Math.abs(camera.fov - fov) > 0.1) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  return { camera, update, updateShowroom, updateCountdownSweep, addTrauma, cycleMode, setMode, getMode, getModeName };
 }

@@ -101,9 +101,23 @@ export function createAudioEngine() {
       compressor.connect(masterGain);
       masterGain.connect(ctx.destination);
 
+      let waveV6 = null;
+      let waveV10 = null;
+      if (typeof ctx.createPeriodicWave === 'function') {
+        const realV6 = new Float32Array([0, 0.9, 0.45, 0.28, 0.16, 0.08, 0.04]);
+        const imagV6 = new Float32Array([0, 0.12, 0.35, 0.14, 0.08, 0.05, 0.02]);
+        waveV6 = ctx.createPeriodicWave(realV6, imagV6);
+        const realV10 = new Float32Array([0, 0.8, 0.62, 0.5, 0.34, 0.24, 0.16, 0.1, 0.06]);
+        const imagV10 = new Float32Array([0, 0.15, 0.25, 0.38, 0.22, 0.12, 0.08, 0.04, 0.02]);
+        waveV10 = ctx.createPeriodicWave(realV10, imagV10);
+      }
+
       osc1 = ctx.createOscillator();
-      osc1.type = 'sawtooth';
+      if (waveV6 && waveV10) osc1.setPeriodicWave(enginePreset === 'v10' ? waveV10 : waveV6);
+      else osc1.type = 'sawtooth';
       osc1.frequency.value = 95;
+      osc1.__waveV6 = waveV6;
+      osc1.__waveV10 = waveV10;
 
       osc2 = ctx.createOscillator();
       osc2.type = 'triangle';
@@ -271,6 +285,13 @@ export function createAudioEngine() {
 
   function setEnginePreset(preset) {
     enginePreset = preset === 'v10' ? 'v10' : 'v6';
+    if (osc1 && osc1.__waveV6 && osc1.__waveV10) {
+      try {
+        osc1.setPeriodicWave(enginePreset === 'v10' ? osc1.__waveV10 : osc1.__waveV6);
+      } catch {
+        // Ignore if unsupported
+      }
+    }
   }
 
   function update(rpm, throttle, slipRatio, kerbDepth, speed, active, extra = {}) {
@@ -309,14 +330,18 @@ export function createAudioEngine() {
     const whineVol = (isV10 ? 0.018 : 0.055) * (extra.ersActive ? 1.6 : 1.0) * safeThr * rpmNorm;
     setTarget(whineGain.gain, whineVol, now, 0.05);
 
-    const skidVol = safeSlip > 0.22 && safeSpd > 10 ? Math.min(0.28, (safeSlip - 0.22) * 0.65) : 0;
+    const skidVol = safeSlip > 0.2 && safeSpd > 10 ? Math.min(0.32, (safeSlip - 0.2) * 0.72) : 0;
+    if (skidFilter && skidVol > 0.01) {
+      setTarget(skidFilter.frequency, 1150 + Math.min(900, safeSlip * 1200), now, 0.03);
+    }
     setTarget(skidGain.gain, skidVol, now, 0.03);
 
     if (windGain && windFilter) {
       const spdNorm = Math.min(1, safeSpd / 95);
+      const highRush = safeSpd > 77.8 ? Math.min(1, (safeSpd - 77.8) / 16) * 0.09 : 0;
       const drsMult = extra.drsActive ? 1.55 : 1.0;
-      setTarget(windFilter.frequency, 360 + spdNorm * 720 + (extra.drsActive ? 340 : 0), now, 0.05);
-      setTarget(windGain.gain, Math.pow(spdNorm, 1.5) * 0.14 * drsMult, now, 0.05);
+      setTarget(windFilter.frequency, 360 + spdNorm * 820 + (extra.drsActive ? 360 : 0), now, 0.05);
+      setTarget(windGain.gain, Math.pow(spdNorm, 1.5) * 0.14 * drsMult + highRush, now, 0.05);
     }
 
     if (gravelGain) {
@@ -457,19 +482,19 @@ export function createAudioEngine() {
 
   function pitGun() {
     if (!ctx || muted || ctx.state !== 'running') return;
-    for (let i = 0; i < 2; i++) {
-      const now = ctx.currentTime + i * 0.14;
+    for (let i = 0; i < 3; i++) {
+      const now = ctx.currentTime + i * 0.13;
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = 'sawtooth';
-      setValue(osc.frequency, 840, now);
-      osc.frequency.linearRampToValueAtTime(1180, now + 0.11);
-      setValue(g.gain, 0.18, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      setValue(osc.frequency, 920 + i * 90, now);
+      osc.frequency.linearRampToValueAtTime(1420 + i * 110, now + 0.095);
+      setValue(g.gain, 0.2, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.105);
       osc.connect(g);
       g.connect(compressor);
       osc.start(now);
-      osc.stop(now + 0.125);
+      osc.stop(now + 0.11);
     }
   }
 

@@ -226,7 +226,7 @@ export function createEnvironment(scene, renderer, assets) {
   function getThemeEnvMap(theme) {
     if (theme === 'day' && assets.hdriDay?.envMap) return assets.hdriDay.envMap;
     if (theme === 'night' && assets.hdriNight?.envMap) return assets.hdriNight.envMap;
-    if (pmremCache[theme]) return pmremCache[theme];
+    if (pmremCache[theme]) return pmremCache[theme].tex;
     if (!assets.pmrem) return assets.fallbackEnvMap;
 
     const envScene = new THREE.Scene();
@@ -246,6 +246,16 @@ export function createEnvironment(scene, renderer, assets) {
     });
     const dome = new THREE.Mesh(domeGeo, domeMat);
     envScene.add(dome);
+    const sunDiscGeo = new THREE.CircleGeometry(7, 16);
+    const sunDiscMat = new THREE.MeshBasicMaterial({
+      color: theme === 'night' ? 0x60a5fa : theme === 'sunset' ? 0xffd28a : theme === 'rain' ? 0xcbd5e1 : 0xfff8dc,
+      side: THREE.DoubleSide,
+    });
+    const sunDisc = new THREE.Mesh(sunDiscGeo, sunDiscMat);
+    sunDisc.position.copy(u.uSunDir.value).multiplyScalar(32);
+    sunDisc.lookAt(0, 0, 0);
+    envScene.add(sunDisc);
+
     const gnd = new THREE.Mesh(
       new THREE.PlaneGeometry(100, 100),
       new THREE.MeshBasicMaterial({
@@ -257,13 +267,22 @@ export function createEnvironment(scene, renderer, assets) {
     gnd.position.y = -2;
     envScene.add(gnd);
 
-    const tex = assets.pmrem.fromScene(envScene, 0.04).texture;
+    const rt = assets.pmrem.fromScene(envScene, 0.04);
     domeGeo.dispose();
     domeMat.dispose();
+    sunDiscGeo.dispose();
+    sunDiscMat.dispose();
     gnd.geometry.dispose();
     gnd.material.dispose();
-    pmremCache[theme] = tex;
-    return tex;
+    pmremCache[theme] = { tex: rt.texture, rt };
+    return rt.texture;
+  }
+
+  function disposeEnvCache() {
+    for (const key of Object.keys(pmremCache)) {
+      pmremCache[key]?.rt?.dispose?.();
+      delete pmremCache[key];
+    }
   }
 
   function registerNightObject(obj) {
@@ -413,5 +432,6 @@ export function createEnvironment(scene, renderer, assets) {
     clearNightObjects,
     setRacingLineMat,
     update,
+    disposeEnvCache,
   };
 }

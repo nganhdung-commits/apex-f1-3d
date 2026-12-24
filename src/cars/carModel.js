@@ -496,25 +496,65 @@ function createTeamDecalTexture(livery) {
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, 512, 512);
 
-  // 2-tone diagonal speed stripes
   const secHex = '#' + (livery.secondary || 0x141821).toString(16).padStart(6, '0');
-  ctx.fillStyle = livery.accent || '#ffd600';
-  ctx.beginPath();
-  ctx.moveTo(42, 312);
-  ctx.lineTo(470, 290);
-  ctx.lineTo(454, 310);
-  ctx.lineTo(26, 332);
-  ctx.closePath();
-  ctx.fill();
+  const accHex = livery.accent || '#ffd600';
+  const motifHash = (livery.code || 'APX').charCodeAt(0) % 4;
 
-  ctx.fillStyle = secHex;
-  ctx.beginPath();
-  ctx.moveTo(58, 338);
-  ctx.lineTo(446, 318);
-  ctx.lineTo(436, 330);
-  ctx.lineTo(48, 350);
-  ctx.closePath();
-  ctx.fill();
+  // Distinct per-team geometric motifs (0 extra draw calls)
+  if (motifHash === 0) {
+    // Twin diagonal speed stripes
+    ctx.fillStyle = accHex;
+    ctx.beginPath();
+    ctx.moveTo(32, 314);
+    ctx.lineTo(480, 286);
+    ctx.lineTo(466, 308);
+    ctx.lineTo(18, 336);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = secHex;
+    ctx.beginPath();
+    ctx.moveTo(46, 342);
+    ctx.lineTo(462, 316);
+    ctx.lineTo(450, 332);
+    ctx.lineTo(34, 358);
+    ctx.closePath();
+    ctx.fill();
+  } else if (motifHash === 1) {
+    // Bold racing chevron
+    ctx.fillStyle = accHex;
+    ctx.beginPath();
+    ctx.moveTo(48, 344);
+    ctx.lineTo(256, 288);
+    ctx.lineTo(464, 344);
+    ctx.lineTo(436, 358);
+    ctx.lineTo(256, 312);
+    ctx.lineTo(76, 358);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = secHex;
+    ctx.fillRect(96, 342, 320, 10);
+  } else if (motifHash === 2) {
+    // Checkered wing trim bar
+    const sq = 20;
+    for (let x = 56; x < 456; x += sq) {
+      ctx.fillStyle = ((x / sq) | 0) % 2 === 0 ? accHex : secHex;
+      ctx.fillRect(x, 304, sq, 16);
+      ctx.fillStyle = ((x / sq) | 0) % 2 === 0 ? secHex : accHex;
+      ctx.fillRect(x, 320, sq, 14);
+    }
+  } else {
+    // Tapered aero slash & sidebars
+    ctx.fillStyle = secHex;
+    ctx.fillRect(28, 304, 456, 28);
+    ctx.fillStyle = accHex;
+    ctx.beginPath();
+    ctx.moveTo(28, 332);
+    ctx.lineTo(484, 304);
+    ctx.lineTo(484, 318);
+    ctx.lineTo(28, 346);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   // Fictional F1 sponsor wordmark
   ctx.textAlign = 'center';
@@ -522,27 +562,31 @@ function createTeamDecalTexture(livery) {
   ctx.lineJoin = 'round';
   ctx.font = "900 44px system-ui, -apple-system, 'Arial Black', sans-serif";
   ctx.lineWidth = 8;
-  ctx.strokeStyle = 'rgba(8,12,20,0.88)';
+  ctx.strokeStyle = 'rgba(8,12,20,0.9)';
   const sponsor = livery.sponsor || 'APEX OIL';
   ctx.strokeText(sponsor, 256, 62);
   ctx.fillStyle = '#f8fafc';
   ctx.fillText(sponsor, 256, 62);
 
+  // Subtle wing trim accent under sponsor
+  ctx.fillStyle = accHex;
+  ctx.fillRect(146, 88, 220, 6);
+
   // Car number
-  ctx.font = "900 italic 198px system-ui, -apple-system, 'Arial Black', sans-serif";
+  ctx.font = "900 italic 194px system-ui, -apple-system, 'Arial Black', sans-serif";
   ctx.lineWidth = 22;
-  ctx.strokeStyle = 'rgba(8,12,20,0.88)';
-  ctx.strokeText(livery.num, 256, 186);
+  ctx.strokeStyle = 'rgba(8,12,20,0.9)';
+  ctx.strokeText(livery.num, 256, 188);
   ctx.fillStyle = livery.ink || '#ffffff';
-  ctx.fillText(livery.num, 256, 186);
+  ctx.fillText(livery.num, 256, 188);
 
   // 3-letter team/driver code
   ctx.font = "900 96px system-ui, -apple-system, 'Arial Black', sans-serif";
   ctx.lineWidth = 14;
-  ctx.strokeStyle = 'rgba(8,12,20,0.88)';
-  ctx.strokeText(livery.code, 256, 412);
+  ctx.strokeStyle = 'rgba(8,12,20,0.9)';
+  ctx.strokeText(livery.code, 256, 418);
   ctx.fillStyle = '#f8fafc';
-  ctx.fillText(livery.code, 256, 412);
+  ctx.fillText(livery.code, 256, 418);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.flipY = true;
@@ -579,10 +623,10 @@ function applyHaloClipShader(mat) {
     );
     shader.fragmentShader = 'uniform float uHideHalo;\nvarying vec3 vHaloLocalPos;\nvarying vec3 vHaloWorldPos;\n' + shader.fragmentShader.replace(
       '#include <clipping_planes_fragment>',
-      '#include <clipping_planes_fragment>\nif (uHideHalo > 0.5 && distance(vHaloWorldPos, cameraPosition) < 1.35 && vHaloLocalPos.y > 0.50 && vHaloLocalPos.z > -0.88 && vHaloLocalPos.z < -0.22 && abs(vHaloLocalPos.x) < 0.095) discard;'
+      '#include <clipping_planes_fragment>\nif (uHideHalo > 0.5 && distance(vHaloWorldPos, cameraPosition) < 1.35 && vHaloLocalPos.y > 0.48 && vHaloLocalPos.z > -0.95 && vHaloLocalPos.z < 0.22 && abs(vHaloLocalPos.x) < 0.48) discard;'
     );
   };
-  mat.customProgramCacheKey = () => 'apex_halo_clip_v3';
+  mat.customProgramCacheKey = () => 'apex_halo_clip_v4';
 }
 
 function buildGlbF1Car(car, assets) {
@@ -734,19 +778,22 @@ function createGlbFlatOled() {
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
   });
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.115, 0.058), mat);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.145, 0.074), mat);
   group.add(screen);
-  // Flush on GLB carbon steering wheel face (0.002m forward offset)
-  group.position.set(0, 0.562, -0.498);
-  group.rotation.x = -0.26;
+  // Flush on GLB carbon steering wheel face, visible above compact bottom HUD
+  group.position.set(0, 0.635, -0.52);
+  group.rotation.x = -0.18;
   group.visible = false;
 
   let lastUpdateMs = 0;
   function updateOled(car, nowMs) {
     if (nowMs - lastUpdateMs < 55) return;
     lastUpdateMs = nowMs;
-    ctx.fillStyle = '#05080f';
+    ctx.fillStyle = '#070b12';
     ctx.fillRect(0, 0, 256, 128);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, 252, 124);
     const rpmFrac = Math.max(0, Math.min(1, (car.rpm - 5500) / 9000));
     const lit = Math.round(rpmFrac * 12);
     for (let i = 0; i < 12; i++) {

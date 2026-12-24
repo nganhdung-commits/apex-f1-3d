@@ -6,10 +6,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#07090e" />
-  <title>APEX F1 3D — Multi-Track PBR Sim (v15.0)</title>
-  <link rel="icon" type="image/png" href="./icon-192.png" />  <script type="module" crossorigin src="./assets/index-Bh4ZXlNI.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/three-DDB2he6P.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-yKT5jOWi.css">
+  <title>APEX F1 3D — Multi-Track PBR Sim (v15.1)</title>
+  <link rel="icon" type="image/png" href="./icon-192.png" />  <script type="module" crossorigin src="./assets/index-run629Gp.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/three-DW8e04U6.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-mJzYSfCH.css">
 <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
 <body>
   <div id="stage">
@@ -100,7 +100,6 @@
         <div id="quick-btns">
           <button id="btn-rot-toggle" class="hud-btn" type="button" style="display:none;">XOAY</button>
           <button id="btn-look-back" class="hud-btn" type="button" title="Nhìn sau (B)">SAU</button>
-          <button id="btn-gyro-cal" class="hud-btn" type="button" style="display:none;" title="Hiệu chuẩn Gyro 0°">0° CAL</button>
           <button id="btn-tower" class="hud-btn" type="button" title="Bảng xếp hạng mini">TOP</button>
           <button id="btn-cam" class="hud-btn" type="button">T-CAM</button>
           <button id="btn-ctrl" class="hud-btn" type="button">TRƯỢT</button>
@@ -111,7 +110,7 @@
         <div id="minimap-wrap" class="hud-glass">
           <canvas id="minimap" width="120" height="86"></canvas>
         </div>
-        <div id="quali-board" class="hud-glass">
+        <div id="quali-board" class="hud-glass" style="display:none;">
           <div class="qb-head">Q1 LIVE TIMING</div>
           <div id="qb-rows"></div>
         </div>
@@ -134,7 +133,10 @@
           <button id="btn-steer-l" class="steer-btn" type="button">◀</button>
           <button id="btn-steer-r" class="steer-btn" type="button">▶</button>
         </div>
-        <div id="tilt-indicator" class="hud-glass">GYRO: NGHIÊNG MÁY<div id="tilt-bar"></div></div>
+        <div id="gyro-row" style="display:none;">
+          <div id="tilt-indicator" class="hud-glass">GYRO: NGHIÊNG MÁY<div id="tilt-bar"></div></div>
+          <button id="btn-gyro-cal" class="hud-btn gyro-cal-btn" type="button" title="Hiệu chuẩn Gyro 0°">0° CAL</button>
+        </div>
       </div>
 
       <!-- BOTTOM CENTER: F1 Digital Telemetry Dash + Proximity Radar + Input Telemetry -->
@@ -201,7 +203,7 @@
     <div id="menu-overlay">
       <div class="menu-card">
         <div class="menu-header">
-          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v15.0 SIM</span></div>
+          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v15.1 SIM</span></div>
           <div class="menu-actions">
             <button id="btn-resume" class="resume-btn" type="button" style="display:none;">▶ TIẾP TỤC</button>
             <button id="btn-open-online" class="online-btn" type="button">🌐 CHƠI ONLINE</button>
@@ -292,7 +294,7 @@
               <div class="toggle-row"><span>Bảng chẩn đoán (DIAG)</span><button id="btn-diag" class="toggle-btn" type="button">TẮT</button></div>
             </div>
             <div class="kbd-hint">PC: <b>W/S</b> Ga/Phanh • <b>A/D</b> Lái • <b>Q/Z</b> Số +/- • <b>E</b> ERS • <b>R</b> DRS • <b>B</b> Nhìn sau • <b>L</b> Pit • <b>1-5</b> Lốp • <b>C</b> Cam</div>
-            <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready (v15.0 Online P2P)</div>
+            <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready (v15.1 Online P2P)</div>
           </div>
         </div>
       </div>

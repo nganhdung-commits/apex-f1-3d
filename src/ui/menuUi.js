@@ -176,18 +176,39 @@ export function createMenuUi(settings, callbacks) {
     if (label && btnCam) btnCam.textContent = label;
   });
 
+  const needsIosGyroPrompt = () =>
+    !callbacks.hasGyroPermission?.() &&
+    ((typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') ||
+      (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'));
+
+  let lastCtrlSwitchMs = 0;
+  btnCtrl?.addEventListener('pointerdown', (ev) => {
+    const prevMode = settings.controlMode || 'slider';
+    const next = ctrlModes[(ctrlModes.indexOf(prevMode) + 1) % ctrlModes.length];
+    if (next === 'gyro' && needsIosGyroPrompt()) {
+      // Let click event trigger iOS permission prompt inside a user click gesture
+      return;
+    }
+    ev.preventDefault();
+    ev.stopPropagation();
+    lastCtrlSwitchMs = performance.now();
+    syncControlModeUi(next);
+  });
+
   btnCtrl?.addEventListener('click', async (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
+    if (performance.now() - lastCtrlSwitchMs < 300) return;
     const prevMode = settings.controlMode || 'slider';
     const next = ctrlModes[(ctrlModes.indexOf(prevMode) + 1) % ctrlModes.length];
-    if (next === 'gyro') {
+    if (next === 'gyro' && needsIosGyroPrompt()) {
       const perm = await callbacks.onRequestGyroPermission?.();
       if (perm === 'denied') {
         callbacks.onGyroDenied?.();
         return;
       }
     }
+    lastCtrlSwitchMs = performance.now();
     syncControlModeUi(next);
   });
 
@@ -331,7 +352,7 @@ export function createMenuUi(settings, callbacks) {
       assetStatusEl.textContent = `Assets Loaded: ${loaded.join(', ')}`;
       assetStatusEl.style.color = '#00e676';
     } else {
-      assetStatusEl.textContent = 'Assets: Procedural PBR Ready (v15.0 Modular + P2P)';
+      assetStatusEl.textContent = 'Assets: Procedural PBR Ready (v15.1 Modular + P2P)';
     }
   }
 

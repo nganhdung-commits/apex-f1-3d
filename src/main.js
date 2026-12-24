@@ -38,6 +38,7 @@ async function bootstrap() {
     gearbox: 'auto',
     enginePreset: 'v6',
     haptics: true,
+    radioEnabled: true,
     quality: 'med',
     theme: 'sunset',
     racingLine: true,
@@ -68,6 +69,7 @@ async function bootstrap() {
   let scenery = buildScenery(scene, track, assets, env);
   env.applyTheme(settings.theme, settings.quality);
   scenery.setQuality(settings.quality);
+  scenery.setTheme?.(settings.theme);
 
   const audio = createAudioEngine();
   const hud = createHudUi();
@@ -149,6 +151,7 @@ async function bootstrap() {
     raceMgr.setTrackRef(track, scenery.gantryLightMats);
     minimap.rebuild(track);
     scenery.setQuality(settings.quality);
+    scenery.setTheme?.(settings.theme);
     env.applyTheme(settings.theme, settings.quality);
     raceMgr.resetGrid(settings);
 
@@ -179,9 +182,18 @@ async function bootstrap() {
     }
   );
 
+  let pendingTrackTimer = 0;
+  let pendingQualityTimer = 0;
+  let pendingThemeTimer = 0;
+
   const actions = {
     onTrackChange(id) {
-      switchTrack(id);
+      const metaEl = document.getElementById('menu-track-meta');
+      if (metaEl) metaEl.textContent = 'Đang chuyển chặng...';
+      clearTimeout(pendingTrackTimer);
+      pendingTrackTimer = setTimeout(() => {
+        requestAnimationFrame(() => switchTrack(id));
+      }, 60);
     },
     onOpenOnline() {
       lobby.openLobby();
@@ -221,15 +233,29 @@ async function bootstrap() {
       }
     },
     onQualityChange(q) {
-      vp.resize(camRig.camera, q);
-      env.setQuality(q);
-      scenery.setQuality(q);
+      clearTimeout(pendingQualityTimer);
+      pendingQualityTimer = setTimeout(() => {
+        requestAnimationFrame(() => {
+          vp.resize(camRig.camera, q);
+          env.setQuality(q);
+          scenery.setQuality(q);
+        });
+      }, 60);
     },
     onThemeChange(t) {
-      env.applyTheme(t, settings.quality);
+      clearTimeout(pendingThemeTimer);
+      pendingThemeTimer = setTimeout(() => {
+        requestAnimationFrame(() => {
+          env.applyTheme(t, settings.quality);
+          scenery.setTheme?.(t);
+        });
+      }, 60);
     },
     onRacingLineToggle(show) {
       track.updateRacingLine(raceMgr.getLocalCar(), show);
+    },
+    onRadioToggle(on) {
+      audio.setRadioEnabled?.(on);
     },
     onCycleCamera() {
       const label = camRig.cycleMode();
@@ -552,7 +578,7 @@ async function bootstrap() {
     getState: () => {
       const m = raceMgr.getLocalCar();
       return {
-        version: 'v14.3',
+        version: 'v15.0',
         trackId: track.id,
         trackName: track.name,
         trackType: track.type,
@@ -628,11 +654,15 @@ async function bootstrap() {
     setTheme: (theme) => {
       settings.theme = theme;
       env.applyTheme(theme, settings.quality);
+      scenery.setTheme?.(theme);
       menuUi.syncThemeUi(theme);
     },
     setQuality: (q) => {
       settings.quality = q;
-      actions.onQualityChange(q);
+      vp.resize(camRig.camera, q);
+      env.setQuality(q);
+      scenery.setQuality(q);
+      scenery.setTheme?.(settings.theme);
     },
     setCarCount: (n) => {
       settings.carCount = n;
@@ -1192,6 +1222,7 @@ async function bootstrap() {
   let racingLineAccum = 0;
 
   function updateCarLodAndShadows(focusCar) {
+    const allowShadow = settings.quality !== 'low';
     let best1Idx = -1;
     let best1D2 = 625;
     let best2Idx = -1;
@@ -1201,7 +1232,7 @@ async function bootstrap() {
       const c = cars[i];
       if (!c.active) continue;
       if (c === focusCar) {
-        c.setCastShadowEnabled?.(true);
+        c.setCastShadowEnabled?.(allowShadow);
         c.setLodLevel?.(0);
         continue;
       }
@@ -1212,19 +1243,21 @@ async function bootstrap() {
       c.setLodLevel?.(d2 < 1225 ? 0 : d2 < 8100 ? 1 : 2);
       c.setCastShadowEnabled?.(false);
 
-      if (d2 < best1D2) {
-        best2Idx = best1Idx;
-        best2D2 = best1D2;
-        best1Idx = i;
-        best1D2 = d2;
-      } else if (d2 < best2D2) {
-        best2Idx = i;
-        best2D2 = d2;
+      if (allowShadow) {
+        if (d2 < best1D2) {
+          best2Idx = best1Idx;
+          best2D2 = best1D2;
+          best1Idx = i;
+          best1D2 = d2;
+        } else if (d2 < best2D2) {
+          best2Idx = i;
+          best2D2 = d2;
+        }
       }
     }
 
-    if (best1Idx >= 0) cars[best1Idx].setCastShadowEnabled?.(true);
-    if (best2Idx >= 0) cars[best2Idx].setCastShadowEnabled?.(true);
+    if (allowShadow && best1Idx >= 0) cars[best1Idx].setCastShadowEnabled?.(true);
+    if (allowShadow && best2Idx >= 0) cars[best2Idx].setCastShadowEnabled?.(true);
   }
 
   function stepFixed(dt, nowMs) {
@@ -1263,20 +1296,61 @@ async function bootstrap() {
       if (standingsAccum >= 0.12) {
         standingsAccum = 0;
         raceMgr.updateStandings();
-        raceRules.checkBlueFlag(raceMgr.getLocalCar(), cars, track, raceState);
+        const lCar = raceMgr.getLocalCar();
+        raceRules.checkBlueFlag(lCar, cars, track, raceState);
+        raceRules.updateYellowAndVsc(cars, raceState, dt, hud.showBanner, audio.speakRadio);
+        if (lCar && raceState.phase === 'racing') {
+          if (lCar.drsAvail && !lCar._radioDrs) {
+            lCar._radioDrs = true;
+            audio.speakRadio('DRS enabled');
+          }
+          if (lCar.frontWing < 65 && !lCar._radioWing) {
+            lCar._radioWing = true;
+            audio.speakRadio('Check your wing');
+          }
+          const avgW = (lCar.tireWear[0] + lCar.tireWear[1] + lCar.tireWear[2] + lCar.tireWear[3]) * 0.25;
+          if ((avgW < 32 || lCar.forcePit) && !lCar._radioBox) {
+            lCar._radioBox = true;
+            audio.speakRadio('Box this lap');
+          }
+        }
         scenery.updateBridgeLed(raceMgr.sortedStandings[0], raceState.totalLaps);
       }
       lobby.stepOnlineSync(cars, nowMs);
     }
   }
 
+  let menuRenderAccum = 0;
+
   function frame(nowMs) {
     window.__APEX_MARK_BOOTED__?.();
     requestAnimationFrame(frame);
 
     const rawDt = Math.max(0.0001, (nowMs - lastFrameMs) * 0.001);
-    const clampedDt = Math.min(MAX_FRAME_DT, rawDt);
     lastFrameMs = nowMs;
+
+    if (raceState.phase === 'menu' && !replayMgr.isPlaying()) {
+      menuRenderAccum += rawDt;
+      if (menuRenderAccum < 1 / 30) return;
+      const menuDt = Math.min(MAX_FRAME_DT, menuRenderAccum);
+      menuRenderAccum = 0;
+      const localCar = raceMgr.getLocalCar();
+      updateCarLodAndShadows(localCar);
+      const isWetOrNight = settings.theme === 'night' || settings.theme === 'rain';
+      for (let i = 0; i < cars.length; i++) {
+        if (cars[i].active) cars[i].updateVisuals(camRig.getMode(), nowMs, cars, isWetOrNight);
+      }
+      scenery.updateAmbient?.(nowMs * 0.001);
+      scenery.updateDynamicLights?.(localCar, (settings.theme === 'night' || settings.theme === 'rain') && settings.quality !== 'low');
+      env.update(localCar, menuDt);
+      camRig.updateShowroom(localCar, menuDt);
+      audio.update(5500, 0, 0, 0, 0, false);
+      renderer.render(scene, camRig.camera);
+      diag.recordFrame(menuDt, renderer, nowMs);
+      return;
+    }
+
+    const clampedDt = Math.min(MAX_FRAME_DT, rawDt);
 
     if (replayMgr.isPlaying()) {
       const followCar = replayMgr.stepPlayback(clampedDt) || raceMgr.getLocalCar();

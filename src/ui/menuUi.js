@@ -116,6 +116,7 @@ export function createMenuUi(settings, callbacks) {
   bindToggle('tog-tc', 'tc');
   bindToggle('tog-ba', 'brakeAssist');
   bindToggle('tog-haptics', 'haptics');
+  bindToggle('tog-radio', 'radioEnabled', (v) => callbacks.onRadioToggle?.(v));
 
   const btnStartRace = document.getElementById('btn-start-race');
   const btnStartBot = document.getElementById('btn-start-bot');
@@ -209,21 +210,27 @@ export function createMenuUi(settings, callbacks) {
   });
 
   function syncBotButton() {
-    if (btnBot) btnBot.classList.toggle('bot-on', !!settings.autoTestBot);
+    if (btnBot) {
+      btnBot.classList.toggle('on', !!settings.autoTestBot);
+      btnBot.textContent = settings.autoTestBot ? 'BẬT' : 'TẮT';
+    }
   }
 
-  btnBot?.addEventListener('pointerdown', (ev) => {
+  btnBot?.addEventListener('click', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
     callbacks.onToggleBot?.();
     syncBotButton();
   });
 
-  btnDiag?.addEventListener('pointerdown', (ev) => {
+  btnDiag?.addEventListener('click', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
     const on = callbacks.onToggleDiag?.();
-    if (btnDiag) btnDiag.classList.toggle('bot-on', !!on);
+    if (btnDiag) {
+      btnDiag.classList.toggle('on', !!on);
+      btnDiag.textContent = on ? 'BẬT' : 'TẮT';
+    }
   });
 
   btnSfx?.addEventListener('pointerdown', (ev) => {
@@ -324,7 +331,7 @@ export function createMenuUi(settings, callbacks) {
       assetStatusEl.textContent = `Assets Loaded: ${loaded.join(', ')}`;
       assetStatusEl.style.color = '#00e676';
     } else {
-      assetStatusEl.textContent = 'Assets: Procedural PBR Ready (v14.3 Modular + P2P)';
+      assetStatusEl.textContent = 'Assets: Procedural PBR Ready (v15.0 Modular + P2P)';
     }
   }
 

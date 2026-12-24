@@ -40,6 +40,8 @@ export function createHudUi() {
     qbRows: document.getElementById('qb-rows'),
     radar: document.getElementById('proximity-radar'),
     timingTower: document.getElementById('timing-tower'),
+    ttHead: document.getElementById('tt-head'),
+    ttVsc: document.getElementById('tt-vsc'),
     ttRows: document.getElementById('tt-rows'),
     btnTower: document.getElementById('btn-tower'),
     itBrk: document.getElementById('it-brk'),
@@ -49,6 +51,11 @@ export function createHudUi() {
 
   const radarCtx = els.radar ? els.radar.getContext('2d') : null;
   let towerVisible = false;
+  els.ttHead?.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    els.timingTower?.classList.toggle('collapsed');
+  });
   els.btnTower?.addEventListener('pointerdown', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
@@ -330,6 +337,19 @@ export function createHudUi() {
       }
     }
 
+    if (els.ttVsc) {
+      const hasYellow = !!(raceState.yellowSectors && (raceState.yellowSectors[0] || raceState.yellowSectors[1] || raceState.yellowSectors[2]));
+      if (raceState.vscActive) {
+        els.ttVsc.style.display = 'inline-block';
+        els.ttVsc.textContent = 'VSC';
+      } else if (hasYellow) {
+        els.ttVsc.style.display = 'inline-block';
+        els.ttVsc.textContent = 'YEL';
+      } else {
+        els.ttVsc.style.display = 'none';
+      }
+    }
+
     if (towerVisible && els.ttRows && nowMs - lastTowerMs > 250) {
       lastTowerMs = nowMs;
       const leaderProg = standings[0]?.progress || 0;
@@ -342,7 +362,12 @@ export function createHudUi() {
           i === 0
             ? 'LDR'
             : `+${(((leaderProg - c.progress) * track.totalLength) / Math.max(45, Math.abs(c.speed))).toFixed(1)}s`;
-        html += `<div class="tt-row${c.controllerType === 'local' ? ' me' : ''}"><span class="tt-pos">${i + 1}</span><span class="tt-bar" style="background:${c.team.css}"></span><span class="tt-drv">${c.team.driver}</span><span class="tt-dot" style="background:${compCol}"></span><span class="tt-gap">${gapSec}</span></div>`;
+        const badge = c.inPitLane || c.pitState !== 'none'
+          ? '<span class="tt-badge pit">PIT</span>'
+          : c.drsActive
+          ? '<span class="tt-badge drs">DRS</span>'
+          : '';
+        html += `<div class="tt-row${c.controllerType === 'local' ? ' me' : ''}"><span class="tt-pos">${i + 1}</span><span class="tt-bar" style="background:${c.team.css || '#94a3b8'}"></span><span class="tt-drv">${c.team.driver}</span>${badge}<span class="tt-dot" style="background:${compCol}"></span><span class="tt-gap">${gapSec}</span></div>`;
       }
       els.ttRows.innerHTML = html;
     }

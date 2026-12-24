@@ -6,10 +6,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#07090e" />
-  <title>APEX F1 3D — Multi-Track PBR Sim (v14.3)</title>
-  <link rel="icon" type="image/png" href="./icon-192.png" />  <script type="module" crossorigin src="./assets/index-xHs7AcSd.js"></script>
+  <title>APEX F1 3D — Multi-Track PBR Sim (v15.0)</title>
+  <link rel="icon" type="image/png" href="./icon-192.png" />  <script type="module" crossorigin src="./assets/index-Bh4ZXlNI.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/three-DDB2he6P.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-U8NBAKH_.css">
+  <link rel="stylesheet" crossorigin href="./assets/index-yKT5jOWi.css">
 <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
 <body>
   <div id="stage">
@@ -62,7 +62,7 @@
           <button id="btn-pitlim" type="button" title="Pit Limiter (L)">L·PIT</button>
         </div>
         <div id="timing-tower" class="hud-glass" style="display:none;">
-          <div class="tt-head">TIMING TOWER</div>
+          <div id="tt-head" class="tt-head">TIMING TOWER <span id="tt-vsc" class="tt-vsc" style="display:none;">VSC</span></div>
           <div id="tt-rows"></div>
         </div>
         <div id="pit-limiter-badge">PIT LIMITER 80 KM/H</div>
@@ -104,8 +104,6 @@
           <button id="btn-tower" class="hud-btn" type="button" title="Bảng xếp hạng mini">TOP</button>
           <button id="btn-cam" class="hud-btn" type="button">T-CAM</button>
           <button id="btn-ctrl" class="hud-btn" type="button">TRƯỢT</button>
-          <button id="btn-bot" class="hud-btn" type="button">BOT</button>
-          <button id="btn-diag" class="hud-btn" type="button">DIAG</button>
           <button id="btn-sfx" class="hud-btn" type="button">SFX</button>
           <button id="btn-menu" class="hud-btn" type="button">MENU</button>
         </div>
@@ -203,7 +201,7 @@
     <div id="menu-overlay">
       <div class="menu-card">
         <div class="menu-header">
-          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v14.3 SIM</span></div>
+          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v15.0 SIM</span></div>
           <div class="menu-actions">
             <button id="btn-resume" class="resume-btn" type="button" style="display:none;">▶ TIẾP TỤC</button>
             <button id="btn-open-online" class="online-btn" type="button">🌐 CHƠI ONLINE</button>
@@ -289,9 +287,12 @@
               <div class="toggle-row"><span>Kiểm soát lực kéo (TC)</span><button id="tog-tc" class="toggle-btn on" type="button">BẬT</button></div>
               <div class="toggle-row"><span>Phanh tự động (Brake Assist)</span><button id="tog-ba" class="toggle-btn" type="button">TẮT</button></div>
               <div class="toggle-row"><span>Rung phản hồi (Haptics)</span><button id="tog-haptics" class="toggle-btn on" type="button">BẬT</button></div>
+              <div class="toggle-row"><span>Radio Kỹ sư (Engineer)</span><button id="tog-radio" class="toggle-btn on" type="button">BẬT</button></div>
+              <div class="toggle-row"><span>Lái tự động (BOT)</span><button id="btn-bot" class="toggle-btn" type="button">TẮT</button></div>
+              <div class="toggle-row"><span>Bảng chẩn đoán (DIAG)</span><button id="btn-diag" class="toggle-btn" type="button">TẮT</button></div>
             </div>
             <div class="kbd-hint">PC: <b>W/S</b> Ga/Phanh • <b>A/D</b> Lái • <b>Q/Z</b> Số +/- • <b>E</b> ERS • <b>R</b> DRS • <b>B</b> Nhìn sau • <b>L</b> Pit • <b>1-5</b> Lốp • <b>C</b> Cam</div>
-            <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready (v14.3 Online P2P)</div>
+            <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready (v15.0 Online P2P)</div>
           </div>
         </div>
       </div>

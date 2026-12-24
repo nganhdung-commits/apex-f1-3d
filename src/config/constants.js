@@ -69,18 +69,18 @@ export const CAR_SPEC = {
 };
 
 export const TEAMS = [
-  { id: 'apex', name: 'Apex GP', driver: 'YOU', color: 0xe10600, accent: 0xf8fafc, skill: 1 },
-  { id: 'rbr', name: 'Red Bull', driver: 'VER', color: 0x1e3b8a, accent: 0xfacc15, skill: 1.015 },
-  { id: 'fer', name: 'Ferrari', driver: 'LEC', color: 0xc80f2e, accent: 0xfef08a, skill: 1.005 },
-  { id: 'mcl', name: 'McLaren', driver: 'NOR', color: 0xf97316, accent: 0x111827, skill: 1.008 },
-  { id: 'mer', name: 'Mercedes', driver: 'HAM', color: 0x14b8a6, accent: 0xe2e8f0, skill: 0.998 },
-  { id: 'ast', name: 'Aston Martin', driver: 'ALO', color: 0x047857, accent: 0xa3e635, skill: 0.985 },
-  { id: 'alp', name: 'Alpine', driver: 'GAS', color: 0x2563eb, accent: 0xf472b6, skill: 0.975 },
-  { id: 'wil', name: 'Williams', driver: 'ALB', color: 0x0284c7, accent: 0x38bdf8, skill: 0.97 },
-  { id: 'rb', name: 'VCARB', driver: 'TSU', color: 0x1d4ed8, accent: 0xf8fafc, skill: 0.968 },
-  { id: 'haa', name: 'Haas', driver: 'HUL', color: 0xe2e8f0, accent: 0xdc2626, skill: 0.962 },
-  { id: 'sau', name: 'Kick Sauber', driver: 'BOT', color: 0x22c55e, accent: 0x111827, skill: 0.958 },
-  { id: 'and', name: 'Andretti GP', driver: 'COL', color: 0x9333ea, accent: 0xf8fafc, skill: 0.954 },
+  { id: 'apex', name: 'Apex GP', driver: 'YOU', color: 0xe10600, css: '#e10600', accent: 0xf8fafc, skill: 1 },
+  { id: 'rbr', name: 'Red Bull', driver: 'VER', color: 0x1e3b8a, css: '#1e3b8a', accent: 0xfacc15, skill: 1.015 },
+  { id: 'fer', name: 'Ferrari', driver: 'LEC', color: 0xc80f2e, css: '#c80f2e', accent: 0xfef08a, skill: 1.005 },
+  { id: 'mcl', name: 'McLaren', driver: 'NOR', color: 0xf97316, css: '#f97316', accent: 0x111827, skill: 1.008 },
+  { id: 'mer', name: 'Mercedes', driver: 'HAM', color: 0x14b8a6, css: '#14b8a6', accent: 0xe2e8f0, skill: 0.998 },
+  { id: 'ast', name: 'Aston Martin', driver: 'ALO', color: 0x047857, css: '#047857', accent: 0xa3e635, skill: 0.985 },
+  { id: 'alp', name: 'Alpine', driver: 'GAS', color: 0x2563eb, css: '#2563eb', accent: 0xf472b6, skill: 0.975 },
+  { id: 'wil', name: 'Williams', driver: 'ALB', color: 0x0284c7, css: '#0284c7', accent: 0x38bdf8, skill: 0.97 },
+  { id: 'rb', name: 'VCARB', driver: 'TSU', color: 0x1d4ed8, css: '#1d4ed8', accent: 0xf8fafc, skill: 0.968 },
+  { id: 'haa', name: 'Haas', driver: 'HUL', color: 0xe2e8f0, css: '#e2e8f0', accent: 0xdc2626, skill: 0.962 },
+  { id: 'sau', name: 'Kick Sauber', driver: 'BOT', color: 0x22c55e, css: '#22c55e', accent: 0x111827, skill: 0.958 },
+  { id: 'and', name: 'Andretti GP', driver: 'COL', color: 0x9333ea, css: '#9333ea', accent: 0xf8fafc, skill: 0.954 },
 ];
 
 export const APEX_GP_TRACK = {

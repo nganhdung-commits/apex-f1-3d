@@ -585,7 +585,7 @@ async function bootstrap() {
     getState: () => {
       const m = raceMgr.getLocalCar();
       return {
-        version: 'v15.1',
+        version: 'v15.1.1',
         trackId: track.id,
         trackName: track.name,
         trackType: track.type,

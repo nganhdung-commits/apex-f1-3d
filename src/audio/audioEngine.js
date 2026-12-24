@@ -10,6 +10,7 @@ export function createAudioEngine() {
   let lpFilter = null;
   let engGain = null;
   let whineGain = null;
+  let skidFilter = null;
   let skidGain = null;
   let windFilter = null;
   let windGain = null;
@@ -178,7 +179,7 @@ export function createAudioEngine() {
       noiseSrc.buffer = noiseBuf;
       noiseSrc.loop = true;
 
-      const skidFilter = ctx.createBiquadFilter();
+      skidFilter = ctx.createBiquadFilter();
       skidFilter.type = 'bandpass';
       skidFilter.frequency.value = 1750;
       skidFilter.Q.value = 5.5;
@@ -296,125 +297,133 @@ export function createAudioEngine() {
 
   function update(rpm, throttle, slipRatio, kerbDepth, speed, active, extra = {}) {
     if (!ctx || !engGain || ctx.state !== 'running') return;
-    const now = ctx.currentTime;
-    if (!Number.isFinite(now)) return;
+    try {
+      const now = ctx.currentTime;
+      if (!Number.isFinite(now)) return;
 
-    if (!active) {
-      setTarget(engGain.gain, 0, now, 0.06);
-      setTarget(whineGain.gain, 0, now, 0.06);
-      setTarget(skidGain.gain, 0, now, 0.05);
-      setTarget(kerbGain.gain, 0, now, 0.05);
-      if (windGain) setTarget(windGain.gain, 0, now, 0.05);
-      if (gravelGain) setTarget(gravelGain.gain, 0, now, 0.05);
-      return;
+      if (!active) {
+        setTarget(engGain.gain, 0, now, 0.06);
+        if (whineGain) setTarget(whineGain.gain, 0, now, 0.06);
+        if (skidGain) setTarget(skidGain.gain, 0, now, 0.05);
+        if (kerbGain) setTarget(kerbGain.gain, 0, now, 0.05);
+        if (windGain) setTarget(windGain.gain, 0, now, 0.05);
+        if (gravelGain) setTarget(gravelGain.gain, 0, now, 0.05);
+        return;
+      }
+
+      const safeRpm = Number.isFinite(rpm) ? rpm : 4200;
+      const safeThr = Number.isFinite(throttle) ? Math.max(0, Math.min(1, throttle)) : 0;
+      const safeSlip = Number.isFinite(slipRatio) ? Math.max(0, slipRatio) : 0;
+      const safeSpd = Number.isFinite(speed) ? Math.max(0, speed) : 0;
+
+      const rpmNorm = Math.max(0, Math.min(1, (safeRpm - 3500) / 11500));
+      const isV10 = enginePreset === 'v10';
+      const baseFreq = isV10 ? 92 + rpmNorm * 495 : 68 + rpmNorm * 355;
+
+      if (osc1) setTarget(osc1.frequency, baseFreq, now, 0.025);
+      if (osc2) setTarget(osc2.frequency, baseFreq * (isV10 ? 1.667 : 1.502), now, 0.025);
+      if (osc3) setTarget(osc3.frequency, baseFreq * (isV10 ? 2.5 : 2.0), now, 0.025);
+      if (bpFilter) setTarget(bpFilter.frequency, (isV10 ? 420 : 280) + rpmNorm * (isV10 ? 1950 : 1450) + safeThr * 280, now, 0.03);
+      if (lpFilter) setTarget(lpFilter.frequency, isV10 ? 3400 : 2200, now, 0.05);
+      setTarget(engGain.gain, (isV10 ? 0.16 : 0.18) + safeThr * 0.25 + rpmNorm * 0.1, now, 0.035);
+
+      const ersBoost = extra.ersActive ? 1.35 : 1.0;
+      if (oscWhine) setTarget(oscWhine.frequency, (isV10 ? 1200 : 950) + rpmNorm * 2600 * ersBoost, now, 0.04);
+      const whineVol = (isV10 ? 0.018 : 0.055) * (extra.ersActive ? 1.6 : 1.0) * safeThr * rpmNorm;
+      if (whineGain) setTarget(whineGain.gain, whineVol, now, 0.05);
+
+      const skidVol = safeSlip > 0.2 && safeSpd > 10 ? Math.min(0.32, (safeSlip - 0.2) * 0.72) : 0;
+      if (skidFilter && skidVol > 0.01) {
+        setTarget(skidFilter.frequency, 1150 + Math.min(900, safeSlip * 1200), now, 0.03);
+      }
+      if (skidGain) setTarget(skidGain.gain, skidVol, now, 0.03);
+
+      if (windGain && windFilter) {
+        const spdNorm = Math.min(1, safeSpd / 95);
+        const highRush = safeSpd > 77.8 ? Math.min(1, (safeSpd - 77.8) / 16) * 0.09 : 0;
+        const drsMult = extra.drsActive ? 1.55 : 1.0;
+        setTarget(windFilter.frequency, 360 + spdNorm * 820 + (extra.drsActive ? 360 : 0), now, 0.05);
+        setTarget(windGain.gain, Math.pow(spdNorm, 1.5) * 0.14 * drsMult + highRush, now, 0.05);
+      }
+
+      if (gravelGain) {
+        const spdNorm = Math.min(1, safeSpd / 65);
+        const gravVol = extra.offTrack ? Math.min(0.22, spdNorm * 0.22) : extra.isRain ? Math.min(0.11, spdNorm * 0.11) : 0;
+        setTarget(gravelGain.gain, gravVol, now, 0.05);
+      }
+
+      const kDepth = typeof kerbDepth === 'number' ? kerbDepth : kerbDepth ? 1 : 0;
+      if (kerbOsc && kerbFilter) {
+        setTarget(kerbOsc.frequency, Math.max(18, Math.min(165, safeSpd / 0.52)), now, 0.02);
+        setTarget(kerbFilter.frequency, 150 + Math.min(260, safeSpd * 3.2), now, 0.025);
+      }
+      const kerbVol = kDepth > 0.02 && safeSpd > 4 ? Math.min(0.32, (0.065 + safeSpd * 0.0045) * kDepth) : 0;
+      if (kerbGain) setTarget(kerbGain.gain, kerbVol, now, 0.02);
+    } catch {
+      // Never let a Web Audio edge case abort the render/HUD loop
     }
-
-    const safeRpm = Number.isFinite(rpm) ? rpm : 4200;
-    const safeThr = Number.isFinite(throttle) ? Math.max(0, Math.min(1, throttle)) : 0;
-    const safeSlip = Number.isFinite(slipRatio) ? Math.max(0, slipRatio) : 0;
-    const safeSpd = Number.isFinite(speed) ? Math.max(0, speed) : 0;
-
-    const rpmNorm = Math.max(0, Math.min(1, (safeRpm - 3500) / 11500));
-    const isV10 = enginePreset === 'v10';
-    const baseFreq = isV10 ? 92 + rpmNorm * 495 : 68 + rpmNorm * 355;
-
-    setTarget(osc1.frequency, baseFreq, now, 0.025);
-    setTarget(osc2.frequency, baseFreq * (isV10 ? 1.667 : 1.502), now, 0.025);
-    if (osc3) setTarget(osc3.frequency, baseFreq * (isV10 ? 2.5 : 2.0), now, 0.025);
-    setTarget(bpFilter.frequency, (isV10 ? 420 : 280) + rpmNorm * (isV10 ? 1950 : 1450) + safeThr * 280, now, 0.03);
-    if (lpFilter) setTarget(lpFilter.frequency, isV10 ? 3400 : 2200, now, 0.05);
-    setTarget(engGain.gain, (isV10 ? 0.16 : 0.18) + safeThr * 0.25 + rpmNorm * 0.1, now, 0.035);
-
-    const ersBoost = extra.ersActive ? 1.35 : 1.0;
-    setTarget(oscWhine.frequency, (isV10 ? 1200 : 950) + rpmNorm * 2600 * ersBoost, now, 0.04);
-    const whineVol = (isV10 ? 0.018 : 0.055) * (extra.ersActive ? 1.6 : 1.0) * safeThr * rpmNorm;
-    setTarget(whineGain.gain, whineVol, now, 0.05);
-
-    const skidVol = safeSlip > 0.2 && safeSpd > 10 ? Math.min(0.32, (safeSlip - 0.2) * 0.72) : 0;
-    if (skidFilter && skidVol > 0.01) {
-      setTarget(skidFilter.frequency, 1150 + Math.min(900, safeSlip * 1200), now, 0.03);
-    }
-    setTarget(skidGain.gain, skidVol, now, 0.03);
-
-    if (windGain && windFilter) {
-      const spdNorm = Math.min(1, safeSpd / 95);
-      const highRush = safeSpd > 77.8 ? Math.min(1, (safeSpd - 77.8) / 16) * 0.09 : 0;
-      const drsMult = extra.drsActive ? 1.55 : 1.0;
-      setTarget(windFilter.frequency, 360 + spdNorm * 820 + (extra.drsActive ? 360 : 0), now, 0.05);
-      setTarget(windGain.gain, Math.pow(spdNorm, 1.5) * 0.14 * drsMult + highRush, now, 0.05);
-    }
-
-    if (gravelGain) {
-      const spdNorm = Math.min(1, safeSpd / 65);
-      const gravVol = extra.offTrack ? Math.min(0.22, spdNorm * 0.22) : extra.isRain ? Math.min(0.11, spdNorm * 0.11) : 0;
-      setTarget(gravelGain.gain, gravVol, now, 0.05);
-    }
-
-    const kDepth = typeof kerbDepth === 'number' ? kerbDepth : kerbDepth ? 1 : 0;
-    if (kerbOsc && kerbFilter) {
-      setTarget(kerbOsc.frequency, Math.max(18, Math.min(165, safeSpd / 0.52)), now, 0.02);
-      setTarget(kerbFilter.frequency, 150 + Math.min(260, safeSpd * 3.2), now, 0.025);
-    }
-    const kerbVol = kDepth > 0.02 && safeSpd > 4 ? Math.min(0.32, (0.065 + safeSpd * 0.0045) * kDepth) : 0;
-    setTarget(kerbGain.gain, kerbVol, now, 0.02);
   }
 
   function updateSpatialAi(localCar, cars) {
     if (!ctx || !aiVoices.length || ctx.state !== 'running' || !localCar || !cars) return;
-    const now = ctx.currentTime;
-    if (!Number.isFinite(now)) return;
+    try {
+      const now = ctx.currentTime;
+      if (!Number.isFinite(now)) return;
 
-    const rightX = Math.cos(localCar.heading);
-    const rightZ = -Math.sin(localCar.heading);
+      const rightX = Math.cos(localCar.heading);
+      const rightZ = -Math.sin(localCar.heading);
 
-    // Zero-GC top-3 nearest active AI cars within 65m
-    let c0 = null, d0 = 4225, dx0 = 0, dz0 = 0;
-    let c1 = null, d1 = 4225, dx1 = 0, dz1 = 0;
-    let c2 = null, d2 = 4225, dx2 = 0, dz2 = 0;
+      // Zero-GC top-3 nearest active AI cars within 65m
+      let c0 = null, d0 = 4225, dx0 = 0, dz0 = 0;
+      let c1 = null, d1 = 4225, dx1 = 0, dz1 = 0;
+      let c2 = null, d2 = 4225, dx2 = 0, dz2 = 0;
 
-    for (let i = 0; i < cars.length; i++) {
-      const c = cars[i];
-      if (!c.active || c === localCar || c.pitState === 'servicing') continue;
-      const dx = c.x - localCar.x;
-      const dz = c.z - localCar.z;
-      const dist2 = dx * dx + dz * dz;
-      if (dist2 > 4225 || dist2 < 0.01) continue;
-      if (dist2 < d0) {
-        c2 = c1; d2 = d1; dx2 = dx1; dz2 = dz1;
-        c1 = c0; d1 = d0; dx1 = dx0; dz1 = dz0;
-        c0 = c; d0 = dist2; dx0 = dx; dz0 = dz;
-      } else if (dist2 < d1) {
-        c2 = c1; d2 = d1; dx2 = dx1; dz2 = dz1;
-        c1 = c; d1 = dist2; dx1 = dx; dz1 = dz;
-      } else if (dist2 < d2) {
-        c2 = c; d2 = dist2; dx2 = dx; dz2 = dz;
+      for (let i = 0; i < cars.length; i++) {
+        const c = cars[i];
+        if (!c.active || c === localCar || c.pitState === 'servicing') continue;
+        const dx = c.x - localCar.x;
+        const dz = c.z - localCar.z;
+        const dist2 = dx * dx + dz * dz;
+        if (dist2 > 4225 || dist2 < 0.01) continue;
+        if (dist2 < d0) {
+          c2 = c1; d2 = d1; dx2 = dx1; dz2 = dz1;
+          c1 = c0; d1 = d0; dx1 = dx0; dz1 = dz0;
+          c0 = c; d0 = dist2; dx0 = dx; dz0 = dz;
+        } else if (dist2 < d1) {
+          c2 = c1; d2 = d1; dx2 = dx1; dz2 = dz1;
+          c1 = c; d1 = dist2; dx1 = dx; dz1 = dz;
+        } else if (dist2 < d2) {
+          c2 = c; d2 = dist2; dx2 = dx; dz2 = dz;
+        }
       }
-    }
 
-    const isV10 = enginePreset === 'v10';
-    for (let slot = 0; slot < aiVoices.length; slot++) {
-      const v = aiVoices[slot];
-      const c = slot === 0 ? c0 : slot === 1 ? c1 : c2;
-      if (!c) {
-        setTarget(v.gain.gain, 0, now, 0.06);
-        continue;
+      const isV10 = enginePreset === 'v10';
+      for (let slot = 0; slot < aiVoices.length; slot++) {
+        const v = aiVoices[slot];
+        const c = slot === 0 ? c0 : slot === 1 ? c1 : c2;
+        if (!c) {
+          setTarget(v.gain.gain, 0, now, 0.06);
+          continue;
+        }
+        const dx = slot === 0 ? dx0 : slot === 1 ? dx1 : dx2;
+        const dz = slot === 0 ? dz0 : slot === 1 ? dz1 : dz2;
+        const dist = Math.sqrt(slot === 0 ? d0 : slot === 1 ? d1 : d2);
+        const pan = Math.max(-0.95, Math.min(0.95, ((dx * rightX + dz * rightZ) / Math.max(4, dist)) * 1.1));
+        const relVx = (localCar.vx - c.vx) * (dx / dist);
+        const relVz = (localCar.vz - c.vz) * (dz / dist);
+        const radialSpeed = relVx + relVz;
+        const doppler = Math.max(0.78, Math.min(1.28, 1 + radialSpeed / 340));
+        const rpmNorm = Math.max(0, Math.min(1, ((c.rpm || 6000) - 3500) / 11500));
+        const freq = ((isV10 ? 95 : 72) + rpmNorm * (isV10 ? 440 : 320)) * doppler;
+        const vol = Math.min(0.14, (1 / (1 + dist * 0.095)) * 0.16);
+
+        setTarget(v.osc.frequency, freq, now, 0.03);
+        setTarget(v.filt.frequency, Math.max(450, 1500 - dist * 16), now, 0.04);
+        setTarget(v.gain.gain, vol, now, 0.04);
+        if (v.panner) setTarget(v.panner.pan, pan, now, 0.04);
       }
-      const dx = slot === 0 ? dx0 : slot === 1 ? dx1 : dx2;
-      const dz = slot === 0 ? dz0 : slot === 1 ? dz1 : dz2;
-      const dist = Math.sqrt(slot === 0 ? d0 : slot === 1 ? d1 : d2);
-      const pan = Math.max(-0.95, Math.min(0.95, ((dx * rightX + dz * rightZ) / Math.max(4, dist)) * 1.1));
-      const relVx = (localCar.vx - c.vx) * (dx / dist);
-      const relVz = (localCar.vz - c.vz) * (dz / dist);
-      const radialSpeed = relVx + relVz;
-      const doppler = Math.max(0.78, Math.min(1.28, 1 + radialSpeed / 340));
-      const rpmNorm = Math.max(0, Math.min(1, ((c.rpm || 6000) - 3500) / 11500));
-      const freq = ((isV10 ? 95 : 72) + rpmNorm * (isV10 ? 440 : 320)) * doppler;
-      const vol = Math.min(0.14, (1 / (1 + dist * 0.095)) * 0.16);
-
-      setTarget(v.osc.frequency, freq, now, 0.03);
-      setTarget(v.filt.frequency, Math.max(450, 1500 - dist * 16), now, 0.04);
-      setTarget(v.gain.gain, vol, now, 0.04);
-      if (v.panner) setTarget(v.panner.pan, pan, now, 0.04);
+    } catch {
+      // Never let a Web Audio edge case abort the render/HUD loop
     }
   }
 

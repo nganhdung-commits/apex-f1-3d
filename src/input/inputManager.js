@@ -240,47 +240,95 @@ export function createInputManager(callbacks) {
   }
 
   const tiltBar = document.getElementById('tilt-bar');
-  window.addEventListener('deviceorientation', (ev) => {
-    const beta = ev.beta != null ? ev.beta : 0;
-    const gamma = ev.gamma != null ? ev.gamma : 0;
+  const DEG_TO_RAD = Math.PI / 180;
+  const GYRO_FULL_LOCK_RAD = 32 * DEG_TO_RAD;
+  const GYRO_ALPHA = 0.22;
+  let filteredTiltRad = 0;
+  let gyroPermGranted = false;
+
+  function onDeviceMotion(ev) {
+    const g = ev.accelerationIncludingGravity;
+    if (!g || g.x == null || g.y == null || g.z == null) return;
+    const ax = g.x;
+    const ay = g.y;
+    const az = g.z;
     const angle = getScreenAngle();
+    const isForceLand = !!stageEl?.classList.contains('force-landscape');
 
-    let raw = 0;
-    if (angle === 90) raw = beta;
-    else if (angle === -90 || angle === 270) raw = -beta;
-    else if (angle === 180) raw = -gamma;
-    else raw = stageEl?.classList.contains('force-landscape') ? -beta : gamma;
+    // Determine lateral, forward, and up gravity components for current orientation
+    let gLat = 0;
+    let gFwd = 0;
+    let gUp = az;
+    if (angle === 90) {
+      gLat = ay;
+      gFwd = -ax;
+    } else if (angle === -90 || angle === 270) {
+      gLat = -ay;
+      gFwd = ax;
+    } else if (angle === 180) {
+      gLat = -ax;
+      gFwd = -ay;
+    } else if (isForceLand) {
+      // Portrait locked screen rotated 90deg clockwise into virtual landscape
+      gLat = -ay;
+      gFwd = ax;
+    } else {
+      gLat = ax;
+      gFwd = ay;
+    }
 
-    lastRawGyro = raw;
+    const tiltRad = Math.atan2(gLat, Math.hypot(gFwd, gUp));
+    if (!Number.isFinite(tiltRad)) return;
+    filteredTiltRad += (tiltRad - filteredTiltRad) * GYRO_ALPHA;
+    lastRawGyro = filteredTiltRad;
+
     if (state.controlMode !== 'gyro') return;
     if (!state.gyroCalibrated) {
-      state.gyroZero = raw;
+      state.gyroZero = filteredTiltRad;
       state.gyroCalibrated = true;
     }
 
-    const rel = raw - state.gyroZero;
-    const norm = Math.max(-1, Math.min(1, rel / 28));
-    const dz = Math.abs(norm) < 0.04 ? 0 : (norm - Math.sign(norm) * 0.04) / 0.96;
-    state.gyroSteer = Math.sign(dz) * Math.pow(Math.abs(dz), 1.15);
+    const rel = filteredTiltRad - state.gyroZero;
+    const norm = Math.max(-1, Math.min(1, rel / GYRO_FULL_LOCK_RAD));
+    const dz = Math.abs(norm) < 0.06 ? 0 : (norm - Math.sign(norm) * 0.06) / 0.94;
+    state.gyroSteer = Math.sign(dz) * Math.pow(Math.abs(dz), 1.25);
     if (tiltBar) {
       tiltBar.style.left = `${50 + state.gyroSteer * 42}%`;
     }
-  });
+  }
+
+  window.addEventListener('devicemotion', onDeviceMotion, { passive: true });
 
   window.addEventListener('orientationchange', () => {
     state.gyroCalibrated = false;
   });
 
   async function requestGyroPermission() {
-    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      try {
-        const res = await DeviceOrientationEvent.requestPermission();
-        return res === 'granted' ? 'granted' : 'denied';
-      } catch {
-        return 'denied';
-      }
+    if (gyroPermGranted) return 'granted';
+    const hasMotionReq = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
+    const hasOrientReq = typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function';
+    if (!hasMotionReq && !hasOrientReq) {
+      gyroPermGranted = true;
+      return 'granted';
     }
-    return 'granted';
+    try {
+      const checks = [];
+      if (hasMotionReq) checks.push(DeviceMotionEvent.requestPermission());
+      if (hasOrientReq) checks.push(DeviceOrientationEvent.requestPermission());
+      const results = await Promise.allSettled(checks);
+      const granted = results.some((r) => r.status === 'fulfilled' && r.value === 'granted');
+      if (granted) {
+        gyroPermGranted = true;
+        return 'granted';
+      }
+      return 'denied';
+    } catch {
+      return 'denied';
+    }
+  }
+
+  function hasGyroPermission() {
+    return gyroPermGranted;
   }
 
   function calibrateGyro() {
@@ -297,10 +345,12 @@ export function createInputManager(callbacks) {
     }
     const sPad = document.getElementById('steer-slider-pad');
     const bPad = document.getElementById('steer-buttons-pad');
+    const gyroRow = document.getElementById('gyro-row');
     const tInd = document.getElementById('tilt-indicator');
     const calBtn = document.getElementById('btn-gyro-cal');
     if (sPad) sPad.style.display = mode === 'slider' ? 'flex' : 'none';
     if (bPad) bPad.style.display = mode === 'buttons' ? 'flex' : 'none';
+    if (gyroRow) gyroRow.style.display = mode === 'gyro' ? 'flex' : 'none';
     if (tInd) tInd.style.display = mode === 'gyro' ? 'block' : 'none';
     if (calBtn) calBtn.style.display = mode === 'gyro' ? 'inline-flex' : 'none';
   }
@@ -420,6 +470,7 @@ export function createInputManager(callbacks) {
     sample,
     setControlMode,
     requestGyroPermission,
+    hasGyroPermission,
     calibrateGyro,
     resetTouch,
     getActivePointerCount,

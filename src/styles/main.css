@@ -390,23 +390,30 @@ html,body {
   touch-action:none
 }
 #quick-btns {
-  display:flex;
+  display:grid;
+  grid-auto-flow:column;
+  grid-auto-columns:56px;
   gap:4px;
-  flex-wrap:nowrap;
-  touch-action:none
+  touch-action:manipulation
 }
 .hud-btn {
+  width:100%;
+  box-sizing:border-box;
   min-height:32px;
   background:var(--f1-panel);
   border:1px solid var(--f1-border);
   color:#fff;
   font-size:10px;
   font-weight:800;
-  padding:5px 9px;
+  padding:5px 4px;
   border-radius:7px;
   cursor:pointer;
+  text-align:center;
   white-space:nowrap;
-  touch-action:none
+  overflow:hidden;
+  text-overflow:clip;
+  touch-action:manipulation;
+  -webkit-tap-highlight-color:transparent
 }
 .hud-btn.bot-on {
   background:#00e5ff47;
@@ -1030,12 +1037,13 @@ html,body {
     font-size:8px
   }
   #quick-btns {
+    grid-auto-columns:52px;
     gap:3px
   }
   .hud-btn {
     min-height:28px;
     font-size:8.5px;
-    padding:4px 6px
+    padding:4px 2px
   }
   #fps-tag {
     font-size:8px;
@@ -1596,14 +1604,15 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
   font-size:8px
 }
 #stage.force-landscape #quick-btns {
-  flex-wrap:nowrap;
+  display:grid;
+  grid-template-columns:repeat(4,54px);
   max-width:none;
   gap:3px
 }
 #stage.force-landscape .hud-btn {
   min-height:28px;
   font-size:8.5px;
-  padding:4px 6px
+  padding:4px 2px
 }
 #stage.force-landscape #fps-tag {
   font-size:8px;
@@ -2282,17 +2291,40 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
   }
 }
 
-/* Force-landscape adjustments */
+/* Force-landscape fixed CSS Grid so buttons never jump rows or shift */
 #stage.force-landscape #quick-btns {
+  display: grid;
+  grid-template-columns: repeat(4, 54px);
+  grid-auto-flow: row;
   gap: 3px;
-  max-width: 56%;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  max-width: none;
+  justify-content: end;
 }
 #stage.force-landscape #quick-btns .hud-btn {
-  padding: 3px 5px;
+  width: 54px;
+  padding: 3px 2px;
   font-size: 8.5px;
   min-height: 24px;
+}
+#gyro-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gyro-cal-btn {
+  width: auto !important;
+  min-width: 58px;
+  padding: 6px 10px !important;
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #38bdf8;
+}
+/* Compact bottom dash in COCKPIT mode so steering wheel OLED stays unobstructed */
+#stage.cockpit-mode #hud-dash {
+  bottom: 2px;
+  padding: 3px 10px;
+  transform: translate(-50%) scale(0.76);
+  transform-origin: bottom center;
+  opacity: 0.88;
 }
 #stage.force-landscape #timing-tower {
   max-height: 104px;

@@ -50,7 +50,9 @@ export function createHudUi() {
   };
 
   const radarCtx = els.radar ? els.radar.getContext('2d') : null;
-  let towerVisible = false;
+  let towerVisible = window.innerWidth >= 1024;
+  if (els.timingTower) els.timingTower.style.display = towerVisible ? 'block' : 'none';
+  if (els.btnTower) els.btnTower.classList.toggle('bot-on', towerVisible);
   els.ttHead?.addEventListener('pointerdown', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
@@ -353,7 +355,8 @@ export function createHudUi() {
     if (towerVisible && els.ttRows && nowMs - lastTowerMs > 250) {
       lastTowerMs = nowMs;
       const leaderProg = standings[0]?.progress || 0;
-      const count = Math.min(8, standings.length);
+      const maxRows = window.innerWidth >= 1024 ? 5 : 8;
+      const count = Math.min(maxRows, standings.length);
       let html = '';
       for (let i = 0; i < count; i++) {
         const c = standings[i];
@@ -374,17 +377,21 @@ export function createHudUi() {
 
     if (els.qualiBoard) {
       const showQuali = raceState.sessionMode === 'quali' && raceState.phase === 'racing';
-      els.qualiBoard.style.display = showQuali ? 'block' : 'none';
-      if (showQuali && els.qbRows && nowMs - lastQualiMs > 400) {
-        lastQualiMs = nowMs;
-        let html = '';
-        const count = Math.min(5, standings.length);
-        for (let i = 0; i < count; i++) {
-          const c = standings[i];
-          const tStr = c.bestLap > 0 ? formatLapTime(c.bestLap) : '--:--.---';
-          html += `<div class="qb-row${c.controllerType === 'local' ? ' me' : ''}"><span>P${i + 1} ${c.team.driver}</span><span>${tStr}</span></div>`;
+      if (!showQuali) {
+        els.qualiBoard.style.display = 'none';
+      } else {
+        els.qualiBoard.style.display = 'block';
+        if (els.qbRows && nowMs - lastQualiMs > 400) {
+          lastQualiMs = nowMs;
+          let html = '';
+          const count = Math.min(5, standings.length);
+          for (let i = 0; i < count; i++) {
+            const c = standings[i];
+            const tStr = c.bestLap > 0 ? formatLapTime(c.bestLap) : '--:--.---';
+            html += `<div class="qb-row${c.controllerType === 'local' ? ' me' : ''}"><span>P${i + 1} ${c.team.driver}</span><span>${tStr}</span></div>`;
+          }
+          els.qbRows.innerHTML = html;
         }
-        els.qbRows.innerHTML = html;
       }
     }
   }

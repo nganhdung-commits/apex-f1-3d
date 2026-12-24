@@ -50,8 +50,12 @@ async function bootstrap() {
     onlineCollisionMode: 'normal',
   };
 
+  let lastHapticMs = 0;
   function triggerHaptic(pattern) {
     if (!settings.haptics) return;
+    const nowMs = performance.now();
+    if (nowMs - lastHapticMs < 80) return;
+    lastHapticMs = nowMs;
     try {
       navigator.vibrate?.(pattern);
     } catch {
@@ -325,6 +329,9 @@ async function bootstrap() {
     onRequestGyroPermission() {
       return input.requestGyroPermission();
     },
+    hasGyroPermission() {
+      return input.hasGyroPermission?.() ?? false;
+    },
     onGyroDenied() {
       hud.showBanner('CẦN CẤP QUYỀN CẢM BIẾN (MOTION & ORIENTATION) TRÊN SAFARI/iOS!', 3.2, '#ff3b30');
     },
@@ -578,7 +585,7 @@ async function bootstrap() {
     getState: () => {
       const m = raceMgr.getLocalCar();
       return {
-        version: 'v15.0',
+        version: 'v15.1',
         trackId: track.id,
         trackName: track.name,
         trackType: track.type,
@@ -1392,6 +1399,7 @@ async function bootstrap() {
     const localCar = raceMgr.getLocalCar();
     const isWetOrNight = settings.theme === 'night' || settings.theme === 'rain';
     const camMode = camRig.getMode();
+    if (stageEl) stageEl.classList.toggle('cockpit-mode', camMode === 1 && raceState.phase !== 'menu');
     updateCarLodAndShadows(localCar);
     for (let i = 0; i < cars.length; i++) {
       if (cars[i].active) cars[i].updateVisuals(camMode, nowMs, cars, isWetOrNight);
@@ -1410,18 +1418,31 @@ async function bootstrap() {
         );
       }
       scenery.particles.update(clampedDt, camRig.camera.quaternion);
-      scenery.updatePitCrew(localCar.pitState === 'servicing', nowMs * 0.001);
+      const nearPit =
+        localCar.inPitLane ||
+        localCar.pitState !== 'none' ||
+        (track.pitBoxPt && Math.hypot(localCar.x - track.pitBoxPt.x, localCar.z - track.pitBoxPt.z) < 70);
+      scenery.updatePitCrew(localCar.pitState === 'servicing', nowMs * 0.001, nearPit);
+      scenery.updateFlagPanels?.(raceState.yellowSectors, raceState.vscActive);
       scenery.updateAmbient?.(nowMs * 0.001);
     }
     scenery.updateDynamicLights?.(localCar, (settings.theme === 'night' || settings.theme === 'rain') && settings.quality !== 'low');
     env.update(localCar, clampedDt);
+    if (raceState.phase === 'countdown') {
+      raceState._cdSweepSec = (raceState._cdSweepSec || 0) + clampedDt;
+    } else {
+      raceState._cdSweepSec = 0;
+    }
     if (raceState.phase === 'menu') {
       camRig.updateShowroom(localCar, clampedDt);
+    } else if (raceState.phase === 'countdown' && !settings.autoTestBot && raceState._cdSweepSec < 1.5 && camMode !== 1) {
+      camRig.updateCountdownSweep?.(localCar, raceState._cdSweepSec, clampedDt);
     } else {
       camRig.update(localCar, clampedDt, input.state.lookBack);
     }
 
     if (simActive) {
+      if (localCar.onCurb && localCar.speed > 18) triggerHaptic(8);
       audio.update(localCar.rpm, localCar.inThrottle, localCar.slipRatio, localCar.onCurb ? localCar.kerbDepth || 0.5 : 0, localCar.speed, true, {
         drsActive: localCar.drsActive,
         offTrack: localCar.offTrack,

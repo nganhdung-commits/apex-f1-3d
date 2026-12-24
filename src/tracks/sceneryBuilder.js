@@ -16,7 +16,98 @@ function createSignTexture(text, bg = '#f8fafc', fg = '#0f172a', border = '#e106
   ctx.font = `900 ${fontSize}px sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 128, 58);
+  ctx.fillText(text, 128, 58, 224);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createPitGarageTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#181e29';
+  ctx.fillRect(0, 0, 1024, 256);
+
+  const teams = [
+    { name: 'APEX GP', col: '#e10600' },
+    { name: 'RED BULL', col: '#1e3b8a' },
+    { name: 'FERRARI', col: '#c80f2e' },
+    { name: 'McLAREN', col: '#f97316' },
+    { name: 'MERCEDES', col: '#14b8a6' },
+    { name: 'ASTON', col: '#047857' },
+    { name: 'ALPINE', col: '#2563eb' },
+    { name: 'WILLIAMS', col: '#0284c7' },
+    { name: 'VCARB', col: '#1d4ed8' },
+    { name: 'HAAS', col: '#dc2626' },
+  ];
+
+  // Upper glass hospitality floor strip
+  ctx.fillStyle = '#0f2840';
+  ctx.fillRect(0, 0, 1024, 58);
+  ctx.fillStyle = 'rgba(125, 211, 252, 0.25)';
+  for (let x = 8; x < 1024; x += 64) {
+    ctx.fillRect(x, 8, 50, 42);
+  }
+
+  const bayW = 1024 / 10;
+  teams.forEach((t, i) => {
+    const x = i * bayW;
+    // Dividing concrete pillar
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(x, 58, 7, 198);
+    // Team header fascia sign
+    ctx.fillStyle = t.col;
+    ctx.fillRect(x + 7, 60, bayW - 9, 28);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '900 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(t.name, x + 7 + (bayW - 9) * 0.5, 74, bayW - 14);
+    // Recessed roller shutter door
+    ctx.fillStyle = '#0b1019';
+    ctx.fillRect(x + 11, 94, bayW - 17, 158);
+    ctx.fillStyle = '#1e293b';
+    for (let y = 100; y < 248; y += 10) {
+      ctx.fillRect(x + 13, y, bayW - 21, 5);
+    }
+    // Overhead garage LED bar
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillRect(x + 16, 91, bayW - 27, 4);
+  });
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function createSponsorBoardTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const panels = [
+    { txt: 'APEX OIL', bg: '#e10600', fg: '#ffffff' },
+    { txt: 'KRONOS', bg: '#0f172a', fg: '#38bdf8' },
+    { txt: 'VELOCE', bg: '#facc15', fg: '#0f172a' },
+    { txt: 'NOVA', bg: '#047857', fg: '#f8fafc' },
+  ];
+  const pw = 512 / panels.length;
+  panels.forEach((p, i) => {
+    const x = i * pw;
+    ctx.fillStyle = p.bg;
+    ctx.fillRect(x, 0, pw, 128);
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(x + 2, 2, pw - 4, 124);
+    ctx.fillStyle = p.fg;
+    ctx.font = '900 22px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(p.txt, x + pw * 0.5, 64, pw - 14);
+  });
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -1349,7 +1440,7 @@ export function buildScenery(scene, track, assets, env) {
   const rcSign = new THREE.Mesh(
     new THREE.PlaneGeometry(8.8, 2.2),
     new THREE.MeshBasicMaterial({
-      map: createSignTexture(`RACE CONTROL • ${(track.shortName || track.name).toUpperCase()}`, '#0b1220', '#00e5ff', '#e10600', 20),
+      map: createSignTexture('RACE CONTROL', '#0b1220', '#00e5ff', '#e10600', 30),
       side: THREE.DoubleSide,
     })
   );
@@ -1370,12 +1461,22 @@ export function buildScenery(scene, track, assets, env) {
   rcTower.rotation.y = Math.atan2(-track.tangents[0].x, -track.tangents[0].z);
   group.add(rcTower);
 
-  // Pit garage building
+  // Pit garage building (10-team facade + overhead LED roof fascia)
   const garageW = 14;
   const garageL = 78;
+  const garageFacadeTex = createPitGarageTexture();
+  const gWallSideMat = new THREE.MeshStandardMaterial({ color: 0x222938, roughness: 0.72, metalness: 0.25 });
+  const gRoofMat = new THREE.MeshStandardMaterial({ color: 0x1b2230, roughness: 0.78, metalness: 0.2 });
+  const gFacadeMat = new THREE.MeshStandardMaterial({
+    map: garageFacadeTex,
+    roughness: 0.48,
+    metalness: 0.32,
+    emissive: 0x0f172a,
+    emissiveIntensity: 0.15,
+  });
   const garageMesh = new THREE.Mesh(
     new THREE.BoxGeometry(garageW, 9.5, garageL),
-    new THREE.MeshStandardMaterial({ color: 0x2a3240, roughness: 0.72, metalness: 0.25 })
+    [gFacadeMat, gFacadeMat, gRoofMat, gRoofMat, gWallSideMat, gWallSideMat]
   );
   const garageRad = garageW * 0.5;
   let gx = 0;
@@ -1420,6 +1521,13 @@ export function buildScenery(scene, track, assets, env) {
   garageMesh.position.set(gx, gy + 4.75, gz);
   garageMesh.rotation.y = track.pitBoxPt.yaw;
   group.add(garageMesh);
+  const gLedStrip = new THREE.Mesh(
+    new THREE.BoxGeometry(garageW + 0.5, 0.36, garageL + 0.5),
+    new THREE.MeshBasicMaterial({ color: 0xe0f2fe })
+  );
+  gLedStrip.position.set(gx, gy + 9.45, gz);
+  gLedStrip.rotation.y = track.pitBoxPt.yaw;
+  group.add(gLedStrip);
   placedBounds.garage = { x: gx, z: gz, radius: garageRad };
 
   // Pit entry signs & gantry
@@ -1556,7 +1664,7 @@ export function buildScenery(scene, track, assets, env) {
   addPitSpeedGantry(track.pitLimitStartFrac ?? 0.16, 0xff3b30, '80 KM/H • PIT SPEED LIMIT', '#111827', '#ffd600', '#ff3b30', '80 KM/H', '#f8fafc', '#dc2626');
   addPitSpeedGantry(track.pitLimitEndFrac ?? 0.86, 0x00e676, 'PIT EXIT • END 80 KM/H', '#052e16', '#4ade80', '#00e676', 'END 80', '#052e16', '#4ade80');
 
-  // Pit box & crew
+  // Pit box & upgraded kneeling 3D Pit Crew + STOP/GO gantry
   const pitBoxGroup = new THREE.Group();
   const pitPad = new THREE.Mesh(
     new THREE.PlaneGeometry(4.4, 8.8),
@@ -1571,87 +1679,119 @@ export function buildScenery(scene, track, assets, env) {
   pitStopBar.position.set(0, 0.005, -4.1);
   pitBoxGroup.add(pitPad, pitStopBar);
 
-  const suitMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55, metalness: 0.1 });
-  const helmetMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.25, metalness: 0.4 });
-  const gunMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4, metalness: 0.5 });
-  const crewMembers = [];
-  [
-    { x: -1.65, z: -1.75, side: -1 },
-    { x: -1.75, z: -0.15, side: -1 },
-    { x: -1.65, z: 1.45, side: -1 },
-    { x: -1.85, z: 2.55, side: -1 },
-    { x: 1.65, z: -1.75, side: 1 },
-    { x: 1.75, z: -0.15, side: 1 },
-    { x: 1.65, z: 1.45, side: 1 },
-  ].forEach((m) => {
-    const g = new THREE.Group();
-    const legs = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.78, 0.26), suitMat);
-    legs.position.y = 0.39;
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.64, 0.28), suitMat);
-    torso.position.y = 1.08;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), helmetMat);
-    head.position.y = 1.56;
-    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.13, 0.13), gunMat);
-    gun.position.set(-m.side * 0.28, 0.96, 0);
-    g.add(legs, torso, head, gun);
-    g.position.set(m.x, 0, m.z);
-    pitBoxGroup.add(g);
-    crewMembers.push({ group: g, gun, baseX: m.x, side: m.side });
-  });
+  // Merged kneeling mechanic silhouette (1 InstancedMesh draw call for 6 crew)
+  const kLegL = new THREE.BoxGeometry(0.18, 0.42, 0.34);
+  kLegL.translate(-0.11, 0.21, 0.04);
+  const kLegR = new THREE.BoxGeometry(0.18, 0.32, 0.42);
+  kLegR.translate(0.11, 0.16, -0.06);
+  const kTorso = new THREE.BoxGeometry(0.42, 0.56, 0.26);
+  kTorso.rotateX(0.28);
+  kTorso.translate(0, 0.64, -0.06);
+  const kHead = new THREE.SphereGeometry(0.155, 8, 6);
+  kHead.translate(0, 1.04, -0.14);
+  const kArm = new THREE.BoxGeometry(0.12, 0.12, 0.38);
+  kArm.translate(0.18, 0.68, -0.26);
+  const kGun = new THREE.BoxGeometry(0.14, 0.14, 0.24);
+  kGun.translate(0.18, 0.68, -0.48);
+  const kneelingGeo = mergeGeometries([kLegL, kLegR, kTorso, kHead, kArm, kGun], false);
+  [kLegL, kLegR, kTorso, kHead, kArm, kGun].forEach((g) => g.dispose());
 
-  const lollipopMan = new THREE.Group();
-  const lmLegs = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.8, 0.28), suitMat);
-  lmLegs.position.y = 0.4;
-  const lmTorso = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.66, 0.3), suitMat);
-  lmTorso.position.y = 1.1;
-  const lmHead = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), helmetMat);
-  lmHead.position.y = 1.58;
-  const lollipopArm = new THREE.Group();
-  lollipopArm.position.set(0.28, 1.15, 0.1);
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.45, 6), gantryMat);
-  pole.rotation.x = Math.PI * 0.44;
-  pole.position.set(0, -0.1, 0.65);
-  const signBox = new THREE.Mesh(
-    new THREE.BoxGeometry(0.68, 0.42, 0.06),
-    new THREE.MeshBasicMaterial({ map: createSignTexture('BOX', '#ff3b30', '#ffffff', '#ffd600', 48) })
-  );
-  signBox.position.set(0, -0.22, 1.32);
-  lollipopArm.add(pole, signBox);
-  lollipopMan.add(lmLegs, lmTorso, lmHead, lollipopArm);
-  lollipopMan.position.set(0, 0, -4.35);
-  pitBoxGroup.add(lollipopMan);
+  const suitMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.48, metalness: 0.15 });
+  const helmetMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.22, metalness: 0.55 });
+  const crewSlots = [
+    { x: -1.62, z: -1.65, side: -1, yaw: -Math.PI * 0.5 }, // FL wheel gun
+    { x: -1.68, z: 1.48, side: -1, yaw: -Math.PI * 0.5 },  // RL wheel gun
+    { x: 1.62, z: -1.65, side: 1, yaw: Math.PI * 0.5 },    // FR wheel gun
+    { x: 1.68, z: 1.48, side: 1, yaw: Math.PI * 0.5 },     // RR wheel gun
+    { x: -1.82, z: -0.08, side: -1, yaw: -Math.PI * 0.5 }, // Left stabilizer
+    { x: 1.82, z: -0.08, side: 1, yaw: Math.PI * 0.5 },    // Right stabilizer
+  ];
+  const crewMesh = new THREE.InstancedMesh(kneelingGeo, suitMat, crewSlots.length);
+  pitBoxGroup.add(crewMesh);
 
-  const jackGroup = new THREE.Group();
-  const jackMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.85 });
-  const frontJack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.75), jackMat);
-  frontJack.position.set(0, 0.08, -2.55);
-  const rearJack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.75), jackMat);
-  rearJack.position.set(0, 0.08, 2.65);
-  jackGroup.add(frontJack, rearJack);
-  pitBoxGroup.add(jackGroup);
+  // Dark helmet visor domes synced with crew (1 InstancedMesh)
+  const visorGeo = new THREE.BoxGeometry(0.24, 0.11, 0.12);
+  visorGeo.translate(0, 1.05, -0.25);
+  const visorMesh = new THREE.InstancedMesh(visorGeo, helmetMat, crewSlots.length);
+  pitBoxGroup.add(visorMesh);
+
+  // Front-jack operator with lever handle + STOP/GO overhead gantry
+  const jackMan = new THREE.Group();
+  const jmLegs = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.72, 0.24), suitMat);
+  jmLegs.position.y = 0.36;
+  const jmTorso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.62, 0.26), suitMat);
+  jmTorso.position.y = 1.0;
+  const jmHead = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), helmetMat);
+  jmHead.position.y = 1.46;
+  const jackArm = new THREE.Group();
+  jackArm.position.set(0, 0.22, 0.18);
+  const jackMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.32, metalness: 0.85 });
+  const jackPad = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.07, 0.65), jackMat);
+  jackPad.position.set(0, -0.1, 1.25);
+  const jackLever = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.45), jackMat);
+  jackLever.position.set(0, 0.18, 0.65);
+  jackLever.rotation.x = 0.32;
+  jackArm.add(jackPad, jackLever);
+  jackMan.add(jmLegs, jmTorso, jmHead, jackArm);
+  jackMan.position.set(0, 0, -4.25);
+  pitBoxGroup.add(jackMan);
+
+  // Overhead STOP / GO Pit Gantry
+  const pGantryParts = [];
+  const sgPostL = new THREE.BoxGeometry(0.18, 3.6, 0.18);
+  sgPostL.translate(-2.45, 1.8, -3.9);
+  const sgPostR = new THREE.BoxGeometry(0.18, 3.6, 0.18);
+  sgPostR.translate(2.45, 1.8, -3.9);
+  const sgBeam = new THREE.BoxGeometry(5.1, 0.24, 0.24);
+  sgBeam.translate(0, 3.55, -3.9);
+  pGantryParts.push(sgPostL, sgPostR, sgBeam);
+  const pGantryGeo = mergeGeometries(pGantryParts, false);
+  pGantryParts.forEach((g) => g.dispose());
+  pitBoxGroup.add(new THREE.Mesh(pGantryGeo, gantryMat));
+
+  const stopTex = createSignTexture('STOP', '#dc2626', '#ffffff', '#ffd600', 44);
+  const goTex = createSignTexture('GO', '#16a34a', '#ffffff', '#4ade80', 46);
+  const stopGoMat = new THREE.MeshBasicMaterial({ map: goTex });
+  const stopGoSign = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.56, 0.16), stopGoMat);
+  stopGoSign.position.set(0, 3.18, -3.9);
+  pitBoxGroup.add(stopGoSign);
 
   pitBoxGroup.position.set(track.pitBoxPt.x, track.pitBoxPt.y + 0.153, track.pitBoxPt.z);
   pitBoxGroup.rotation.y = track.pitBoxPt.yaw;
+  pitBoxGroup.visible = false;
   group.add(pitBoxGroup);
 
   let crewBlend = 0;
-  function updatePitCrew(active, tSec) {
-    crewBlend += ((active ? 1 : 0) - crewBlend) * 0.18;
-    for (let i = 0; i < crewMembers.length; i++) {
-      const m = crewMembers[i];
-      m.group.rotation.set(0, 0, 0);
-      const stepIn = crewBlend * 0.38;
-      if (active) {
-        const osc = Math.sin(tSec * 16 + i * 1.3);
-        m.group.position.x = m.baseX - m.side * (stepIn + osc * 0.04);
-        m.group.position.y = Math.abs(osc) * 0.03;
-      } else {
-        m.group.position.x = m.baseX - m.side * stepIn + m.side * 0.25 * (1 - crewBlend);
-        m.group.position.y = 0;
-      }
+  let lastStopState = null;
+  function updatePitCrew(active, tSec, nearPit = true) {
+    const show = active || nearPit;
+    pitBoxGroup.visible = show;
+    if (!show) return;
+    crewBlend += ((active ? 1 : 0) - crewBlend) * 0.2;
+    for (let i = 0; i < crewSlots.length; i++) {
+      const m = crewSlots[i];
+      const stepIn = crewBlend * 0.42;
+      const osc = active ? Math.sin(tSec * 16 + i * 1.4) : 0;
+      dummy.position.set(
+        m.x - m.side * (stepIn + osc * 0.035) + m.side * 0.25 * (1 - crewBlend),
+        Math.abs(osc) * 0.025,
+        m.z
+      );
+      dummy.rotation.set(0, m.yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      crewMesh.setMatrixAt(i, dummy.matrix);
+      visorMesh.setMatrixAt(i, dummy.matrix);
     }
-    jackGroup.position.y = crewBlend * 0.12;
-    lollipopArm.rotation.x = active ? 0 : -0.75;
+    crewMesh.instanceMatrix.needsUpdate = true;
+    visorMesh.instanceMatrix.needsUpdate = true;
+    jackArm.rotation.x = crewBlend * -0.14;
+    jackMan.position.z = -4.25 + crewBlend * 0.35;
+    if (active !== lastStopState) {
+      lastStopState = active;
+      stopGoMat.map = active ? stopTex : goTex;
+      stopGoMat.needsUpdate = true;
+    }
   }
 
   // Bridge LED board
@@ -2081,10 +2221,141 @@ export function buildScenery(scene, track, assets, env) {
     }
   }
 
+  // Trackside LED marshaling flag panels (1 InstancedMesh synced to yellowSectors/vscActive)
+  const flagPanels = [];
+  const flagPanelCount = 24;
+  for (let i = 0; i < flagPanelCount; i++) {
+    const idx = Math.floor((i / flagPanelCount) * n);
+    const s = idx / n;
+    if (track.isInPitRange(s)) continue;
+    const p = track.points[idx];
+    const r = track.rights[idx];
+    const t = track.tangents[idx];
+    const side = i % 2 === 0 ? 1 : -1;
+    const bound = (side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + 0.55;
+    flagPanels.push({
+      x: p.x + r.x * side * bound,
+      y: p.y + 2.3,
+      z: p.z + r.z * side * bound,
+      yaw: Math.atan2(-t.x, -t.z),
+      sector: Math.min(2, Math.floor(s * 3)),
+    });
+  }
+  const fpColorGreen = new THREE.Color(0x0f172a);
+  const fpColorYellow = new THREE.Color(0xffd600);
+  const fpColorVsc = new THREE.Color(0xfacc15);
+  let flagPanelMesh = null;
+  if (flagPanels.length > 0) {
+    flagPanelMesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.18, 0.95, 1.35),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+      flagPanels.length
+    );
+    flagPanels.forEach((fp, idx) => {
+      dummy.position.set(fp.x, fp.y, fp.z);
+      dummy.rotation.set(0, fp.yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      flagPanelMesh.setMatrixAt(idx, dummy.matrix);
+      flagPanelMesh.setColorAt(idx, fpColorGreen);
+    });
+    flagPanelMesh.instanceMatrix.needsUpdate = true;
+    if (flagPanelMesh.instanceColor) flagPanelMesh.instanceColor.needsUpdate = true;
+    group.add(flagPanelMesh);
+  }
+
+  let lastFlagSig = '';
+  function updateFlagPanels(yellowSectors, vscActive) {
+    if (!flagPanelMesh) return;
+    const y0 = !!(yellowSectors && yellowSectors[0]);
+    const y1 = !!(yellowSectors && yellowSectors[1]);
+    const y2 = !!(yellowSectors && yellowSectors[2]);
+    const sig = `${vscActive ? 1 : 0}${y0 ? 1 : 0}${y1 ? 1 : 0}${y2 ? 1 : 0}`;
+    if (sig === lastFlagSig) return;
+    lastFlagSig = sig;
+    for (let i = 0; i < flagPanels.length; i++) {
+      const sec = flagPanels[i].sector;
+      const isYel = vscActive || (sec === 0 ? y0 : sec === 1 ? y1 : y2);
+      flagPanelMesh.setColorAt(i, vscActive ? fpColorVsc : isYel ? fpColorYellow : fpColorGreen);
+    }
+    if (flagPanelMesh.instanceColor) flagPanelMesh.instanceColor.needsUpdate = true;
+  }
+
+  // Corner tire barriers (1 InstancedMesh of stacked tires at sharp corners)
+  const tireStacks = [];
+  for (let i = 0; i < n; i += 6) {
+    if (Math.abs(track.curvatures[i]) > 0.0068) {
+      const s = i / n;
+      const side = track.curvatures[i] > 0 ? -1 : 1;
+      if (side < 0 && track.isLeftWallCutAtIndex(i)) continue;
+      const p = track.points[i];
+      const r = track.rights[i];
+      const bound = (side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + 0.65;
+      tireStacks.push({ x: p.x + r.x * side * bound, y: p.y + 0.55, z: p.z + r.z * side * bound });
+    }
+  }
+  if (tireStacks.length > 0) {
+    const tBot = new THREE.CylinderGeometry(0.45, 0.45, 0.36, 10);
+    tBot.translate(0, -0.32, 0);
+    const tMid = new THREE.CylinderGeometry(0.45, 0.45, 0.36, 10);
+    const tTop = new THREE.CylinderGeometry(0.45, 0.45, 0.36, 10);
+    tTop.translate(0, 0.32, 0);
+    const tireGeo = mergeGeometries([tBot, tMid, tTop], false);
+    tBot.dispose();
+    tMid.dispose();
+    tTop.dispose();
+    const tireMesh = new THREE.InstancedMesh(
+      tireGeo,
+      new THREE.MeshStandardMaterial({ color: 0x181c24, roughness: 0.92, metalness: 0.05 }),
+      tireStacks.length
+    );
+    tireStacks.forEach((ts, idx) => {
+      dummy.position.set(ts.x, ts.y, ts.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      tireMesh.setMatrixAt(idx, dummy.matrix);
+    });
+    tireMesh.instanceMatrix.needsUpdate = true;
+    group.add(tireMesh);
+    detailObjects.push(tireMesh);
+  }
+
+  // Trackside fictional sponsor boards (1 InstancedMesh)
+  const spBoards = [];
+  for (let i = 0; i < n; i += 22) {
+    const s = i / n;
+    if (track.isInPitRange(s)) continue;
+    const p = track.points[i];
+    const r = track.rights[i];
+    const t = track.tangents[i];
+    const side = (i / 22) % 2 === 0 ? 1 : -1;
+    const bound = (side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + 0.55;
+    spBoards.push({ x: p.x + r.x * side * bound, y: p.y + 1.55, z: p.z + r.z * side * bound, yaw: Math.atan2(-t.x, -t.z) });
+  }
+  if (spBoards.length > 0) {
+    const spTex = createSponsorBoardTexture();
+    const spMesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.18, 1.05, 8.2),
+      new THREE.MeshBasicMaterial({ map: spTex }),
+      spBoards.length
+    );
+    spBoards.forEach((sb, idx) => {
+      dummy.position.set(sb.x, sb.y, sb.z);
+      dummy.rotation.set(0, sb.yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      spMesh.setMatrixAt(idx, dummy.matrix);
+    });
+    spMesh.instanceMatrix.needsUpdate = true;
+    group.add(spMesh);
+  }
+
   return {
     gantryLightMats,
     particles,
     updatePitCrew,
+    updateFlagPanels,
     updateBridgeLed,
     updateDynamicLights,
     updateAmbient,

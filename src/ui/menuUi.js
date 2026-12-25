@@ -541,7 +541,8 @@ export function createMenuUi(settings, callbacks) {
       assetStatusEl.textContent = `Assets Loaded: ${loaded.join(', ')}`;
       assetStatusEl.style.color = '#00e676';
     } else {
-      assetStatusEl.textContent = 'Assets: Procedural PBR Ready (v16.0)';
+      const appVer = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '16.1.1';
+      assetStatusEl.textContent = `Assets: Procedural PBR Ready (v${appVer})`;
     }
   }
 

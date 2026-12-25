@@ -28,6 +28,11 @@ import { createOnlineLobby } from './net/onlineLobby.js';
 import { createReplayManager, listSavedReplays, deleteReplayById } from './replay/replayManager.js';
 
 async function bootstrap() {
+  const appVer = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '16.1.1';
+  document.title = `APEX F1 3D — World Championship (v${appVer})`;
+  const appVerTagEl = document.getElementById('app-ver-tag');
+  if (appVerTagEl) appVerTagEl.textContent = `v${appVer}`;
+
   const stageEl = document.getElementById('stage');
   const canvasEl = document.getElementById('gl-canvas');
 
@@ -693,6 +698,34 @@ async function bootstrap() {
     return res;
   };
 
+  function triggerTimeTrialGo() {
+    if (raceState.sessionMode !== 'timetrial' || raceState.phase !== 'racing' || !raceState.ttReady) return false;
+    audio.unlock?.();
+    raceState.ttReady = false;
+    raceState.ttRolling = true;
+    raceState.ttRollTimer = 2.5;
+    raceState.ttRollLastCount = 4;
+    const lCar = raceMgr.getLocalCar();
+    if (lCar && track?.samples) {
+      const idx = ((lCar.trackIdx % track.samples) + track.samples) % track.samples;
+      const tan = track.tangents[idx];
+      const safeSpd = Math.max(24, Math.min(44, (track.recSpeeds?.[idx] || 42) * 0.78));
+      lCar.vx = tan.x * safeSpd;
+      lCar.vz = tan.z * safeSpd;
+      lCar.vLong = safeSpd;
+      lCar.vLat = 0;
+      lCar.speed = safeSpd;
+      lCar.gear = 4;
+      lCar.rpm = 10200;
+      lCar.inBrake = 0;
+    }
+    const readyEl = document.getElementById('tt-ready-overlay');
+    if (readyEl) readyEl.style.display = 'none';
+    hud.showBanner('LẤY ĐÀ FLYING LAP — 3', 0.9, '#38bdf8');
+    audio.beep?.(520, 0.1);
+    return true;
+  }
+
   installVerifySuite({
     scene,
     settings,
@@ -725,6 +758,8 @@ async function bootstrap() {
     stepCarPhysics,
     snapshotPrevState,
     updateCarLodAndShadows,
+    triggerTimeTrialGo,
+    stepFixedRef: (dt, nowMs) => stepFixed(dt, nowMs),
     FIXED_DT,
     listSavedReplays,
     deleteReplayById,
@@ -732,11 +767,28 @@ async function bootstrap() {
     pushRemoteCarPacket,
   });
 
-  // Wire Time Trial buttons (Restart Lap & Copy Challenge Link)
+  // Wire Time Trial buttons (Ready Go, Restart Lap & Copy Challenge Link)
+  document.getElementById('btn-tt-go')?.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    triggerTimeTrialGo();
+  });
+  window.addEventListener('keydown', (ev) => {
+    if (
+      raceState.sessionMode === 'timetrial' &&
+      raceState.phase === 'racing' &&
+      raceState.ttReady &&
+      !raceState.paused &&
+      (ev.code === 'Space' || ev.code === 'Enter')
+    ) {
+      ev.preventDefault();
+      triggerTimeTrialGo();
+    }
+  });
   document.getElementById('btn-tt-restart')?.addEventListener('click', () => {
     if (raceState.sessionMode !== 'timetrial') return;
     actions.onStartRace(false);
-    hud.showBanner('ĐÃ ĐẶT LẠI VÒNG TIME TRIAL', 1.4, '#38bdf8');
+    hud.showBanner('ĐÃ ĐẶT LẠI VÒNG TIME TRIAL — CHẠM ĐỂ CHẠY', 1.6, '#38bdf8');
   });
   document.getElementById('btn-tt-share')?.addEventListener('click', copyGhostChallengeLink);
   document.getElementById('btn-copy-ghost-link')?.addEventListener('click', copyGhostChallengeLink);
@@ -811,9 +863,44 @@ async function bootstrap() {
   function stepFixed(dt, nowMs) {
     if (raceState.paused || raceState.phase === 'menu' || raceState.phase === 'finished') return;
     if (raceState.phase === 'countdown') raceMgr.stepCountdown(dt);
-    else if (raceState.phase === 'racing') raceState.raceElapsed += dt;
+    else if (raceState.phase === 'racing') {
+      if (raceState.sessionMode === 'timetrial' && raceState.ttReady) {
+        const lCar = raceMgr.getLocalCar();
+        if (lCar) {
+          snapshotPrevState(lCar);
+          lCar.vx = 0;
+          lCar.vz = 0;
+          lCar.vLong = 0;
+          lCar.vLat = 0;
+          lCar.speed = 0;
+          lCar.inThrottle = 0;
+          lCar.inBrake = 1;
+          lCar.inSteer = 0;
+          lCar.rpm = 4600;
+          lCar.gear = 1;
+          lCar.fuelKg = 10;
+          lCar.ers = 100;
+        }
+        return;
+      }
+      raceState.raceElapsed += dt;
+    }
+
+    const isTtRolling = raceState.sessionMode === 'timetrial' && raceState.phase === 'racing' && raceState.ttRolling;
+    if (isTtRolling) {
+      raceState.ttRollTimer = Math.max(0, raceState.ttRollTimer - dt);
+      const cnt = Math.ceil(raceState.ttRollTimer);
+      if (cnt < raceState.ttRollLastCount && cnt >= 1 && cnt <= 2) {
+        raceState.ttRollLastCount = cnt;
+        hud.showBanner(`LẤY ĐÀ — ${cnt}`, 0.85, '#38bdf8');
+        audio.beep?.(cnt === 1 ? 640 : 580, 0.1);
+      }
+    }
 
     const inp = input.sample();
+    const localCarBefore = raceMgr.getLocalCar();
+    const prevLocalLap = localCarBefore ? localCarBefore.lap : 0;
+
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i];
       if (!car.active) continue;
@@ -822,7 +909,7 @@ async function bootstrap() {
         continue;
       }
       snapshotPrevState(car);
-      if (car.controllerType === 'local' && !settings.autoTestBot) {
+      if (car.controllerType === 'local' && !settings.autoTestBot && !isTtRolling) {
         car.inThrottle = inp.throttle;
         car.inBrake = inp.brake;
         car.inSteer = inp.steer;
@@ -832,14 +919,29 @@ async function bootstrap() {
       stepCarPhysics(car, dt, simCtx);
     }
 
+    if (isTtRolling) {
+      const lCar = raceMgr.getLocalCar();
+      if (raceState.ttRollTimer <= 0 || (lCar && lCar.lap >= 1)) {
+        raceState.ttRolling = false;
+        hud.showBanner('GO! ĐẠP GA VÀO FLYING LAP!', 1.5, '#00e676');
+        audio.beep?.(940, 0.18);
+      }
+    }
+
     if (raceState.phase === 'racing') {
       replayMgr.recordTick(dt, raceState.raceElapsed);
       if (raceState.sessionMode === 'timetrial') {
         const lCar = raceMgr.getLocalCar();
-        if (lCar && lCar.lap >= 1) {
+        if (lCar) {
+          if (prevLocalLap === 0 && lCar.lap >= 1) {
+            ghostMgr.onLapStart(track.id, lCar);
+          }
           ghostMgr.recordSample(lCar, dt);
-          const gd = ghostMgr.getLiveDelta(lCar.lapTime, lCar.sNorm);
-          if (gd !== null) lCar.lapDelta = gd;
+          lCar.ttLapInvalid = ghostMgr.isLapInvalid();
+          if (lCar.lap >= 1) {
+            const gd = ghostMgr.getLiveDelta(lCar.lapTime, lCar.sNorm);
+            if (gd !== null) lCar.lapDelta = gd;
+          }
         }
       }
       raceMgr.resolveCarCollisions(

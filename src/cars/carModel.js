@@ -1338,10 +1338,14 @@ export function attachCarVisuals(car, scene, assets) {
       if (rig.oled) {
         rig.oled.group.visible = isCockpit;
         if (isCockpit) {
+          const rawTarget =
+            Math.abs(car.inSteer || 0) > 0.01 ? -car.inSteer * 0.72 : -car.steerAngle * 2.4;
+          const clampedTarget = Math.max(-0.785, Math.min(0.785, rawTarget));
+          car._wheelVisRotZ = (car._wheelVisRotZ || 0) + (clampedTarget - (car._wheelVisRotZ || 0)) * 0.35;
           if (rig.oled.wheelGroup) {
-            rig.oled.wheelGroup.rotation.z = -car.steerAngle * 2.4;
+            rig.oled.wheelGroup.rotation.z = car._wheelVisRotZ;
           } else if (rig.oled.rotateWithSteer !== false) {
-            rig.oled.group.rotation.z = -car.steerAngle * 2.4;
+            rig.oled.group.rotation.z = car._wheelVisRotZ;
           }
           rig.oled.updateOled(car, nowMs);
         }

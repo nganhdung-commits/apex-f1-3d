@@ -1,6 +1,6 @@
 {
   "name": "apex-f1-3d",
-  "version": "16.0.0",
+  "version": "16.0.2",
   "private": true,
   "type": "module",
   "description": "APEX F1 3D — Multi-Track PBR Racing Simulator (Modular Vite + PWA)",

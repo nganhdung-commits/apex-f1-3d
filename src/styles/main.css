@@ -3053,3 +3053,78 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
   }
 }
 
+/* v16.1.1: Time Trial Validity Badge & Ready-to-Start Overlay */
+.tt-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(14, 116, 144, 0.35);
+  color: #38bdf8;
+}
+.tt-badge.tt-valid {
+  border-color: rgba(0, 230, 118, 0.6);
+  background: rgba(6, 78, 59, 0.55);
+  color: #00e676;
+}
+.tt-badge.tt-invalid {
+  border-color: rgba(255, 59, 48, 0.75);
+  background: rgba(127, 29, 29, 0.65);
+  color: #ff5252;
+}
+#tt-ready-overlay {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 20px;
+  margin-top: 22px;
+  border-radius: 14px;
+  pointer-events: auto;
+  border: 1px solid rgba(0, 229, 255, 0.45);
+  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.65);
+}
+.tt-ready-sub {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #67e8f9;
+}
+.tt-ready-btn {
+  appearance: none;
+  border: 1px solid #38bdf8;
+  background: linear-gradient(135deg, #e10600 0%, #b91c1c 100%);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  padding: 11px 22px;
+  border-radius: 10px;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(225, 6, 0, 0.45);
+  transition: transform 0.12s ease;
+}
+.tt-ready-btn:active {
+  transform: scale(0.97);
+}
+.tt-ready-hint {
+  font-size: 10px;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+#stage.force-landscape #tt-ready-overlay {
+  padding: 10px 14px;
+  margin-top: 10px;
+  gap: 5px;
+}
+#stage.force-landscape .tt-ready-btn {
+  font-size: 12px;
+  padding: 8px 16px;
+}
+
+

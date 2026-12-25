@@ -32,6 +32,8 @@ export function installVerifySuite({
   stepCarPhysics,
   snapshotPrevState,
   updateCarLodAndShadows,
+  triggerTimeTrialGo,
+  stepFixedRef,
   FIXED_DT,
   listSavedReplays,
   deleteReplayById,
@@ -202,7 +204,7 @@ export function installVerifySuite({
       const track = getTrack();
       const m = raceMgr.getLocalCar();
       return {
-        version: 'v16.1.0',
+        version: `v${typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '16.1.1'}`,
         trackId: track.id,
         trackName: track.name,
         trackType: track.type,
@@ -493,7 +495,26 @@ export function installVerifySuite({
         sessionMode: raceState.sessionMode,
         activeCarCount: raceState.activeCarCount,
         phase: raceState.phase,
+        ttReady: !!raceState.ttReady,
+        ttRolling: !!raceState.ttRolling,
       };
+    },
+    triggerTimeTrialGo: () => !!triggerTimeTrialGo?.(),
+    stepSim: (seconds = 1.0) => {
+      const steps = Math.max(1, Math.round(seconds / FIXED_DT));
+      let nowMs = performance.now();
+      for (let i = 0; i < steps; i++) {
+        stepFixedRef?.(FIXED_DT, nowMs);
+        nowMs += FIXED_DT * 1000;
+      }
+      const m = raceMgr.getLocalCar();
+      if (m) {
+        m.renderX = m.x;
+        m.renderY = m.y;
+        m.renderZ = m.z;
+        m.renderHeading = m.heading;
+      }
+      return { lap: m?.lap ?? 0, kmh: Math.round((m?.speed || 0) * 3.6), sNorm: m?.sNorm ?? 0, ttRolling: !!raceState.ttRolling };
     },
     makeSampleGhostPayload: (lapSec = 62.5) => {
       const track = getTrack();
@@ -531,12 +552,18 @@ export function installVerifySuite({
       const prevIsCh = ghostMgr.isChallenge();
       const prevMenuDisplay = document.getElementById('menu-overlay')?.style.display;
 
-      // 1. Start solo Time Trial
+      // 1. Start solo Time Trial & verify ttReady flying-lap staging + fair conditions
       settings.sessionMode = 'timetrial';
       menuUi.hideOverlays();
       actions.onStartRace(false);
       const localCar = raceMgr.getLocalCar();
       const soloOk = raceState.sessionMode === 'timetrial' && raceState.activeCarCount === 1 && !cars.slice(1).some((c) => c.active);
+      const readyOk =
+        raceState.ttReady === true &&
+        localCar.lap === 0 &&
+        localCar.sNorm > 0.85 &&
+        localCar.fuelKg === 10 &&
+        localCar.tireWear.every((w) => w === 100);
 
       // 2. Synthesize valid ghost lap along track centerline and test encode/decode round-trip + malformed guard
       const n = track.samples;
@@ -593,7 +620,29 @@ export function installVerifySuite({
         dbg.material?.castShadow === false;
       const deltaOk = deltaAhead !== null && deltaAhead < -0.2 && deltaBehind !== null && deltaBehind > 0.2;
 
-      // 4. Restore previous state cleanly
+      // 4. Verify recInvalid bug fix (finishLap returns invalid: true on cut) & final-corner nextLapInvalid
+      ghostMgr.resetRecording(track.id, localCar);
+      localCar.lap = 1;
+      localCar.sNorm = 0.45;
+      localCar.offTrack = true;
+      for (let i = 0; i < 20; i++) ghostMgr.recordSample(localCar, 0.1);
+      const cutMarked = ghostMgr.isLapInvalid() === true;
+      const finRes = ghostMgr.finishLap({ trackId: track.id, lapTime: 58.0, splits: null, car: localCar });
+      const cutInvalidOk = cutMarked && finRes.invalid === true && finRes.saved === false;
+
+      // Final corner cut (sNorm > 0.88) invalidates upcoming lap
+      ghostMgr.resetRecording(track.id, localCar);
+      localCar.lap = 0;
+      localCar.sNorm = 0.92;
+      localCar.offTrack = true;
+      for (let i = 0; i < 20; i++) ghostMgr.recordSample(localCar, 0.1);
+      const nextMarked = ghostMgr.isNextLapInvalid() === true;
+      ghostMgr.onLapStart(track.id, localCar);
+      const nextLapInvalidOk = nextMarked && ghostMgr.isLapInvalid() === true;
+      localCar.offTrack = false;
+      ghostMgr.resetRecording(track.id, localCar);
+
+      // 5. Restore previous state cleanly
       ghostMgr.setActiveGhost(prevGhost, { isChallenge: prevIsCh });
       ghostMgr.updatePlayback(0, false);
       settings.sessionMode = prevSession;
@@ -604,14 +653,17 @@ export function installVerifySuite({
 
       return {
         soloOk,
+        readyOk,
         payloadLen: payload.length,
         codecOk,
         meshOk,
         deltaAhead: deltaAhead !== null ? Number(deltaAhead.toFixed(3)) : null,
         deltaBehind: deltaBehind !== null ? Number(deltaBehind.toFixed(3)) : null,
         deltaOk,
+        cutInvalidOk,
+        nextLapInvalidOk,
         material: dbg.material,
-        passed: soloOk && codecOk && meshOk && deltaOk,
+        passed: soloOk && readyOk && codecOk && meshOk && deltaOk && cutInvalidOk && nextLapInvalidOk,
       };
     },
     auditCockpitWheel: () => {
@@ -1053,6 +1105,7 @@ export function installVerifySuite({
         if (cars[i].active) cars[i].updateVisuals(0, performance.now(), cars, isWetOrNight);
       }
       camRig.update(localCar, 0.016, false);
+      getScenery().updateAmbient?.(0.5, { x: localCar.renderX, z: localCar.renderZ });
       renderer.render(scene, camRig.camera);
       const drawCalls = renderer.info.render.calls;
       const triangles = renderer.info.render.triangles;
@@ -1147,13 +1200,16 @@ export function installVerifySuite({
       const farPitProjections = track.getPitSplineProjections?.() ?? -1;
       Object.assign(localCar, backup);
 
-      // Restore previous quality, carCount, phase & cam mode
+      // Restore previous quality, carCount, phase, cam mode & clean sortedStandings (zero phantom gaps)
       settings.carCount = prevCarCount;
       settings.quality = prevQuality;
-      raceState.phase = prevPhase;
       vp.resize(camRig.camera, prevQuality);
       env.setQuality(prevQuality);
       getScenery().setQuality(prevQuality);
+      raceMgr.resetGrid(settings, null, saveStore.getTrackRecord(track.id));
+      raceMgr.updateStandings();
+      getScenery().updateAmbient?.(1.2, { x: localCar.x, z: localCar.z });
+      raceState.phase = prevPhase;
       camRig.setMode?.(prevCam);
 
       return {

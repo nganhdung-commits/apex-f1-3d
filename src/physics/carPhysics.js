@@ -100,6 +100,20 @@ function computeTireGrip(car, isRain) {
 }
 
 function updateTireWearAndTemp(car, dt, speed, throttle, brake, absOn, isRain, track, raceState, onPuncture) {
+  if (raceState?.sessionMode === 'timetrial') {
+    car.tireWear[0] = 100;
+    car.tireWear[1] = 100;
+    car.tireWear[2] = 100;
+    car.tireWear[3] = 100;
+    car.tireTemp[0] = 88;
+    car.tireTemp[1] = 88;
+    car.tireTemp[2] = 88;
+    car.tireTemp[3] = 88;
+    car.punctured = false;
+    car.puncturedWheel = -1;
+    car.flatSpot = 0;
+    return;
+  }
   if (speed <= 1) return;
   const comp = CAR_SPEC.compounds[car.compound] || CAR_SPEC.compounds.soft;
   const excessSlip = Math.max(0, car.slipRatio - 0.14);
@@ -194,8 +208,10 @@ function computeAero(car, allCars, fwdX, fwdZ, rightX, rightZ, speed, out) {
   return out;
 }
 
-function updateFuelAndErs(car, dt, speed, throttle, brake, isRacing) {
-  if (isRacing && !car.pitting && !car.finished) {
+function updateFuelAndErs(car, dt, speed, throttle, brake, isRacing, isTimeTrial = false) {
+  if (isTimeTrial) {
+    car.fuelKg = 10;
+  } else if (isRacing && !car.pitting && !car.finished) {
     const burn = ((speed * dt) / 1000) * (0.55 + throttle * 1.65) + 0.004 * dt;
     car.fuelKg = Math.max(0, car.fuelKg - burn);
   }
@@ -475,7 +491,15 @@ export function stepCarPhysics(car, dt, ctx) {
   const steerReturnRate = Math.abs(steerIn) < 0.04 ? 17 : 13;
   car.steerAngle += (targetSteer - car.steerAngle) * Math.min(1, dt * steerReturnRate);
 
-  const { mass, ersPowerW, fuelEmpty } = updateFuelAndErs(car, dt, speed, throttle, brake, state.phase === 'racing');
+  const { mass, ersPowerW, fuelEmpty } = updateFuelAndErs(
+    car,
+    dt,
+    speed,
+    throttle,
+    brake,
+    state.phase === 'racing',
+    state.sessionMode === 'timetrial'
+  );
   const aero = computeAero(car, cars, fwdX, fwdZ, rightX, rightZ, speed, aeroOut);
   const totalDownLoad = mass * 9.81 + aero.downforce;
   const longTransfer = Math.max(-4600, Math.min(4600, car.ax * mass * 0.12));

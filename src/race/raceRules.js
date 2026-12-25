@@ -179,6 +179,7 @@ export function updateLapAndProgress(car, dt, raceState, onBanner, onRaceFinish,
       car.nextCheckpoint = 0;
       if (car.curLapSplits) car.curLapSplits.fill(0);
       car.lastSplitBin = -1;
+      if (raceState.sessionMode === 'timetrial') car.ers = 100;
     } else if (car.nextCheckpoint >= 3 && car.lapTime > 12) {
       const sec3 = car.lapTime - (car.sectorStartTime || 0);
       recordSector(car, 2, sec3, raceState);
@@ -217,6 +218,7 @@ export function updateLapAndProgress(car, dt, raceState, onBanner, onRaceFinish,
       car.lapTime = 0;
       car.lap++;
       car.nextCheckpoint = 0;
+      if (raceState.sessionMode === 'timetrial') car.ers = 100;
       if (!car.inPitLane) car.pitServicedThisLap = false;
       car.pitSpeedPenalized = false;
 

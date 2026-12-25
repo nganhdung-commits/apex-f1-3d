@@ -25,56 +25,110 @@ function createSignTexture(text, bg = '#f8fafc', fg = '#0f172a', border = '#e106
 function createPitGarageTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
-  canvas.height = 256;
+  canvas.height = 320;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#181e29';
-  ctx.fillRect(0, 0, 1024, 256);
+  ctx.fillStyle = '#141a24';
+  ctx.fillRect(0, 0, 1024, 320);
 
   const teams = [
-    { name: 'APEX GP', col: '#e10600' },
-    { name: 'RED BULL', col: '#1e3b8a' },
-    { name: 'FERRARI', col: '#c80f2e' },
-    { name: 'McLAREN', col: '#f97316' },
-    { name: 'MERCEDES', col: '#14b8a6' },
-    { name: 'ASTON', col: '#047857' },
-    { name: 'ALPINE', col: '#2563eb' },
-    { name: 'WILLIAMS', col: '#0284c7' },
-    { name: 'VCARB', col: '#1d4ed8' },
-    { name: 'HAAS', col: '#dc2626' },
+    { name: 'APEX GP', num: '01', col: '#e10600' },
+    { name: 'RED BULL', num: '02', col: '#1e3b8a' },
+    { name: 'FERRARI', num: '03', col: '#c80f2e' },
+    { name: 'McLAREN', num: '04', col: '#f97316' },
+    { name: 'MERCEDES', num: '05', col: '#0d9488' },
+    { name: 'ASTON', num: '06', col: '#047857' },
+    { name: 'ALPINE', num: '07', col: '#2563eb' },
+    { name: 'WILLIAMS', num: '08', col: '#0284c7' },
+    { name: 'VCARB', num: '09', col: '#1d4ed8' },
+    { name: 'HAAS', num: '10', col: '#dc2626' },
   ];
 
-  // Upper glass hospitality floor strip
-  ctx.fillStyle = '#0f2840';
-  ctx.fillRect(0, 0, 1024, 58);
-  ctx.fillStyle = 'rgba(125, 211, 252, 0.25)';
-  for (let x = 8; x < 1024; x += 64) {
-    ctx.fillRect(x, 8, 50, 42);
+  // Upper Paddock Club VIP glass hospitality floor
+  const glassGrad = ctx.createLinearGradient(0, 0, 0, 82);
+  glassGrad.addColorStop(0, '#0b1e34');
+  glassGrad.addColorStop(0.55, '#163656');
+  glassGrad.addColorStop(1, '#0d1b2d');
+  ctx.fillStyle = glassGrad;
+  ctx.fillRect(0, 0, 1024, 82);
+  // Warm interior VIP lounge glow behind windows
+  for (let x = 10; x < 1024; x += 64) {
+    ctx.fillStyle = 'rgba(254, 243, 199, 0.22)';
+    ctx.fillRect(x, 14, 48, 46);
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.25)';
+    ctx.fillRect(x + 4, 18, 16, 38);
   }
+  // Balcony chrome railing & red F1 fascia line
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(0, 74, 1024, 4);
+  ctx.fillStyle = '#e10600';
+  ctx.fillRect(0, 82, 1024, 6);
 
   const bayW = 1024 / 10;
   teams.forEach((t, i) => {
     const x = i * bayW;
-    // Dividing concrete pillar
+    // Concrete structural divider column
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(x, 88, 9, 232);
     ctx.fillStyle = '#334155';
-    ctx.fillRect(x, 58, 7, 198);
-    // Team header fascia sign
+    ctx.fillRect(x + 9, 88, 3, 232);
+
+    // Team header fascia board
     ctx.fillStyle = t.col;
-    ctx.fillRect(x + 7, 60, bayW - 9, 28);
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(x + 12, 92, bayW - 14, 34);
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    ctx.fillRect(x + 12, 92, bayW - 14, 5);
+    ctx.fillStyle = '#ffffff';
     ctx.font = '900 13px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(t.name, x + 7 + (bayW - 9) * 0.5, 74, bayW - 14);
-    // Recessed roller shutter door
-    ctx.fillStyle = '#0b1019';
-    ctx.fillRect(x + 11, 94, bayW - 17, 158);
-    ctx.fillStyle = '#1e293b';
-    for (let y = 100; y < 248; y += 10) {
-      ctx.fillRect(x + 13, y, bayW - 21, 5);
-    }
-    // Overhead garage LED bar
-    ctx.fillStyle = '#e0f2fe';
-    ctx.fillRect(x + 16, 91, bayW - 27, 4);
+    ctx.fillText(t.name, x + 12 + (bayW - 14) * 0.5, 110, bayW - 18);
+
+    // Bay number badge
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(x + 1, 95, 10, 18);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '700 8px sans-serif';
+    ctx.fillText(t.num, x + 6, 104);
+
+    // Recessed open garage interior with warm overhead bay glow
+    const bayX = x + 14;
+    const bayInnerW = bayW - 18;
+    const bayTop = 132;
+    const bayH = 188;
+    const intGrad = ctx.createLinearGradient(0, bayTop, 0, bayTop + bayH);
+    intGrad.addColorStop(0, '#473d2e');
+    intGrad.addColorStop(0.22, '#272932');
+    intGrad.addColorStop(0.7, '#131924');
+    intGrad.addColorStop(1, '#0b0f17');
+    ctx.fillStyle = intGrad;
+    ctx.fillRect(bayX, bayTop, bayInnerW, bayH);
+
+    // Side shadow depth walls inside bay
+    ctx.fillStyle = 'rgba(0,0,0,0.42)';
+    ctx.fillRect(bayX, bayTop, 6, bayH);
+    ctx.fillRect(bayX + bayInnerW - 6, bayTop, 6, bayH);
+
+    // Overhead bright LED worklight strip inside bay ceiling
+    ctx.fillStyle = '#fef9c3';
+    ctx.fillRect(bayX + 8, bayTop + 3, bayInnerW - 16, 6);
+    ctx.fillStyle = 'rgba(254, 249, 195, 0.24)';
+    ctx.fillRect(bayX + 5, bayTop + 9, bayInnerW - 10, 26);
+
+    // Team wall livery stripe & telemetry monitor glow inside garage
+    ctx.fillStyle = t.col;
+    ctx.globalAlpha = 0.65;
+    ctx.fillRect(bayX + 8, bayTop + 76, bayInnerW - 16, 8);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(bayX + 12, bayTop + 98, 18, 12);
+    ctx.fillStyle = '#22c55e';
+    ctx.fillRect(bayX + 34, bayTop + 98, 14, 12);
+
+    // Garage floor apron reflection
+    ctx.fillStyle = '#263244';
+    ctx.fillRect(bayX + 4, bayTop + bayH - 18, bayInnerW - 8, 18);
+    ctx.fillStyle = 'rgba(255,255,255,0.1)';
+    ctx.fillRect(bayX + 10, bayTop + bayH - 14, bayInnerW - 20, 4);
   });
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -2418,53 +2472,50 @@ export function buildScenery(scene, track, assets, env) {
 
   // Multi-tier Race Control tower (podium + steel frame + dual glass decks + high-contrast fascia)
   const rcTower = new THREE.Group();
-  const rcPodium = new THREE.Mesh(
-    new THREE.BoxGeometry(10.6, 5.2, 10.6),
-    new THREE.MeshStandardMaterial({ color: 0x1e2532, roughness: 0.72, metalness: 0.18 })
-  );
-  rcPodium.position.y = 2.6;
-  const rcMidCore = new THREE.Mesh(
-    new THREE.BoxGeometry(8.8, 10.6, 8.8),
-    new THREE.MeshStandardMaterial({ color: 0x263143, roughness: 0.56, metalness: 0.28 })
-  );
-  rcMidCore.position.y = 10.5;
-  const rcLowerGlass = new THREE.Mesh(
-    new THREE.BoxGeometry(9.6, 3.2, 9.6),
-    new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.14, metalness: 0.85, envMapIntensity: 1.3 })
-  );
-  rcLowerGlass.position.y = 12.2;
-  const rcUpperGlass = new THREE.Mesh(
-    new THREE.BoxGeometry(11.0, 3.8, 11.0),
-    new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.08, metalness: 0.92, envMapIntensity: 1.55 })
-  );
-  rcUpperGlass.position.y = 17.8;
-
-  const rcRibParts = [];
+  const rcTmpCol = new THREE.Color();
+  const rcSolidParts = [];
+  const rcPodiumGeo = new THREE.BoxGeometry(10.6, 5.2, 10.6);
+  rcPodiumGeo.translate(0, 2.6, 0);
+  rcSolidParts.push(paintGeoVertexColor(rcPodiumGeo, 0x1e2532, rcTmpCol));
+  const rcMidCoreGeo = new THREE.BoxGeometry(8.8, 10.6, 8.8);
+  rcMidCoreGeo.translate(0, 10.5, 0);
+  rcSolidParts.push(paintGeoVertexColor(rcMidCoreGeo, 0x263143, rcTmpCol));
   for (const sx of [-4.95, 4.95]) {
     for (const sz of [-4.95, 4.95]) {
       const col = new THREE.BoxGeometry(0.42, 20.6, 0.42);
       col.translate(sx, 10.3, sz);
-      rcRibParts.push(col);
+      rcSolidParts.push(paintGeoVertexColor(col, 0x0f172a, rcTmpCol));
     }
   }
   const midSlab = new THREE.BoxGeometry(10.8, 0.5, 10.8);
   midSlab.translate(0, 15.65, 0);
-  rcRibParts.push(midSlab);
-  const rcRibGeo = mergeGeometries(rcRibParts, false);
-  rcRibParts.forEach((p) => p.dispose());
-  const rcSteelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.38, metalness: 0.82 });
-  const rcRibMesh = new THREE.Mesh(rcRibGeo, rcSteelMat);
+  rcSolidParts.push(paintGeoVertexColor(midSlab, 0x0f172a, rcTmpCol));
+  const rcRoofGeo = new THREE.BoxGeometry(12.6, 0.9, 12.6);
+  rcRoofGeo.translate(0, 20.15, 0);
+  rcSolidParts.push(paintGeoVertexColor(rcRoofGeo, 0x111827, rcTmpCol));
+  const rcRoofTrimGeo = new THREE.BoxGeometry(12.8, 0.22, 12.8);
+  rcRoofTrimGeo.translate(0, 20.68, 0);
+  rcSolidParts.push(paintGeoVertexColor(rcRoofTrimGeo, 0xe2e8f0, rcTmpCol));
+  const rcBodyGeo = mergeGeometries(rcSolidParts, false);
+  rcSolidParts.forEach((p) => p.dispose());
+  const rcBodyMesh = new THREE.Mesh(
+    rcBodyGeo,
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.45 })
+  );
 
-  const rcRoof = new THREE.Mesh(
-    new THREE.BoxGeometry(12.6, 0.9, 12.6),
-    new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.32, metalness: 0.6 })
+  const rcGlassParts = [];
+  const rcLowerGlassGeo = new THREE.BoxGeometry(9.6, 3.2, 9.6);
+  rcLowerGlassGeo.translate(0, 12.2, 0);
+  rcGlassParts.push(paintGeoVertexColor(rcLowerGlassGeo, 0x1e3a5f, rcTmpCol));
+  const rcUpperGlassGeo = new THREE.BoxGeometry(11.0, 3.8, 11.0);
+  rcUpperGlassGeo.translate(0, 17.8, 0);
+  rcGlassParts.push(paintGeoVertexColor(rcUpperGlassGeo, 0x0ea5e9, rcTmpCol));
+  const rcGlassGeo = mergeGeometries(rcGlassParts, false);
+  rcGlassParts.forEach((p) => p.dispose());
+  const rcGlassMesh = new THREE.Mesh(
+    rcGlassGeo,
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1, metalness: 0.88, envMapIntensity: 1.45 })
   );
-  rcRoof.position.y = 20.15;
-  const rcRoofTrim = new THREE.Mesh(
-    new THREE.BoxGeometry(12.8, 0.22, 12.8),
-    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25, metalness: 0.88 })
-  );
-  rcRoofTrim.position.y = 20.68;
 
   const rcSignTex = createSignTexture('RACE CONTROL', '#090f1d', '#f8fafc', '#38bdf8', 32);
   const rcFrontGeo = new THREE.PlaneGeometry(9.4, 2.2);
@@ -2476,7 +2527,7 @@ export function buildScenery(scene, track, assets, env) {
   rcFrontGeo.dispose();
   rcBackGeo.dispose();
   const rcSign = new THREE.Mesh(rcSignGeo, new THREE.MeshBasicMaterial({ map: rcSignTex, side: THREE.DoubleSide }));
-  rcTower.add(rcPodium, rcMidCore, rcLowerGlass, rcUpperGlass, rcRibMesh, rcRoof, rcRoofTrim, rcSign);
+  rcTower.add(rcBodyMesh, rcGlassMesh, rcSign);
 
   const rcRadius = 7.2;
   let rcOffset = track.getRightWallBound(0) + rcRadius + 5;
@@ -2492,30 +2543,94 @@ export function buildScenery(scene, track, assets, env) {
   rcTower.rotation.y = Math.atan2(-track.tangents[0].x, -track.tangents[0].z);
   group.add(rcTower);
 
-  // Pit garage building (10-team facade + overhead LED roof fascia)
+  // Pit garage building (10-team recessed bay facade + cantilevered canopy + overhead LED fascia + paddock sign)
   const garageW = 14;
+  const garageH = 10.2;
   const garageL = 78;
   const garageFacadeTex = createPitGarageTexture();
-  const gWallSideMat = new THREE.MeshStandardMaterial({ color: 0x222938, roughness: 0.72, metalness: 0.25 });
-  const gRoofMat = new THREE.MeshStandardMaterial({ color: 0x1b2230, roughness: 0.78, metalness: 0.2 });
+  const gWallSideMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.64, metalness: 0.28 });
   const gFacadeMat = new THREE.MeshStandardMaterial({
     map: garageFacadeTex,
-    roughness: 0.48,
-    metalness: 0.32,
-    emissive: 0x0f172a,
-    emissiveIntensity: 0.15,
+    emissiveMap: garageFacadeTex,
+    roughness: 0.44,
+    metalness: 0.28,
+    emissive: 0xfff3db,
+    emissiveIntensity: 0.32,
   });
-  const garageMesh = new THREE.Mesh(new THREE.BoxGeometry(garageW, 9.5, garageL), gWallSideMat);
-  const gFacL = new THREE.PlaneGeometry(garageL, 9.5);
+
+  // Merge main garage shell + 3D concrete bay pilasters + cantilevered pit overhang canopy + parapet
+  const gStructParts = [];
+  const gCore = new THREE.BoxGeometry(garageW, garageH, garageL);
+  gStructParts.push(paintGeoVertexColor(gCore, 0x222938, rcTmpCol));
+  // Cantilevered pit-lane roof canopy overhang on both sides for architectural depth
+  const gCanopy = new THREE.BoxGeometry(garageW + 3.2, 0.55, garageL + 1.2);
+  gCanopy.translate(0, garageH * 0.5 - 0.1, 0);
+  gStructParts.push(paintGeoVertexColor(gCanopy, 0x334155, rcTmpCol));
+  // Upper VIP deck cornice ledge
+  const gLedge = new THREE.BoxGeometry(garageW + 1.1, 0.36, garageL + 0.5);
+  gLedge.translate(0, 2.35, 0);
+  gStructParts.push(paintGeoVertexColor(gLedge, 0x475569, rcTmpCol));
+  // 11 protruding concrete bay divider pilasters (creating recessed depth between all 10 team bays)
+  for (let i = 0; i <= 10; i++) {
+    const pz = -garageL * 0.5 + (i / 10) * garageL;
+    const pilR = new THREE.BoxGeometry(0.55, 7.2, 0.48);
+    pilR.translate(garageW * 0.5 + 0.22, -1.5, pz);
+    gStructParts.push(paintGeoVertexColor(pilR, 0x475569, rcTmpCol));
+    const pilL = new THREE.BoxGeometry(0.55, 7.2, 0.48);
+    pilL.translate(-(garageW * 0.5 + 0.22), -1.5, pz);
+    gStructParts.push(paintGeoVertexColor(pilL, 0x475569, rcTmpCol));
+  }
+  // Roof Paddock Club sign support frame
+  const signBack = new THREE.BoxGeometry(0.45, 2.5, 22);
+  signBack.translate(garageW * 0.5 + 0.85, garageH * 0.5 + 1.55, 0);
+  gStructParts.push(paintGeoVertexColor(signBack, 0x0f172a, rcTmpCol));
+
+  const garageStructGeo = mergeGeometries(gStructParts, false);
+  gStructParts.forEach((p) => p.dispose());
+  const garageMesh = new THREE.Mesh(garageStructGeo, gWallSideMat);
+
+  const gFacL = new THREE.PlaneGeometry(garageL, garageH);
   gFacL.rotateY(-Math.PI / 2);
-  gFacL.translate(-(garageW * 0.5 + 0.03), 0, 0);
-  const gFacR = new THREE.PlaneGeometry(garageL, 9.5);
+  gFacL.translate(-(garageW * 0.5 + 0.04), 0, 0);
+  const gFacR = new THREE.PlaneGeometry(garageL, garageH);
   gFacR.rotateY(Math.PI / 2);
-  gFacR.translate(garageW * 0.5 + 0.03, 0, 0);
+  gFacR.translate(garageW * 0.5 + 0.04, 0, 0);
   const garageFacadeGeo = mergeGeometries([gFacL, gFacR], false);
   gFacL.dispose();
   gFacR.dispose();
   const garageFacadeMesh = new THREE.Mesh(garageFacadeGeo, gFacadeMat);
+
+  // Overhead pit roof LED fascia + F1 red trim merged into 1 mesh
+  const gLedParts = [];
+  const gLedWhite = new THREE.BoxGeometry(garageW + 3.45, 0.26, garageL + 1.45);
+  gLedWhite.translate(0, garageH * 0.5 - 0.35, 0);
+  gLedParts.push(paintGeoVertexColor(gLedWhite, 0xe0f2fe, rcTmpCol));
+  const gLedRed = new THREE.BoxGeometry(garageW + 3.48, 0.2, garageL + 1.48);
+  gLedRed.translate(0, garageH * 0.5 + 0.2, 0);
+  gLedParts.push(paintGeoVertexColor(gLedRed, 0xe10600, rcTmpCol));
+  const gLedGeo = mergeGeometries(gLedParts, false);
+  gLedParts.forEach((p) => p.dispose());
+  const gLedStrip = new THREE.Mesh(gLedGeo, new THREE.MeshBasicMaterial({ vertexColors: true }));
+
+  // Crisp Paddock Club & Pit Lane roof signboard
+  const paddockSignTex = createSignTexture(
+    isStreet ? 'HANOI PADDOCK CLUB • PIT LANE' : 'APEX GP PADDOCK CLUB • PIT LANE',
+    '#0b1220',
+    '#f8fafc',
+    '#e10600',
+    22
+  );
+  const pSignR = new THREE.PlaneGeometry(21.4, 2.2);
+  pSignR.rotateY(Math.PI / 2);
+  pSignR.translate(garageW * 0.5 + 1.1, garageH * 0.5 + 1.55, 0);
+  const pSignL = new THREE.PlaneGeometry(21.4, 2.2);
+  pSignL.rotateY(-Math.PI / 2);
+  pSignL.translate(garageW * 0.5 + 0.6, garageH * 0.5 + 1.55, 0);
+  const pSignGeo = mergeGeometries([pSignR, pSignL], false);
+  pSignR.dispose();
+  pSignL.dispose();
+  const paddockSignMesh = new THREE.Mesh(pSignGeo, new THREE.MeshBasicMaterial({ map: paddockSignTex }));
+
   const garageRad = garageW * 0.5;
   let gx = 0;
   let gz = 0;
@@ -2556,18 +2671,16 @@ export function buildScenery(scene, track, assets, env) {
     gz = pb.z - right.z * off;
     gy = pb.y;
   }
-  garageMesh.position.set(gx, gy + 4.75, gz);
+  const garageCenterY = gy + garageH * 0.5;
+  garageMesh.position.set(gx, garageCenterY, gz);
   garageMesh.rotation.y = track.pitBoxPt.yaw;
-  garageFacadeMesh.position.set(gx, gy + 4.75, gz);
+  garageFacadeMesh.position.set(gx, garageCenterY, gz);
   garageFacadeMesh.rotation.y = track.pitBoxPt.yaw;
-  group.add(garageMesh, garageFacadeMesh);
-  const gLedStrip = new THREE.Mesh(
-    new THREE.BoxGeometry(garageW + 0.5, 0.36, garageL + 0.5),
-    new THREE.MeshBasicMaterial({ color: 0xe0f2fe })
-  );
-  gLedStrip.position.set(gx, gy + 9.45, gz);
+  gLedStrip.position.set(gx, garageCenterY, gz);
   gLedStrip.rotation.y = track.pitBoxPt.yaw;
-  group.add(gLedStrip);
+  paddockSignMesh.position.set(gx, garageCenterY, gz);
+  paddockSignMesh.rotation.y = track.pitBoxPt.yaw;
+  group.add(garageMesh, garageFacadeMesh, gLedStrip, paddockSignMesh);
   placedBounds.garage = makeObb(gx, gz, garageW * 0.5, garageL * 0.5, track.pitBoxPt.yaw);
 
   // Pit entry signs & gantry
@@ -3382,8 +3495,8 @@ export function buildScenery(scene, track, assets, env) {
 
     // Distance-based visibility culling for spectators (saves draw calls & sub-pixel rasterization on iPhone XS)
     if (hasPos && detailEnabled) {
-      const seatedD2 = 240 * 240;
-      const cheerD2 = 160 * 160;
+      const seatedD2 = 185 * 185;
+      const cheerD2 = 125 * 125;
       for (let sIdx = 0; sIdx < crowdAnim.stands.length; sIdx++) {
         const st = crowdAnim.stands[sIdx];
         const dx = st.cx - px;

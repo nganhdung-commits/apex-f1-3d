@@ -174,6 +174,10 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
     jumpStartPenalty: 0,
     sessionBestSectors: [0, 0, 0],
     qualiGridOrder: null,
+    ttReady: false,
+    ttRolling: false,
+    ttRollTimer: 0,
+    ttRollLastCount: 4,
   };
 
   const lightsEl = document.getElementById('start-lights');
@@ -250,14 +254,18 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
     state.raceElapsed = 0;
     state.jumpStartPenalty = 0;
     state.sessionBestSectors = [0, 0, 0];
+    state.ttReady = isTT;
+    state.ttRolling = false;
+    state.ttRollTimer = 0;
+    state.ttRollLastCount = 4;
     if (lightsEl) lightsEl.style.display = isTT ? 'none' : 'flex';
     setLightsLit(0);
 
     const slotSpacing = metersToNorm(8.5, track);
-    const poleS = 1 - metersToNorm(18, track);
+    const poleS = isTT ? 1 - metersToNorm(220, track) : 1 - metersToNorm(18, track);
     const nCars = state.activeCarCount;
     const isRain = settings.theme === 'rain';
-    const fuelKg = isTT ? 12 : computeFuelLoad(track, state.totalLaps, state.sessionMode);
+    const fuelKg = isTT ? 10 : computeFuelLoad(track, state.totalLaps, state.sessionMode);
     const tmpProj = { idx: 0, sNorm: 0, lateral: 0, y: 0, surfaceY: 0, trackY: 0, slope: 0, tx: 0, tz: -1, rx: 1, rz: 0 };
 
     sortedStandings.length = 0;
@@ -423,6 +431,7 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
       car.tlCooldownDist = 0;
       car.wallHitTimer = 0;
       car.timePenalty = 0;
+      car.ttLapInvalid = false;
       car.finished = false;
       car.finishTime = 0;
       car.netBuffer = [];
@@ -437,11 +446,13 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
     const bfBadge = document.getElementById('blue-flag-badge');
     if (bfBadge) bfBadge.style.display = 'none';
 
-    const localCar = getLocalCar();
-    const msg = customOrder
-      ? `ĐUA CHÍNH (XUẤT PHÁT P${localCar.pos}) — CHỜ ĐÈN ĐỎ TẮT!`
-      : `${track.shortName} • ${state.totalLaps} LAP — CHỜ ĐÈN ĐỎ TẮT!`;
-    onBanner?.(msg, 2.5, '#ffd600');
+    if (!isTT) {
+      const localCar = getLocalCar();
+      const msg = customOrder
+        ? `ĐUA CHÍNH (XUẤT PHÁT P${localCar.pos}) — CHỜ ĐÈN ĐỎ TẮT!`
+        : `${track.shortName} • ${state.totalLaps} LAP — CHỜ ĐÈN ĐỎ TẮT!`;
+      onBanner?.(msg, 2.5, '#ffd600');
+    }
   }
 
   function startMainRaceFromQuali(settings) {

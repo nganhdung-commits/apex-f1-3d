@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
@@ -5,11 +6,15 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname);
+const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
 
 export default defineConfig({
   root: path.join(rootDir, 'src'),
   base: './',
   publicDir: false,
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version || '16.1.1'),
+  },
   build: {
     outDir: rootDir,
     emptyOutDir: false,

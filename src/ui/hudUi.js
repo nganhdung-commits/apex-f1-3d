@@ -44,6 +44,8 @@ export function createHudUi() {
     ttVsc: document.getElementById('tt-vsc'),
     ttRows: document.getElementById('tt-rows'),
     ttToolbar: document.getElementById('tt-toolbar'),
+    ttStatusBadge: document.getElementById('tt-status-badge'),
+    ttReadyOverlay: document.getElementById('tt-ready-overlay'),
     btnTower: document.getElementById('btn-tower'),
     itBrk: document.getElementById('it-brk'),
     itThr: document.getElementById('it-thr'),
@@ -236,6 +238,21 @@ export function createHudUi() {
     }
     if (els.ttToolbar) {
       els.ttToolbar.style.display = isTT && raceState.phase === 'racing' ? 'inline-flex' : 'none';
+    }
+    if (els.ttReadyOverlay) {
+      els.ttReadyOverlay.style.display = isTT && raceState.phase === 'racing' && raceState.ttReady ? 'flex' : 'none';
+    }
+    if (els.ttStatusBadge && isTT) {
+      if (car.lap < 1) {
+        els.ttStatusBadge.textContent = 'LẤY ĐÀ';
+        els.ttStatusBadge.className = 'tt-badge tt-warmup';
+      } else if (car.ttLapInvalid) {
+        els.ttStatusBadge.textContent = 'HỦY VÒNG';
+        els.ttStatusBadge.className = 'tt-badge tt-invalid';
+      } else {
+        els.ttStatusBadge.textContent = 'HỢP LỆ';
+        els.ttStatusBadge.className = 'tt-badge tt-valid';
+      }
     }
     if (isTT && els.timingTower) {
       els.timingTower.style.display = 'none';

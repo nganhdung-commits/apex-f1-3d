@@ -234,31 +234,47 @@ export function createGhostManager({ scene, assets, saveStore }) {
   let recSamples = [];
   let recAccum = 0;
   let recInvalid = false;
+  let nextLapInvalid = false;
   let offTrackSec = 0;
   let lastWarns = 0;
 
-  function resetRecording(trackId, car = null) {
+  function resetRecording(trackId, car = null, { preserveNextInvalid = false } = {}) {
     recTrackId = trackId;
     recSamples = [];
     recAccum = SAMPLE_INTERVAL; // Capture sample immediately on t=0
-    recInvalid = false;
+    recInvalid = preserveNextInvalid ? nextLapInvalid : false;
+    nextLapInvalid = false;
     offTrackSec = 0;
     lastWarns = car?.trackLimits || 0;
   }
 
+  function onLapStart(trackId, car = null) {
+    resetRecording(trackId, car, { preserveNextInvalid: true });
+  }
+
   function recordSample(car, dt) {
-    if (!car || car.lap < 1 || car.inPitLane) return;
-    if (car.offTrack) {
-      offTrackSec += dt;
-      if (offTrackSec > 1.2) recInvalid = true;
-    } else {
-      offTrackSec = Math.max(0, offTrackSec - dt * 0.5);
-    }
-    if ((car.trackLimits || 0) > lastWarns) {
-      recInvalid = true;
-      lastWarns = car.trackLimits || 0;
+    if (!car || car.inPitLane) return;
+    const inFinalSection = (car.sNorm || 0) > 0.88;
+    const checkCut = car.lap >= 1 || inFinalSection;
+    if (checkCut) {
+      let cutNow = false;
+      if (car.offTrack) {
+        offTrackSec += dt;
+        if (offTrackSec > 1.2) cutNow = true;
+      } else {
+        offTrackSec = Math.max(0, offTrackSec - dt * 0.5);
+      }
+      if ((car.trackLimits || 0) > lastWarns) {
+        cutNow = true;
+        lastWarns = car.trackLimits || 0;
+      }
+      if (cutNow) {
+        if (car.lap >= 1) recInvalid = true;
+        if (inFinalSection) nextLapInvalid = true;
+      }
     }
 
+    if (car.lap < 1) return;
     recAccum += dt;
     if (recAccum < SAMPLE_INTERVAL) return;
     recAccum -= SAMPLE_INTERVAL;
@@ -275,12 +291,13 @@ export function createGhostManager({ scene, assets, saveStore }) {
   }
 
   function finishLap({ trackId, lapTime, splits, car }) {
-    const valid = !recInvalid && recSamples.length >= 10 && Number.isFinite(lapTime) && lapTime > 12 && lapTime < 3600;
+    const wasInvalid = recInvalid;
+    const valid = !wasInvalid && recSamples.length >= 10 && Number.isFinite(lapTime) && lapTime > 12 && lapTime < 3600;
     const savedSamples = valid ? recSamples.slice() : null;
-    resetRecording(trackId, car);
+    resetRecording(trackId, car, { preserveNextInvalid: true });
 
     if (!valid || !savedSamples) {
-      return { saved: false, isNewPb: false, invalid: recInvalid, ghostData: null };
+      return { saved: false, isNewPb: false, invalid: wasInvalid, ghostData: null };
     }
 
     // Ensure final sample closes the lap cleanly
@@ -440,9 +457,18 @@ export function createGhostManager({ scene, assets, saveStore }) {
       sampleCount: activeGhost?.samples?.length || 0,
       recCount: recSamples.length,
       recInvalid,
+      nextLapInvalid,
       position: ghostRoot.position.toArray().map((v) => Number(v.toFixed(2))),
       material: matInfo,
     };
+  }
+
+  function isLapInvalid() {
+    return recInvalid;
+  }
+
+  function isNextLapInvalid() {
+    return nextLapInvalid;
   }
 
   function dispose() {
@@ -454,8 +480,11 @@ export function createGhostManager({ scene, assets, saveStore }) {
     encodeGhostPayload,
     decodeGhostPayload,
     resetRecording,
+    onLapStart,
     recordSample,
     finishLap,
+    isLapInvalid,
+    isNextLapInvalid,
     setActiveGhost,
     loadTrackGhost,
     clearGhost,

@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#07090e" />
-  <title>APEX F1 3D — Multi-Track PBR Sim (v16.0)</title>
+  <title>APEX F1 3D — Multi-Track PBR Sim</title>
   <link rel="icon" type="image/png" href="./icon-192.png" />
   <link rel="stylesheet" href="./styles/main.css" />
   <script type="module" src="./main.js"></script></head>
@@ -61,6 +61,7 @@
           <button id="btn-pitlim" type="button" title="Pit Limiter (L)">L·PIT</button>
         </div>
         <div id="tt-toolbar" class="hud-glass" style="display:none;">
+          <span id="tt-status-badge" class="tt-badge tt-warmup">LẤY ĐÀ</span>
           <button id="btn-tt-restart" class="tt-btn" type="button" title="Đặt lại vòng sạch tức thì">↻ Restart</button>
           <button id="btn-tt-share" class="tt-btn tt-btn-share" type="button" title="Sao chép link thách đấu Ghost">🔗 Link Thách Đấu</button>
         </div>
@@ -80,6 +81,11 @@
         </div>
         <div id="race-banner" class="hud-glass"></div>
         <div id="pit-entry-hud-badge">◀ PIT ENTRY (150m)</div>
+        <div id="tt-ready-overlay" class="hud-glass" style="display:none;">
+          <div class="tt-ready-sub">TIME TRIAL • FLYING LAP • KHÓA XĂNG &amp; LỐP 100%</div>
+          <button id="btn-tt-go" class="tt-ready-btn" type="button">▶ SẴN SÀNG — CHẠM ĐỂ CHẠY</button>
+          <div class="tt-ready-hint">AI sẽ lấy đà qua cua cuối (3 — 2 — 1 — GO!) • Phím Space / Enter</div>
+        </div>
         <div id="diag-panel" class="hud-glass">
           <div class="diag-head">
             <span>CHẨN ĐOÁN • 120HZ SIM</span>
@@ -210,7 +216,7 @@
           <div class="sh-brand">
             <span class="f1-badge">F1</span>
             <span class="sh-brand-txt">APEX 3D</span>
-            <span class="ver-tag">v16.0</span>
+            <span class="ver-tag" id="app-ver-tag"></span>
           </div>
           <nav class="sh-tabs" role="tablist" aria-label="Menu chính">
             <button class="sh-tab active" data-sh-tab="race" type="button">🏁 ĐUA NHANH</button>
@@ -372,7 +378,7 @@
                 </div>
                 <button id="btn-start-bot" class="bot-start-btn sh-full-btn" type="button">AUTO-TEST BOT</button>
                 <div class="kbd-hint">PC: <b>W/S</b> Ga/Phanh • <b>A/D</b> Lái • <b>Q/Z</b> Số +/- • <b>E</b> ERS • <b>R</b> DRS • <b>B</b> Sau • <b>L</b> Pit • <b>1-5</b> Lốp • <b>C</b> Cam</div>
-                <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready (v16.1)</div>
+                <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready</div>
               </div>
             </div>
 

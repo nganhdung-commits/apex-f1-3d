@@ -237,11 +237,12 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
   }
 
   function resetGrid(settings, customOrder = null, savedTrackRecord = null) {
+    const isTT = settings.sessionMode === 'timetrial';
     state.sessionMode = settings.sessionMode;
-    state.totalLaps = settings.sessionMode === 'quali' ? 2 : Number(settings.totalLaps) || track.totalLaps || 5;
-    const minCars = settings.isOnlineRace ? 1 : 8;
-    state.activeCarCount = Math.max(minCars, Math.min(cars.length, Number(settings.carCount) || 10));
-    state.phase = 'countdown';
+    state.totalLaps = isTT ? 999 : settings.sessionMode === 'quali' ? 2 : Number(settings.totalLaps) || track.totalLaps || 5;
+    const minCars = settings.isOnlineRace || isTT ? 1 : 8;
+    state.activeCarCount = isTT ? 1 : Math.max(minCars, Math.min(cars.length, Number(settings.carCount) || 10));
+    state.phase = isTT ? 'racing' : 'countdown';
     state.paused = false;
     state.countdownTimer = 0;
     state.lightsLit = 0;
@@ -249,14 +250,14 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
     state.raceElapsed = 0;
     state.jumpStartPenalty = 0;
     state.sessionBestSectors = [0, 0, 0];
-    if (lightsEl) lightsEl.style.display = 'flex';
+    if (lightsEl) lightsEl.style.display = isTT ? 'none' : 'flex';
     setLightsLit(0);
 
     const slotSpacing = metersToNorm(8.5, track);
     const poleS = 1 - metersToNorm(18, track);
     const nCars = state.activeCarCount;
     const isRain = settings.theme === 'rain';
-    const fuelKg = computeFuelLoad(track, state.totalLaps, state.sessionMode);
+    const fuelKg = isTT ? 12 : computeFuelLoad(track, state.totalLaps, state.sessionMode);
     const tmpProj = { idx: 0, sNorm: 0, lateral: 0, y: 0, surfaceY: 0, trackY: 0, slope: 0, tx: 0, tz: -1, rx: 1, rz: 0 };
 
     sortedStandings.length = 0;
@@ -278,7 +279,7 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
       if (customOrder && Array.isArray(customOrder)) {
         const pos = customOrder.indexOf(car.id);
         gridSlot = pos >= 0 ? pos : i;
-      } else if (settings.sessionMode === 'quali') {
+      } else if (settings.sessionMode === 'quali' || isTT) {
         gridSlot = i;
       } else {
         gridSlot = car.controllerType === 'local' ? Math.min(4, nCars - 1) : i <= 4 ? i - 1 : i;
@@ -286,7 +287,7 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
 
       let s = poleS - gridSlot * slotSpacing;
       while (s < 0) s += 1;
-      const lat = gridSlot % 2 === 0 ? -2.4 : 2.4;
+      const lat = isTT ? 0 : gridSlot % 2 === 0 ? -2.4 : 2.4;
       const pt = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
       track.getPointAtNorm(s, lat, pt);
       const hint = Math.floor(s * track.samples) % track.samples;
@@ -366,7 +367,7 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
       car.nextCompound = isRain ? (i % 2 === 0 ? 'wet' : 'inter') : car.compound === 'soft' ? 'medium' : 'hard';
       car.compoundsUsed = [car.compound];
       car.pitStops = 0;
-      car.tireTemp = [84, 84, 84, 84];
+      car.tireTemp = isTT ? [88, 88, 88, 88] : [84, 84, 84, 84];
       car.tireWear = [100, 100, 100, 100];
       car.flatSpot = 0;
       car.punctured = false;

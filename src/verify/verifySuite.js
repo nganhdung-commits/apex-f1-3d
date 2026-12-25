@@ -19,6 +19,7 @@ export function installVerifySuite({
   pitStop,
   lobby,
   replayMgr,
+  ghostMgr,
   menuUi,
   simCtx,
   actions,
@@ -201,7 +202,7 @@ export function installVerifySuite({
       const track = getTrack();
       const m = raceMgr.getLocalCar();
       return {
-        version: 'v16.0.2',
+        version: 'v16.1.0',
         trackId: track.id,
         trackName: track.name,
         trackType: track.type,
@@ -484,6 +485,135 @@ export function installVerifySuite({
       };
     },
     auditSceneryOverlaps: () => getScenery().auditSceneryOverlaps(),
+    startTimeTrial: () => {
+      settings.sessionMode = 'timetrial';
+      menuUi.hideOverlays();
+      actions.onStartRace(false);
+      return {
+        sessionMode: raceState.sessionMode,
+        activeCarCount: raceState.activeCarCount,
+        phase: raceState.phase,
+      };
+    },
+    makeSampleGhostPayload: (lapSec = 62.5) => {
+      const track = getTrack();
+      const n = track.samples;
+      const samples = [];
+      const count = 120;
+      for (let i = 0; i <= count; i++) {
+        const sNorm = i / count;
+        const idx = Math.floor(sNorm * n) % n;
+        const pt = track.points[idx];
+        const tan = track.tangents[idx];
+        const yaw = Math.atan2(-tan.x, -tan.z);
+        samples.push([
+          Math.round(sNorm * lapSec * 100),
+          Math.round(pt.x * 10),
+          Math.round((pt.y + 0.16) * 10),
+          Math.round(pt.z * 10),
+          Math.round(yaw * 100),
+          Math.round(sNorm * 1000),
+        ]);
+      }
+      return ghostMgr.encodeGhostPayload({
+        trackId: track.id,
+        lapSec,
+        driverCode: 'TST',
+        teamId: 'apex',
+        samples,
+      });
+    },
+    auditTimeTrialGhost: () => {
+      const track = getTrack();
+      const prevSession = settings.sessionMode;
+      const prevPhase = raceState.phase;
+      const prevGhost = ghostMgr.getActiveGhost();
+      const prevIsCh = ghostMgr.isChallenge();
+      const prevMenuDisplay = document.getElementById('menu-overlay')?.style.display;
+
+      // 1. Start solo Time Trial
+      settings.sessionMode = 'timetrial';
+      menuUi.hideOverlays();
+      actions.onStartRace(false);
+      const localCar = raceMgr.getLocalCar();
+      const soloOk = raceState.sessionMode === 'timetrial' && raceState.activeCarCount === 1 && !cars.slice(1).some((c) => c.active);
+
+      // 2. Synthesize valid ghost lap along track centerline and test encode/decode round-trip + malformed guard
+      const n = track.samples;
+      const samples = [];
+      const lapSec = 60.0;
+      const count = 120;
+      for (let i = 0; i <= count; i++) {
+        const sNorm = i / count;
+        const idx = Math.floor(sNorm * n) % n;
+        const pt = track.points[idx];
+        const tan = track.tangents[idx];
+        const yaw = Math.atan2(-tan.x, -tan.z);
+        samples.push([
+          Math.round(sNorm * lapSec * 100),
+          Math.round(pt.x * 10),
+          Math.round((pt.y + 0.16) * 10),
+          Math.round(pt.z * 10),
+          Math.round(yaw * 100),
+          Math.round(sNorm * 1000),
+        ]);
+      }
+      const payload = ghostMgr.encodeGhostPayload({
+        trackId: track.id,
+        lapSec,
+        driverCode: 'TST',
+        teamId: 'apex',
+        samples,
+      });
+      const decoded = ghostMgr.decodeGhostPayload(payload);
+      const badDecoded = ghostMgr.decodeGhostPayload('G1_BROKEN_TRUNCATED_123');
+      const codecOk =
+        typeof payload === 'string' &&
+        payload.startsWith('G1_') &&
+        payload.length <= 2800 &&
+        !!decoded &&
+        decoded.trackId === track.id &&
+        decoded.samples.length >= 10 &&
+        badDecoded === null;
+
+      // 3. Load ghost, verify translucent cyan 3D mesh playback & positive/negative live delta
+      ghostMgr.setActiveGhost(decoded, { isChallenge: true });
+      localCar.lap = 1;
+      localCar.lapTime = 5.0;
+      ghostMgr.updatePlayback(5.0, true);
+      const dbg = ghostMgr.getDebugInfo();
+      const deltaAhead = ghostMgr.getLiveDelta(14.5, 0.25); // 15.0s ref -> -0.5s (green)
+      const deltaBehind = ghostMgr.getLiveDelta(15.6, 0.25); // 15.0s ref -> +0.6s (red)
+      const meshOk =
+        dbg.visible === true &&
+        dbg.material?.transparent === true &&
+        dbg.material?.opacity > 0.2 &&
+        dbg.material?.opacity < 0.6 &&
+        dbg.material?.depthWrite === false &&
+        dbg.material?.castShadow === false;
+      const deltaOk = deltaAhead !== null && deltaAhead < -0.2 && deltaBehind !== null && deltaBehind > 0.2;
+
+      // 4. Restore previous state cleanly
+      ghostMgr.setActiveGhost(prevGhost, { isChallenge: prevIsCh });
+      ghostMgr.updatePlayback(0, false);
+      settings.sessionMode = prevSession;
+      raceMgr.resetGrid(settings, null, saveStore.getTrackRecord(track.id));
+      raceState.phase = prevPhase;
+      const menuEl = document.getElementById('menu-overlay');
+      if (menuEl && prevMenuDisplay !== undefined) menuEl.style.display = prevMenuDisplay;
+
+      return {
+        soloOk,
+        payloadLen: payload.length,
+        codecOk,
+        meshOk,
+        deltaAhead: deltaAhead !== null ? Number(deltaAhead.toFixed(3)) : null,
+        deltaBehind: deltaBehind !== null ? Number(deltaBehind.toFixed(3)) : null,
+        deltaOk,
+        material: dbg.material,
+        passed: soloOk && codecOk && meshOk && deltaOk,
+      };
+    },
     auditCockpitWheel: () => {
       const m = raceMgr.getLocalCar();
       const rig = m.visualRig;
@@ -955,9 +1085,11 @@ export function installVerifySuite({
       }
       camRig.setMode?.(0);
       camRig.update(localCar, 0.016, false);
+      getScenery().updateAmbient?.(1.0, { x: localCar.renderX, z: localCar.renderZ });
       renderer.render(scene, camRig.camera);
       const openTrackDrawCalls = renderer.info.render.calls;
       raceMgr.resetGrid(settings, null, null);
+      getScenery().updateAmbient?.(1.1, { x: localCar.x, z: localCar.z });
       raceState.phase = 'racing';
 
       const activeCars = cars.filter((c) => c.active);

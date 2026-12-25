@@ -15,6 +15,7 @@ import { stepAiDriver } from './ai/aiController.js';
 import * as raceRules from './race/raceRules.js';
 import { createPitStopSystem } from './race/pitStop.js';
 import { createRaceManager } from './race/raceManager.js';
+import { createGhostManager, formatGhostTime } from './race/ghostManager.js';
 import { createAudioEngine } from './audio/audioEngine.js';
 import { createInputManager } from './input/inputManager.js';
 import { createHudUi, createMfdUi } from './ui/hudUi.js';
@@ -102,10 +103,62 @@ async function bootstrap() {
     attachCarVisuals(cars[i], scene, assets);
   }
   const initProfile = saveStore.getProfile();
+  const ghostMgr = createGhostManager({ scene, assets, saveStore });
   raceMgr.applyPlayerTeam(initProfile.teamId, initProfile);
   raceMgr.resetGrid(settings, null, saveStore.getTrackRecord(track.id));
   raceState.phase = 'menu';
   raceState.paused = false;
+
+  function syncGhostShareBtn() {
+    const shareBtn = document.getElementById('btn-copy-ghost-link');
+    if (shareBtn) {
+      const show = settings.sessionMode === 'timetrial';
+      shareBtn.style.display = show ? 'block' : 'none';
+      const hasG = !!(ghostMgr.getActiveGhost() || saveStore.getTrackGhost(track.id));
+      shareBtn.textContent = hasG
+        ? `🔗 COPY LINK THÁCH ĐẤU (${formatGhostTime((ghostMgr.getActiveGhost() || saveStore.getTrackGhost(track.id)).lapSec)})`
+        : '🔗 COPY LINK THÁCH ĐẤU (CHƯA CÓ PB)';
+    }
+  }
+
+  function applyActiveGhostToCar(car) {
+    const g = ghostMgr.getActiveGhost();
+    if (!car || !g) return;
+    const sp = ghostMgr.getActiveSplits();
+    car.refBestLap = g.lapSec;
+    if (sp && car.refBestSplits) car.refBestSplits.set(sp);
+  }
+
+  function copyGhostChallengeLink() {
+    const url = ghostMgr.buildChallengeUrl(track.id);
+    if (!url) {
+      hud.showBanner('HÃY HOÀN THÀNH 1 VÒNG HỢP LỆ TRƯỚC KHI CHIA SẺ GHOST!', 2.4, '#ff9f0a');
+      return;
+    }
+    const okMsg = 'ĐÃ COPY LINK THÁCH ĐẤU GHOST (?ghost=) — GỬI CHO BẠN BÈ NGAY!';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard
+        .writeText(url)
+        .then(() => hud.showBanner(okMsg, 2.8, '#00e5ff'))
+        .catch(() => {
+          const ta = document.createElement('textarea');
+          ta.value = url;
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand('copy'); } catch {}
+          document.body.removeChild(ta);
+          hud.showBanner(okMsg, 2.8, '#00e5ff');
+        });
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch {}
+      document.body.removeChild(ta);
+      hud.showBanner(okMsg, 2.8, '#00e5ff');
+    }
+  }
 
   function syncShowroomPanel() {
     menuUi?.syncShowroomInfo?.(
@@ -115,15 +168,25 @@ async function bootstrap() {
       saveStore.getState().stats,
       saveStore.getState().records
     );
+    syncGhostShareBtn();
   }
 
   eventBus.on('lap:complete', ({ car, lapTime, sectorTimes, splits }) => {
     if (settings.isOnlineRace || settings.autoTestBot || replayMgr.isPlaying()) return;
+    if (raceState.sessionMode === 'timetrial') {
+      const gRes = ghostMgr.finishLap({ trackId: track.id, lapTime, splits, car });
+      if (gRes.isNewPb) {
+        applyActiveGhostToCar(car);
+        hud.showBanner(`GHOST PB MỚI: ${formatGhostTime(lapTime)} — SẴN SÀNG CHIA SẺ!`, 3.0, '#00e5ff');
+      } else if (gRes.invalid) {
+        hud.showBanner('VÒNG KHÔNG HỢP LỆ (CẮT CUA) — KHÔNG LƯU GHOST', 2.4, '#ff9f0a');
+      }
+    }
     const res = saveStore.recordLap(track.id, lapTime, sectorTimes, splits, car?.team?.id || saveStore.getProfile().teamId);
-    if (res.isNewPb) {
+    if (res.isNewPb && raceState.sessionMode !== 'timetrial') {
       hud.showBanner(`KỶ LỤC CÁ NHÂN MỚI (PB): ${raceRules.formatLapTime(lapTime)}`, 2.8, '#c084fc');
     }
-    if (res.updated) syncShowroomPanel();
+    if (res.updated || raceState.sessionMode === 'timetrial') syncShowroomPanel();
   });
 
   eventBus.on('race:finish', ({ pos, laps, km }) => {
@@ -183,7 +246,11 @@ async function bootstrap() {
     scenery.setQuality(settings.quality);
     scenery.setTheme?.(settings.theme);
     env.applyTheme(settings.theme, settings.quality);
+    if (!ghostMgr.isChallenge() || ghostMgr.getActiveGhost()?.trackId !== track.id) {
+      ghostMgr.loadTrackGhost(track.id);
+    }
     raceMgr.resetGrid(settings, null, saveStore.getTrackRecord(track.id));
+    if (settings.sessionMode === 'timetrial') applyActiveGhostToCar(raceMgr.getLocalCar());
 
     if (raceState.phase === 'countdown' && document.getElementById('menu-overlay')?.style.display !== 'none') {
       raceState.phase = 'menu';
@@ -249,12 +316,32 @@ async function bootstrap() {
         if (i > 0) cars[i].driverName = cars[i].team.driver;
       }
       raceMgr.applyPlayerTeam(profile.teamId, profile);
-      if (!isBot) saveStore.recordRaceStart();
+      const isTT = settings.sessionMode === 'timetrial';
+      if (!isBot && !isTT) saveStore.recordRaceStart();
+      if (isTT) {
+        if (!ghostMgr.isChallenge() || ghostMgr.getActiveGhost()?.trackId !== track.id) {
+          ghostMgr.loadTrackGhost(track.id);
+        }
+      }
       raceMgr.resetGrid(settings, null, saveStore.getTrackRecord(track.id));
-      mfdUi.selectCompound(raceMgr.getLocalCar().nextCompound);
+      const localCar = raceMgr.getLocalCar();
+      if (isTT) {
+        ghostMgr.resetRecording(track.id, localCar);
+        applyActiveGhostToCar(localCar);
+        const ag = ghostMgr.getActiveGhost();
+        if (ag) {
+          const tag = ghostMgr.isChallenge() ? 'Đang đua với Ghost thách đấu' : 'Đang đua với Ghost PB';
+          hud.showBanner(`${tag} — PB: ${formatGhostTime(ag.lapSec)}`, 3.2, '#00e5ff');
+        } else {
+          hud.showBanner('TIME TRIAL — HOÀN THÀNH 1 VÒNG ĐỂ TẠO GHOST!', 2.6, '#38bdf8');
+        }
+      }
+      syncGhostShareBtn();
+      mfdUi.selectCompound(localCar.nextCompound);
     },
     onSettingChanged(key, val) {
       saveStore.patchSettings({ [key]: val });
+      if (key === 'sessionMode') syncGhostShareBtn();
     },
     onSelectTeam(teamId) {
       const t = getTeamById(teamId);
@@ -625,6 +712,7 @@ async function bootstrap() {
     pitStop,
     lobby,
     replayMgr,
+    ghostMgr,
     menuUi,
     simCtx,
     actions,
@@ -643,6 +731,38 @@ async function bootstrap() {
     packCarState,
     pushRemoteCarPacket,
   });
+
+  // Wire Time Trial buttons (Restart Lap & Copy Challenge Link)
+  document.getElementById('btn-tt-restart')?.addEventListener('click', () => {
+    if (raceState.sessionMode !== 'timetrial') return;
+    actions.onStartRace(false);
+    hud.showBanner('ĐÃ ĐẶT LẠI VÒNG TIME TRIAL', 1.4, '#38bdf8');
+  });
+  document.getElementById('btn-tt-share')?.addEventListener('click', copyGhostChallengeLink);
+  document.getElementById('btn-copy-ghost-link')?.addEventListener('click', copyGhostChallengeLink);
+  syncGhostShareBtn();
+
+  // Handle ?track=<id>&ghost=<payload> challenge links safely (never crashes on malformed/truncated URL)
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const ghostParam = params.get('ghost');
+    const trackParam = params.get('track');
+    if (ghostParam) {
+      const decoded = ghostMgr.decodeGhostPayload(ghostParam);
+      if (decoded) {
+        const targetTrackId = trackParam && getTrackConfig(trackParam)?.id === trackParam ? trackParam : decoded.trackId;
+        settings.sessionMode = 'timetrial';
+        if (track.id !== targetTrackId) switchTrack(targetTrackId);
+        ghostMgr.setActiveGhost(decoded, { isChallenge: true });
+        menuUi.syncAllSettingsUi?.(settings, saveStore.getProfile());
+        menuUi.hideOverlays();
+        actions.onStartRace(false);
+        hud.showBanner(`Đang đua với Ghost thách đấu — PB: ${formatGhostTime(decoded.lapSec)}`, 4.0, '#00e5ff');
+      }
+    }
+  } catch {
+    // Ignore malformed query strings safely
+  }
 
   let lastFrameMs = performance.now();
   let physAccum = 0;
@@ -714,6 +834,14 @@ async function bootstrap() {
 
     if (raceState.phase === 'racing') {
       replayMgr.recordTick(dt, raceState.raceElapsed);
+      if (raceState.sessionMode === 'timetrial') {
+        const lCar = raceMgr.getLocalCar();
+        if (lCar && lCar.lap >= 1) {
+          ghostMgr.recordSample(lCar, dt);
+          const gd = ghostMgr.getLiveDelta(lCar.lapTime, lCar.sNorm);
+          if (gd !== null) lCar.lapDelta = gd;
+        }
+      }
       raceMgr.resolveCarCollisions(
         scenery.particles,
         camRig.addTrauma,
@@ -768,8 +896,9 @@ async function bootstrap() {
       for (let i = 0; i < cars.length; i++) {
         if (cars[i].active) cars[i].updateVisuals(camRig.getMode(), nowMs, cars, isWetOrNight);
       }
-      scenery.updateAmbient?.(nowMs * 0.001);
+      scenery.updateAmbient?.(nowMs * 0.001, localCar);
       scenery.updateDynamicLights?.(localCar, (settings.theme === 'night' || settings.theme === 'rain') && settings.quality !== 'low');
+      ghostMgr.updatePlayback(0, false);
       env.update(localCar, menuDt);
       camRig.updateShowroom(localCar, menuDt);
       audio.update(5500, 0, 0, 0, 0, false);
@@ -845,8 +974,12 @@ async function bootstrap() {
         (track.pitBoxPt && Math.hypot(localCar.x - track.pitBoxPt.x, localCar.z - track.pitBoxPt.z) < 70);
       scenery.updatePitCrew(localCar.pitState === 'servicing', nowMs * 0.001, nearPit);
       scenery.updateFlagPanels?.(raceState.yellowSectors, raceState.vscActive);
-      scenery.updateAmbient?.(nowMs * 0.001);
+      scenery.updateAmbient?.(nowMs * 0.001, localCar);
     }
+    ghostMgr.updatePlayback(
+      localCar.lapTime,
+      raceState.sessionMode === 'timetrial' && raceState.phase === 'racing' && localCar.lap >= 1
+    );
     scenery.updateDynamicLights?.(localCar, (settings.theme === 'night' || settings.theme === 'rain') && settings.quality !== 'low');
     env.update(localCar, clampedDt);
     if (raceState.phase === 'countdown') {
@@ -892,6 +1025,7 @@ async function bootstrap() {
 
   window.addEventListener('beforeunload', () => {
     for (let i = 0; i < cars.length; i++) cars[i].disposeVisuals?.();
+    ghostMgr.dispose?.();
   });
 
   requestAnimationFrame(frame);

@@ -1,13 +1,14 @@
 import { TEAMS, TRACKS, getTeamById, getTeamIndexById } from '../config/constants.js';
 
 const SAVE_KEY = 'apex_f1_save_v1';
+const GHOSTS_KEY = 'apex_f1_ghosts_v1';
 const LEGACY_NAME_KEY = 'apex_f1_driver_name';
 const LEGACY_TEAM_KEY = 'apex_f1_driver_team';
 const EXPORT_PREFIX = 'APEX16:';
 const SPLIT_BINS = 120;
 
 const VALID_COMPOUNDS = new Set(['soft', 'medium', 'hard', 'inter', 'wet']);
-const VALID_SESSIONS = new Set(['race', 'quali']);
+const VALID_SESSIONS = new Set(['race', 'quali', 'timetrial']);
 const VALID_DIFFS = new Set(['rookie', 'pro', 'ace', 'legend']);
 const VALID_CONTROLS = new Set(['slider', 'buttons', 'gyro']);
 const VALID_GEARBOX = new Set(['auto', 'manual']);
@@ -398,6 +399,48 @@ export function createSaveStore() {
     return state;
   }
 
+  let ghostCache = null;
+
+  function loadGhosts() {
+    if (ghostCache) return ghostCache;
+    ghostCache = {};
+    const raw = safeReadStorage(GHOSTS_KEY);
+    if (!raw) return ghostCache;
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        for (const tid of Object.keys(parsed)) {
+          if (!VALID_TRACKS.has(tid)) continue;
+          const g = parsed[tid];
+          if (g && Array.isArray(g.samples) && g.samples.length >= 10 && Number.isFinite(g.lapSec) && g.lapSec > 10) {
+            ghostCache[tid] = g;
+          }
+        }
+      }
+    } catch {
+      ghostCache = {};
+    }
+    return ghostCache;
+  }
+
+  function getTrackGhost(trackId) {
+    const map = loadGhosts();
+    return map[trackId] || null;
+  }
+
+  function saveTrackGhost(trackId, ghostData) {
+    if (!VALID_TRACKS.has(trackId) || !ghostData || !Array.isArray(ghostData.samples) || ghostData.samples.length < 10) {
+      return false;
+    }
+    const map = loadGhosts();
+    map[trackId] = ghostData;
+    try {
+      return safeWriteStorage(GHOSTS_KEY, JSON.stringify(map));
+    } catch {
+      return false;
+    }
+  }
+
   load();
 
   return {
@@ -409,6 +452,8 @@ export function createSaveStore() {
     getSettings,
     patchSettings,
     getTrackRecord,
+    getTrackGhost,
+    saveTrackGhost,
     recordLap,
     recordRaceStart,
     recordRaceFinish,

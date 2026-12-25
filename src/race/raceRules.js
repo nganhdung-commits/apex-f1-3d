@@ -49,7 +49,7 @@ export function updateCarDrs(car, brake, speed, allCars, track, raceState, setti
 
   let avail = false;
   if (raceState.phase === 'racing' && !car.inPitLane && activeZoneIdx >= 0 && kmh >= 115) {
-    if (raceState.sessionMode === 'quali') {
+    if (raceState.sessionMode === 'quali' || raceState.sessionMode === 'timetrial') {
       avail = true;
     } else if (car.lap >= 2) {
       if (!car.drsDetected[activeZoneIdx]) {
@@ -233,6 +233,7 @@ export function updateLapAndProgress(car, dt, raceState, onBanner, onRaceFinish,
         car.finishTime = raceState.raceElapsed + car.timePenalty + (car.controllerType === 'local' ? raceState.jumpStartPenalty : 0);
         if (car.controllerType === 'local') onRaceFinish?.();
       }
+      // In 'timetrial' mode, laps continue indefinitely until player restarts or returns to menu.
     }
   }
 

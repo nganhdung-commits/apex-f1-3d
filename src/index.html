@@ -60,6 +60,10 @@
           <button class="mfd-btn wet" data-mfd="wet" type="button">5·W</button>
           <button id="btn-pitlim" type="button" title="Pit Limiter (L)">L·PIT</button>
         </div>
+        <div id="tt-toolbar" class="hud-glass" style="display:none;">
+          <button id="btn-tt-restart" class="tt-btn" type="button" title="Đặt lại vòng sạch tức thì">↻ Restart</button>
+          <button id="btn-tt-share" class="tt-btn tt-btn-share" type="button" title="Sao chép link thách đấu Ghost">🔗 Link Thách Đấu</button>
+        </div>
         <div id="timing-tower" class="hud-glass" style="display:none;">
           <div id="tt-head" class="tt-head">TIMING TOWER <span id="tt-vsc" class="tt-vsc" style="display:none;">VSC</span></div>
           <div id="tt-rows"></div>
@@ -267,7 +271,9 @@
                 <div class="chip-row" id="session-chips">
                   <button class="chip active" data-session="race" type="button">Đua ngay</button>
                   <button class="chip" data-session="quali" type="button">Phân hạng + Đua</button>
+                  <button class="chip" data-session="timetrial" type="button">Time Trial (Ghost)</button>
                 </div>
+                <button id="btn-copy-ghost-link" class="secondary-btn sh-full-btn tt-share-showroom" type="button" style="display:none;margin-top:4px;">🔗 COPY LINK THÁCH ĐẤU (?ghost=)</button>
 
                 <div class="sec-lbl">CHIẾN THUẬT LỐP (XUẤT PHÁT)</div>
                 <div class="chip-row" id="compound-chips">
@@ -366,7 +372,7 @@
                 </div>
                 <button id="btn-start-bot" class="bot-start-btn sh-full-btn" type="button">AUTO-TEST BOT</button>
                 <div class="kbd-hint">PC: <b>W/S</b> Ga/Phanh • <b>A/D</b> Lái • <b>Q/Z</b> Số +/- • <b>E</b> ERS • <b>R</b> DRS • <b>B</b> Sau • <b>L</b> Pit • <b>1-5</b> Lốp • <b>C</b> Cam</div>
-                <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready (v16.0)</div>
+                <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready (v16.1)</div>
               </div>
             </div>
 

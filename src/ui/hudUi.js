@@ -43,6 +43,7 @@ export function createHudUi() {
     ttHead: document.getElementById('tt-head'),
     ttVsc: document.getElementById('tt-vsc'),
     ttRows: document.getElementById('tt-rows'),
+    ttToolbar: document.getElementById('tt-toolbar'),
     btnTower: document.getElementById('btn-tower'),
     itBrk: document.getElementById('it-brk'),
     itThr: document.getElementById('it-thr'),
@@ -226,8 +227,19 @@ export function createHudUi() {
         els.gear.style.color = '#ffd600';
       }
     }
-    if (els.pos) els.pos.textContent = `${car.pos}/${standings.length}`;
-    if (els.lap) els.lap.textContent = `${Math.max(1, Math.min(car.lap, raceState.totalLaps))}/${raceState.totalLaps}`;
+    const isTT = raceState.sessionMode === 'timetrial';
+    if (els.pos) els.pos.textContent = isTT ? 'TT' : `${car.pos}/${standings.length}`;
+    if (els.lap) {
+      els.lap.textContent = isTT
+        ? `${Math.max(1, car.lap)}/∞`
+        : `${Math.max(1, Math.min(car.lap, raceState.totalLaps))}/${raceState.totalLaps}`;
+    }
+    if (els.ttToolbar) {
+      els.ttToolbar.style.display = isTT && raceState.phase === 'racing' ? 'inline-flex' : 'none';
+    }
+    if (isTT && els.timingTower) {
+      els.timingTower.style.display = 'none';
+    }
 
     for (let i = 0; i < 3; i++) {
       const chip = els.sectors[i];
@@ -251,16 +263,19 @@ export function createHudUi() {
       const hasRef = car.refBestLap > 0 || car.bestLap > 0;
       if (hasRef) {
         const sign = car.lapDelta >= 0 ? '+' : '';
-        els.delta.textContent = `Δ ${sign}${car.lapDelta.toFixed(2)}s`;
+        const digits = isTT ? 3 : 2;
+        els.delta.textContent = `Δ ${sign}${car.lapDelta.toFixed(digits)}s`;
         els.delta.style.color = car.lapDelta <= 0 ? '#00e676' : '#ff5252';
       } else {
-        els.delta.textContent = 'Δ --.--s';
+        els.delta.textContent = isTT ? 'Δ --.---s' : 'Δ --.--s';
         els.delta.style.color = '#94a3b8';
       }
     }
 
     if (els.gaps) {
-      if (raceState.phase === 'countdown') {
+      if (isTT) {
+        els.gaps.textContent = car.refBestLap > 0 ? `GHOST ${formatLapTime(car.refBestLap)}` : 'NO GHOST YET';
+      } else if (raceState.phase === 'countdown') {
         els.gaps.textContent = 'LIGHTS WAIT';
       } else if (car.pos === 1) {
         els.gaps.textContent = 'LEADER';

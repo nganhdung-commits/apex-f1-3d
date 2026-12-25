@@ -201,7 +201,7 @@ export function installVerifySuite({
       const track = getTrack();
       const m = raceMgr.getLocalCar();
       return {
-        version: 'v16.0',
+        version: 'v16.0.2',
         trackId: track.id,
         trackName: track.name,
         trackType: track.type,
@@ -484,6 +484,46 @@ export function installVerifySuite({
       };
     },
     auditSceneryOverlaps: () => getScenery().auditSceneryOverlaps(),
+    auditCockpitWheel: () => {
+      const m = raceMgr.getLocalCar();
+      const rig = m.visualRig;
+      const wheelObj = rig?.oled?.wheelGroup || rig?.oled?.group;
+      const prevInSteer = m.inSteer;
+      const prevSteerAngle = m.steerAngle;
+      const prevVisRot = m._wheelVisRotZ;
+      const prevVisible = rig?.oled?.group?.visible;
+
+      const stepTo = (steerVal) => {
+        m.inSteer = steerVal;
+        m.steerAngle = steerVal * 0.3;
+        for (let i = 0; i < 20; i++) m.updateVisuals(1, 2000 + i * 16, cars, false);
+        return Number((wheelObj?.rotation?.z ?? 0).toFixed(4));
+      };
+
+      const rotZero = stepTo(0);
+      const rotLeft = stepTo(-1);
+      const rotRight = stepTo(1);
+
+      m.inSteer = prevInSteer;
+      m.steerAngle = prevSteerAngle;
+      m._wheelVisRotZ = prevVisRot;
+      if (wheelObj) wheelObj.rotation.z = prevVisRot || 0;
+      if (rig?.oled?.group && prevVisible !== undefined) rig.oled.group.visible = prevVisible;
+
+      return {
+        hasWheelGroup: !!rig?.oled?.wheelGroup,
+        rotZero,
+        rotLeft,
+        rotRight,
+        degLeft: Number(((rotLeft * 180) / Math.PI).toFixed(1)),
+        degRight: Number(((rotRight * 180) / Math.PI).toFixed(1)),
+        passed:
+          !!rig?.oled?.wheelGroup &&
+          Math.abs(rotZero) < 0.05 &&
+          rotLeft > 0.55 &&
+          rotRight < -0.55,
+      };
+    },
     auditV14Glb: () => {
       const activeCars = cars.filter((c) => c.active);
       const geoMap = new Map();

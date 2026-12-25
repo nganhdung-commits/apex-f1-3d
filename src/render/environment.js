@@ -419,8 +419,12 @@ export function createEnvironment(scene, renderer, assets) {
     skyMesh.position.set(car.renderX, 0, car.renderZ);
     rain.updateRain(car.renderX, car.renderY, car.renderZ, dt, car.vx || 0, car.vz || 0);
     if (shadowsEnabled) {
-      sunLight.position.set(car.renderX - 42, car.renderY + 46, car.renderZ - 48);
-      sunLight.target.position.set(car.renderX, car.renderY, car.renderZ);
+      const texel = 64 / 1024;
+      const sx = Math.round(car.renderX / texel) * texel;
+      const sy = Math.round(car.renderY / texel) * texel;
+      const sz = Math.round(car.renderZ / texel) * texel;
+      sunLight.position.set(sx - 42, sy + 46, sz - 48);
+      sunLight.target.position.set(sx, sy, sz);
       sunLight.target.updateMatrixWorld();
     }
   }

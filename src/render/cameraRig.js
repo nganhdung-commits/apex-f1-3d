@@ -22,14 +22,26 @@ export function createCameraRig(aspect) {
   function updateShowroom(car, dt) {
     if (!car) return;
     showroomAngle += dt * 0.28;
-    const rad = 6.1;
-    const h = 1.62 + Math.sin(showroomAngle * 0.7) * 0.22;
+    const rad = 5.9;
+    const h = 1.56 + Math.sin(showroomAngle * 0.7) * 0.2;
     const px = car.renderX + Math.sin(car.renderHeading + showroomAngle) * rad;
     const pz = car.renderZ + Math.cos(car.renderHeading + showroomAngle) * rad;
     camera.position.set(px, car.renderY + h, pz);
-    camera.lookAt(car.renderX, car.renderY + 0.52, car.renderZ);
-    if (Math.abs(camera.fov - 52) > 0.1) {
-      camera.fov += (52 - camera.fov) * Math.min(1, dt * 6);
+
+    // Offset lookAt gently toward camera-right so the car sits in the open left stage beside the Right Dock
+    const dx = car.renderX - px;
+    const dz = car.renderZ - pz;
+    const invLen = 1 / Math.max(0.001, Math.hypot(dx, dz));
+    const rightX = -dz * invLen;
+    const rightZ = dx * invLen;
+    const sideShift = camera.aspect >= 1.2 ? 1.15 : 0.22;
+    camera.lookAt(
+      car.renderX + rightX * sideShift,
+      car.renderY + 0.5,
+      car.renderZ + rightZ * sideShift
+    );
+    if (Math.abs(camera.fov - 50) > 0.1) {
+      camera.fov += (50 - camera.fov) * Math.min(1, dt * 6);
       camera.updateProjectionMatrix();
     }
   }

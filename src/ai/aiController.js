@@ -196,13 +196,14 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
     const dx = pp.x - car.x;
     const dz = pp.z - car.z;
     angleErr = wrapAngle(Math.atan2(-dx, -dz) - car.heading);
-    const steerCmd = Math.max(-1, Math.min(1, -angleErr * 3.2));
+    const steerCmd = Math.max(-1, Math.min(1, -angleErr * 3.4 - (car.yawRate || 0) * 0.2));
     car.inSteer += (steerCmd - car.inSteer) * Math.min(1, dt * 16);
 
     const pitLen = track.pitTotalLength || 680;
     if (pProj.pitFrac < pitLimStart) {
       const distToLim = Math.max(0, (pitLimStart - pProj.pitFrac) * pitLen);
       targetSpd = Math.min(34, Math.sqrt(20.2 * 20.2 + 2 * 11.5 * distToLim));
+      if (track.hasCustomPitSpline) targetSpd = Math.min(targetSpd, 25);
     } else if (pProj.pitFrac <= pitLimEnd) {
       targetSpd = 20.5;
       if (!car.pitServicedThisLap && pProj.distToBox > 0 && pProj.distToBox < 26) {
@@ -212,9 +213,10 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
       targetSpd = 42;
     }
 
-    const pitCurv = computeMaxAheadCurvature(track.pitPoints, pProj.idx, 8);
-    if (pitCurv > 0.008) targetSpd = Math.min(targetSpd, Math.sqrt(8.5 / pitCurv));
-    if (Math.abs(angleErr) > 0.22) targetSpd *= 0.82;
+    const pitCurv = computeMaxAheadCurvature(track.pitPoints, pProj.idx, 12);
+    if (pitCurv > 0.008) targetSpd = Math.min(targetSpd, Math.sqrt(7.0 / pitCurv));
+    if (Math.abs(angleErr) > 0.22) targetSpd *= 0.72;
+    if (Math.abs(angleErr) > 0.35) targetSpd = Math.min(targetSpd, 12);
   } else {
     const lookM = Math.max(12, Math.min(62, 12 + speed * 0.58));
     const lookSamples = metersToSamples(lookM, track);
@@ -331,8 +333,14 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
       }
     }
 
+    if (track.type === 'street' && maxAheadCurv > 0.006) {
+      targetAvoid = 0;
+    }
     car.aiAvoid += (targetAvoid - car.aiAvoid) * Math.min(1, dt * 4.5);
     car.aiAvoid = Math.max(-2.4, Math.min(2.4, car.aiAvoid));
+    if (track.type === 'street' && maxAheadCurv > 0.006) {
+      car.aiAvoid = Math.max(-0.5, Math.min(0.5, car.aiAvoid));
+    }
     desiredLat = Math.max(-maxOffset, Math.min(maxOffset, baseOptLat + car.aiAvoid));
 
     if (wantPit && distToPitStart < 140) {
@@ -377,14 +385,23 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
     const paceFac = estimateTirePaceFactor(car, isRain);
     const diff = settings.aiDifficulty || 'pro';
     const diffMult = diff === 'rookie' ? 0.82 : diff === 'ace' ? 0.95 : diff === 'legend' ? 1.0 : 0.89;
-    const cornerSafeMult = diff === 'ace' || diff === 'legend' ? diffMult : Math.min(diffMult, 0.89);
+    const lowGripHairpinCap =
+      track.type === 'street' && vAllowMin < 38
+        ? Math.min(diffMult, 0.83)
+        : vAllowMin < 34
+          ? Math.min(diffMult, 0.89)
+          : diffMult;
+    const cornerSafeMult = diff === 'ace' || diff === 'legend' ? lowGripHairpinCap : Math.min(diffMult, 0.89);
     const finalMult = car.controllerType === 'local' && settings.autoTestBot ? 0.86 : cornerSafeMult;
-    targetSpd = vAllowMin * Math.min(1, car.skill) * paceFac * finalMult * edgeSlow;
+    targetSpd = vAllowMin * Math.min(1.02, car.skill) * paceFac * finalMult * edgeSlow;
 
     if (wantPit && distToPitStart < 220) {
       const distLim = distToPitStart + (track.pitTotalLength || 680) * pitLimStart;
       const pitEntrySpd = Math.sqrt(20.2 * 20.2 + 2 * 11.5 * Math.max(0, distLim));
       targetSpd = Math.min(targetSpd, pitEntrySpd);
+    }
+    if (wantPit && track.hasCustomPitSpline && distToPitStart < 150) {
+      targetSpd = Math.min(targetSpd, Math.sqrt(18 * 18 + 2 * 12 * Math.max(0, distToPitStart)));
     }
     if (Math.abs(angleErr) > 0.24) targetSpd *= 0.82;
     if (raceState.vscActive) targetSpd = Math.min(targetSpd, 48);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CAR_SPEC } from '../config/constants.js';
+import { CAR_SPEC, getTeamById } from '../config/constants.js';
 
 const tmpColor = new THREE.Color();
 
@@ -9,6 +9,171 @@ let sharedLod2CarbonGeo = null;
 let sharedLod2CarbonMat = null;
 let sharedBrakeDiscGeo = null;
 let sharedBlobShadowGeo = null;
+let sharedSpokeGeo = null;
+let sharedSpokeTex = null;
+
+function getSharedSpokeBlurAssets() {
+  if (!sharedSpokeGeo) {
+    sharedSpokeGeo = new THREE.RingGeometry(0.065, 0.215, 18);
+    sharedSpokeGeo.rotateY(Math.PI / 2);
+  }
+  if (!sharedSpokeTex) {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.translate(64, 64);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      ctx.save();
+      ctx.rotate(a);
+      const grad = ctx.createLinearGradient(0, -5, 58, 5);
+      grad.addColorStop(0, 'rgba(226, 232, 240, 0.05)');
+      grad.addColorStop(0.6, 'rgba(148, 163, 184, 0.45)');
+      grad.addColorStop(1, 'rgba(15, 23, 42, 0.05)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(16, -3);
+      ctx.lineTo(58, -9);
+      ctx.lineTo(58, 9);
+      ctx.lineTo(16, 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    sharedSpokeTex = new THREE.CanvasTexture(c);
+    sharedSpokeTex.colorSpace = THREE.SRGBColorSpace;
+  }
+  return { geo: sharedSpokeGeo, tex: sharedSpokeTex };
+}
+
+function createGlbFlatOled() {
+  const group = new THREE.Group();
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+
+  const geo = new THREE.PlaneGeometry(0.136, 0.076);
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+  const screen = new THREE.Mesh(geo, mat);
+  group.add(screen);
+  // Seated flush on decoded GLB cockpitDetailMesh steering wheel face (y: 0.579..0.667, z: -0.458..-0.502)
+  group.position.set(0, 0.629, -0.474);
+  group.rotation.x = -0.459;
+  group.visible = false;
+
+  let lastUpdateMs = 0;
+  function updateOled(car, nowMs) {
+    if (nowMs - lastUpdateMs < 55) return;
+    lastUpdateMs = nowMs;
+    ctx.fillStyle = '#070b12';
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, 252, 124);
+    const rpmFrac = Math.max(0, Math.min(1, (car.rpm - 5500) / 9000));
+    const lit = Math.round(rpmFrac * 12);
+    for (let i = 0; i < 12; i++) {
+      ctx.fillStyle = i < lit ? (i < 4 ? '#00e676' : i < 8 ? '#ff3b30' : '#38bdf8') : '#1e293b';
+      ctx.fillRect(14 + i * 19, 8, 14, 12);
+    }
+    const gearStr = car.inReverse ? 'R' : car.speed < 0.8 && car.inThrottle < 0.05 ? 'N' : String(car.gear);
+    ctx.fillStyle = car.inReverse ? '#ff5252' : '#ffffff';
+    ctx.font = 'bold 54px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(gearStr, 128, 78);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = 'bold 21px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(String(Math.round(car.speed * 3.6)), 14, 72);
+
+    ctx.fillStyle = car.drsActive ? '#00e676' : car.drsAvail ? '#ffd600' : '#475569';
+    ctx.textAlign = 'right';
+    ctx.fillText('DRS', 242, 72);
+
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(14, 98, 228, 16);
+    ctx.fillStyle = car.ersActive ? '#38bdf8' : '#ffd600';
+    ctx.fillRect(14, 98, Math.round(228 * (car.ers / 100)), 16);
+    tex.needsUpdate = true;
+  }
+
+  return { group, updateOled, tex, mat, geo, rotateWithSteer: false };
+}
+
+function createGlbMirrorOverlay(sideSign) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 36;
+  const ctx = canvas.getContext('2d');
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+
+  const holder = new THREE.Group();
+  const geo = new THREE.PlaneGeometry(0.118, 0.032);
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+  const face = new THREE.Mesh(geo, mat);
+  holder.add(face);
+  // Seated flush inside decoded GLB cockpitDetailMesh side mirror glass (x: +-0.433..0.551, y: 0.636..0.666, z: -0.495..-0.491)
+  holder.position.set(sideSign * 0.492, 0.651, -0.488);
+  holder.rotation.y = -sideSign * 0.042;
+  holder.visible = false;
+
+  let lastMs = 0;
+  function updateMirror(threat, dist, nowMs) {
+    if (nowMs - lastMs < 90) return;
+    lastMs = nowMs;
+    ctx.fillStyle = threat === 2 ? '#3f0c12' : threat === 1 ? '#362809' : '#0b1220';
+    ctx.fillRect(0, 0, 128, 36);
+    ctx.strokeStyle = threat === 2 ? '#ff3b30' : threat === 1 ? '#ffd600' : '#334155';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(2, 2, 124, 32);
+    if (threat > 0) {
+      const barW = Math.max(20, Math.min(104, (1 - Math.min(25, Math.max(0, dist)) / 25) * 104));
+      ctx.fillStyle = threat === 2 ? 'rgba(255,59,48,0.35)' : 'rgba(255,214,0,0.3)';
+      ctx.fillRect(12, 13, barW, 10);
+      ctx.fillStyle = threat === 2 ? '#ff3b30' : '#ffd600';
+      ctx.beginPath();
+      ctx.arc(sideSign < 0 ? 18 : 110, 18, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 13px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${Math.max(1, Math.round(dist))}m`, 64, 19);
+    } else {
+      ctx.fillStyle = '#64748b';
+      ctx.font = 'bold 13px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('CLEAR', 64, 19);
+    }
+    tex.needsUpdate = true;
+  }
+
+  return {
+    holder,
+    updateMirror,
+    ownedTextures: [tex],
+    ownedMaterials: [mat],
+    ownedGeometries: [geo],
+  };
+}
 
 function getSharedBrakeDiscGeo() {
   if (!sharedBrakeDiscGeo) {
@@ -221,21 +386,22 @@ function createSideMirror(sideSign) {
   tex.colorSpace = THREE.SRGBColorSpace;
 
   const holder = new THREE.Group();
-  const stalk = new THREE.Mesh(
-    new THREE.BoxGeometry(0.14, 0.025, 0.03),
-    new THREE.MeshStandardMaterial({ color: 0x151820, roughness: 0.45, metalness: 0.25 })
-  );
+  const stalkGeo = new THREE.BoxGeometry(0.14, 0.025, 0.03);
+  const stalkMat = new THREE.MeshStandardMaterial({ color: 0x151820, roughness: 0.45, metalness: 0.25 });
+  const stalk = new THREE.Mesh(stalkGeo, stalkMat);
   stalk.position.set(-sideSign * 0.09, -0.02, 0);
-  const housing = new THREE.Mesh(
-    new THREE.BoxGeometry(0.19, 0.088, 0.045),
-    new THREE.MeshStandardMaterial({ color: 0x151820, roughness: 0.4, metalness: 0.28 })
-  );
-  const mirrorFace = new THREE.Mesh(new THREE.PlaneGeometry(0.165, 0.07), new THREE.MeshBasicMaterial({ map: tex }));
+  const housingGeo = new THREE.BoxGeometry(0.19, 0.088, 0.045);
+  const housingMat = new THREE.MeshStandardMaterial({ color: 0x151820, roughness: 0.4, metalness: 0.28 });
+  const housing = new THREE.Mesh(housingGeo, housingMat);
+  const faceGeo = new THREE.PlaneGeometry(0.165, 0.07);
+  const faceMat = new THREE.MeshBasicMaterial({ map: tex });
+  const mirrorFace = new THREE.Mesh(faceGeo, faceMat);
   mirrorFace.position.z = 0.024;
   holder.add(stalk, housing, mirrorFace);
   holder.position.set(sideSign * 0.5, 0.72, -0.52);
   holder.scale.setScalar(0.76);
   holder.rotation.y = sideSign * -0.26;
+  holder.visible = false;
 
   let lastMs = 0;
   function updateMirror(threat, dist, nowMs) {
@@ -261,7 +427,13 @@ function createSideMirror(sideSign) {
     tex.needsUpdate = true;
   }
 
-  return { holder, updateMirror };
+  return {
+    holder,
+    updateMirror,
+    ownedTextures: [tex],
+    ownedMaterials: [stalkMat, housingMat, faceMat],
+    ownedGeometries: [stalkGeo, housingGeo, faceGeo],
+  };
 }
 
 function buildProceduralF1Car(car, assets) {
@@ -462,20 +634,25 @@ const COMPOUND_RING_HEX = {
   wet: 0x3b82f6,
 };
 
-const TEAMS_LIVERY = {
-  apex: { primary: 0xe10600, secondary: 0x141821, suit: 0xb91c1c, helmet: 0xf8fafc, num: '01', code: 'APX', sponsor: 'APEX OIL', ink: '#ffffff', accent: '#ffd600' },
-  rbr: { primary: 0x1e3b8a, secondary: 0xfacc15, suit: 0x172554, helmet: 0xef4444, num: '33', code: 'RBR', sponsor: 'TURBO-X', ink: '#facc15', accent: '#ef4444' },
-  fer: { primary: 0xc80f2e, secondary: 0x111317, suit: 0x991b1b, helmet: 0xfacc15, num: '16', code: 'FER', sponsor: 'VELOCE', ink: '#ffffff', accent: '#facc15' },
-  mcl: { primary: 0xff8000, secondary: 0x111827, suit: 0xea580c, helmet: 0xbee3f4, num: '04', code: 'MCL', sponsor: 'KRONOS', ink: '#0f172a', accent: '#38bdf8' },
-  mer: { primary: 0x94a3b8, secondary: 0x00d2be, suit: 0x111827, helmet: 0xfacc15, num: '44', code: 'MER', sponsor: 'NOVA', ink: '#00e5cc', accent: '#0f172a' },
-  ast: { primary: 0x006f62, secondary: 0xcedc00, suit: 0x064e3b, helmet: 0x38bdf8, num: '14', code: 'AST', sponsor: 'AERO-X', ink: '#cedc00', accent: '#ffffff' },
-  alp: { primary: 0x0072ce, secondary: 0xf472b6, suit: 0x1d4ed8, helmet: 0xf472b6, num: '10', code: 'ALP', sponsor: 'CHRONO', ink: '#ffffff', accent: '#f472b6' },
-  wil: { primary: 0x005aff, secondary: 0x38bdf8, suit: 0x1e3b8a, helmet: 0xf8fafc, num: '23', code: 'WIL', sponsor: 'STRATOS', ink: '#ffffff', accent: '#38bdf8' },
-  rb: { primary: 0x2563eb, secondary: 0xf8fafc, suit: 0x1e40af, helmet: 0xef4444, num: '22', code: 'VCB', sponsor: 'PULSAR', ink: '#ffffff', accent: '#ef4444' },
-  haa: { primary: 0xe2e8f0, secondary: 0xdc2626, suit: 0x1f2937, helmet: 0xf97316, num: '27', code: 'HAS', sponsor: 'IGNITE', ink: '#dc2626', accent: '#111827' },
-  sau: { primary: 0x22c55e, secondary: 0x090d16, suit: 0x14532d, helmet: 0x22c55e, num: '77', code: 'SAU', sponsor: 'KINETIC', ink: '#052e16', accent: '#ffffff' },
-  and: { primary: 0x9333ea, secondary: 0xf8fafc, suit: 0x581c87, helmet: 0x38bdf8, num: '43', code: 'AND', sponsor: 'ZENITH', ink: '#ffffff', accent: '#38bdf8' },
-};
+function resolveTeamLivery(team, fallbackIndex = 0, overrides = {}) {
+  const srcTeam = team?.livery ? team : getTeamById(team?.id);
+  const base = srcTeam?.livery || {
+    primary: team?.color ?? 0xe10600,
+    secondary: team?.accent ?? 0x141821,
+    suit: team?.color ?? 0xb91c1c,
+    helmet: team?.accent ?? 0xf8fafc,
+    num: String(fallbackIndex + 1).padStart(2, '0'),
+    code: (team?.driver || 'F1').slice(0, 3).toUpperCase(),
+    sponsor: 'APEX OIL',
+    ink: '#ffffff',
+    accent: '#ffd600',
+  };
+  return {
+    ...base,
+    ...(overrides.num ? { num: String(overrides.num).padStart(2, '0').slice(0, 2) } : {}),
+    ...(overrides.code ? { code: String(overrides.code).slice(0, 3).toUpperCase() } : {}),
+  };
+}
 
 const TEAM_MAT_NAMES = new Set([
   'mat_body_primary',
@@ -487,7 +664,29 @@ const TEAM_MAT_NAMES = new Set([
   'mat_rain_light',
 ]);
 const AI_STANDARD_MAT_NAMES = new Set(['mat_body_primary', 'mat_body_secondary', 'mat_helmet']);
-const LOD1_HIDE_NAMES = new Set(['cockpitDetailMesh', 'driverSuitMesh', 'brakeCaliperFL', 'brakeCaliperFR', 'liveryDecalsMesh']);
+const LOD1_HIDE_NAMES = new Set([
+  'cockpitDetailMesh',
+  'driverSuitMesh',
+  'brakeCaliperFL',
+  'brakeCaliperFR',
+  'liveryDecalsMesh',
+  'wheelFLCompoundRing',
+  'wheelFRCompoundRing',
+  'wheelRLCompoundRing',
+  'wheelRRCompoundRing',
+]);
+const SHADOW_CASTER_LOCAL = new Set([
+  'chassisPrimaryMesh',
+  'floorBargeboardsMesh',
+  'wheelFLMesh',
+  'wheelFRMesh',
+  'wheelRLMesh',
+  'wheelRRMesh',
+]);
+const SHADOW_CASTER_AI = new Set([
+  'chassisPrimaryMesh',
+  'floorBargeboardsMesh',
+]);
 
 function createTeamDecalTexture(livery) {
   const canvas = document.createElement('canvas');
@@ -618,20 +817,12 @@ function buildGlbF1Car(car, assets) {
   chassisPitchGroup.add(bodyGroup);
 
   const isLocal = car.controllerType === 'local' || car.isPlayer;
-  const livery = TEAMS_LIVERY[car.team.id] || {
-    primary: car.team.color,
-    secondary: car.team.accent,
-    suit: car.team.color,
-    helmet: car.team.accent,
-    num: String((car.index || 0) + 1).padStart(2, '0'),
-    code: (car.team.driver || 'F1').slice(0, 3).toUpperCase(),
-    ink: '#ffffff',
-    accent: '#ffd600',
-  };
+  const livery = resolveTeamLivery(car.team, car.id || 0);
 
   const matCache = new Map();
   const ownedMaterials = [];
   const ownedTextures = [];
+  const ownedGeometries = [];
   const shadowMeshes = [];
   const lod1HiddenNodes = [];
   let decalTex = null;
@@ -641,8 +832,9 @@ function buildGlbF1Car(car, assets) {
   bodyGroup.traverse((obj) => {
     if (!obj.isMesh) return;
     obj.receiveShadow = true;
-    obj.castShadow = isLocal;
-    shadowMeshes.push(obj);
+    const isShadowCaster = (isLocal ? SHADOW_CASTER_LOCAL : SHADOW_CASTER_AI).has(obj.name);
+    obj.castShadow = isLocal && isShadowCaster;
+    if (isShadowCaster) shadowMeshes.push(obj);
     if (!isLocal && LOD1_HIDE_NAMES.has(obj.name)) {
       lod1HiddenNodes.push(obj);
     }
@@ -688,7 +880,7 @@ function buildGlbF1Car(car, assets) {
     obj.material = mat;
   });
 
-  // Lightweight 2-draw-call LOD2 proxy for far AI cars (> 90m)
+  // Lightweight 2-draw-call LOD2 proxy for far AI cars (>= 70m)
   let lod2Group = null;
   if (!isLocal) {
     const lod2Assets = getSharedLod2Assets(assets);
@@ -700,106 +892,32 @@ function buildGlbF1Car(car, assets) {
     chassisPitchGroup.add(lod2Group);
   }
 
-  let sharedSpokeGeo = null;
-let sharedSpokeTex = null;
+  // Keep Cockpit OLED & Radar Mirrors in a sibling group outside bodyGroup
+  // so auditV14Glb's bodyGroup traversal (sharedGeoAll/sharedBaseMats) stays pure.
+  let cockpitExtrasGroup = null;
+  let oled = null;
+  let mirrorL = null;
+  let mirrorR = null;
+  if (isLocal) {
+    cockpitExtrasGroup = new THREE.Group();
+    cockpitExtrasGroup.name = 'cockpitExtrasGroup';
+    chassisPitchGroup.add(cockpitExtrasGroup);
 
-function getSharedSpokeBlurAssets() {
-  if (!sharedSpokeGeo) {
-    sharedSpokeGeo = new THREE.RingGeometry(0.065, 0.215, 18);
-    sharedSpokeGeo.rotateY(Math.PI / 2);
-  }
-  if (!sharedSpokeTex) {
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
-    const ctx = c.getContext('2d');
-    ctx.clearRect(0, 0, 128, 128);
-    ctx.translate(64, 64);
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2;
-      ctx.save();
-      ctx.rotate(a);
-      const grad = ctx.createLinearGradient(0, -5, 58, 5);
-      grad.addColorStop(0, 'rgba(226, 232, 240, 0.05)');
-      grad.addColorStop(0.6, 'rgba(148, 163, 184, 0.45)');
-      grad.addColorStop(1, 'rgba(15, 23, 42, 0.05)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.moveTo(16, -3);
-      ctx.lineTo(58, -9);
-      ctx.lineTo(58, 9);
-      ctx.lineTo(16, 3);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+    oled = createGlbFlatOled();
+    cockpitExtrasGroup.add(oled.group);
+    ownedTextures.push(oled.tex);
+    ownedMaterials.push(oled.mat);
+    ownedGeometries.push(oled.geo);
+
+    mirrorL = createGlbMirrorOverlay(-1);
+    mirrorR = createGlbMirrorOverlay(1);
+    cockpitExtrasGroup.add(mirrorL.holder, mirrorR.holder);
+    for (const mir of [mirrorL, mirrorR]) {
+      ownedTextures.push(...mir.ownedTextures);
+      ownedMaterials.push(...mir.ownedMaterials);
+      ownedGeometries.push(...mir.ownedGeometries);
     }
-    sharedSpokeTex = new THREE.CanvasTexture(c);
-    sharedSpokeTex.colorSpace = THREE.SRGBColorSpace;
   }
-  return { geo: sharedSpokeGeo, tex: sharedSpokeTex };
-}
-
-function createGlbFlatOled() {
-  const group = new THREE.Group();
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-
-  const mat = new THREE.MeshBasicMaterial({
-    map: tex,
-    polygonOffset: true,
-    polygonOffsetFactor: -4,
-    polygonOffsetUnits: -4,
-  });
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.145, 0.074), mat);
-  group.add(screen);
-  // Flush on GLB carbon steering wheel face, visible above compact bottom HUD
-  group.position.set(0, 0.635, -0.52);
-  group.rotation.x = -0.18;
-  group.visible = false;
-
-  let lastUpdateMs = 0;
-  function updateOled(car, nowMs) {
-    if (nowMs - lastUpdateMs < 55) return;
-    lastUpdateMs = nowMs;
-    ctx.fillStyle = '#070b12';
-    ctx.fillRect(0, 0, 256, 128);
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(2, 2, 252, 124);
-    const rpmFrac = Math.max(0, Math.min(1, (car.rpm - 5500) / 9000));
-    const lit = Math.round(rpmFrac * 12);
-    for (let i = 0; i < 12; i++) {
-      ctx.fillStyle = i < lit ? (i < 4 ? '#00e676' : i < 8 ? '#ff3b30' : '#38bdf8') : '#1e293b';
-      ctx.fillRect(14 + i * 19, 8, 14, 12);
-    }
-    const gearStr = car.inReverse ? 'R' : car.speed < 0.8 && car.inThrottle < 0.05 ? 'N' : String(car.gear);
-    ctx.fillStyle = car.inReverse ? '#ff5252' : '#ffffff';
-    ctx.font = 'bold 54px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(gearStr, 128, 78);
-
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = 'bold 21px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(String(Math.round(car.speed * 3.6)), 14, 72);
-
-    ctx.fillStyle = car.drsActive ? '#00e676' : car.drsAvail ? '#ffd600' : '#475569';
-    ctx.textAlign = 'right';
-    ctx.fillText('DRS', 242, 72);
-
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(14, 98, 228, 16);
-    ctx.fillStyle = car.ersActive ? '#38bdf8' : '#ffd600';
-    ctx.fillRect(14, 98, Math.round(228 * (car.ers / 100)), 16);
-    tex.needsUpdate = true;
-  }
-
-  return { group, updateOled, tex, mat };
-}
 
   const wheelFL = bodyGroup.getObjectByName('wheelFL');
   const wheelFR = bodyGroup.getObjectByName('wheelFR');
@@ -813,7 +931,7 @@ function createGlbFlatOled() {
   const wheels = [wheelFL, wheelFR, wheelRL, wheelRR].filter(Boolean);
   const frontSteerPivots = [steerPivotFL, steerPivotFR].filter(Boolean);
 
-  // Motion-blur spoke discs on wheels (> 120 km/h)
+  // Motion-blur spoke discs on wheels (> 120 km/h) using module-scoped shared assets
   const spokeAssets = getSharedSpokeBlurAssets();
   const spokeBlurMat = new THREE.MeshBasicMaterial({
     map: spokeAssets.tex,
@@ -855,7 +973,9 @@ function createGlbFlatOled() {
   if (!rainLightMat) {
     rainLightMat = new THREE.MeshStandardMaterial({ color: 0xff1f1f, emissive: 0xff0000, emissiveIntensity: 0.4 });
     ownedMaterials.push(rainLightMat);
-    const fallbackLight = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.05), rainLightMat);
+    const fbGeo = new THREE.BoxGeometry(0.08, 0.14, 0.05);
+    ownedGeometries.push(fbGeo);
+    const fallbackLight = new THREE.Mesh(fbGeo, rainLightMat);
     fallbackLight.position.set(0, 0.36, 2.55);
     bodyGroup.add(fallbackLight);
   }
@@ -863,6 +983,7 @@ function createGlbFlatOled() {
   return {
     root,
     chassisPitchGroup,
+    cockpitExtrasGroup,
     bodyGroup,
     lod2Group,
     lod1HiddenNodes,
@@ -876,14 +997,15 @@ function createGlbFlatOled() {
     spokeBlurs,
     spokeBlurMat,
     frontSteerPivots,
-    oled: null,
-    mirrorL: null,
-    mirrorR: null,
+    oled,
+    mirrorL,
+    mirrorR,
     isV14Glb: !!assets.carModelIsV14Glb,
     livery,
     matCache,
     ownedMaterials,
     ownedTextures,
+    ownedGeometries,
     shadowMeshes,
     decalTex,
     nodes: {
@@ -1013,6 +1135,53 @@ export function attachCarVisuals(car, scene, assets) {
         rig.lod1HiddenNodes[i].visible = showDetail;
       }
     }
+    if (lod >= 1) {
+      if (rig.spokeBlurs) {
+        for (let i = 0; i < rig.spokeBlurs.length; i++) rig.spokeBlurs[i].visible = false;
+      }
+      if (rig.brakeDiscs) {
+        for (let i = 0; i < rig.brakeDiscs.length; i++) rig.brakeDiscs[i].visible = false;
+      }
+    }
+  };
+
+  car.applyTeamLivery = (team, opts = {}) => {
+    if (!team) return;
+    car.team = team;
+    const nextLivery = resolveTeamLivery(team, car.id || 0, opts);
+    rig.livery = nextLivery;
+
+    if (rig.matCache) {
+      const pMat = rig.matCache.get('mat_body_primary');
+      if (pMat) pMat.color.setHex(nextLivery.primary);
+      const sMat = rig.matCache.get('mat_body_secondary');
+      if (sMat) sMat.color.setHex(nextLivery.secondary);
+      const suMat = rig.matCache.get('mat_driver_suit');
+      if (suMat) suMat.color.setHex(nextLivery.suit);
+      const hMat = rig.matCache.get('mat_helmet');
+      if (hMat) hMat.color.setHex(nextLivery.helmet);
+      const dMat = rig.matCache.get('mat_team_decal');
+      if (dMat) {
+        const oldTex = rig.decalTex;
+        const newTex = createTeamDecalTexture(nextLivery);
+        dMat.map = newTex;
+        dMat.needsUpdate = true;
+        rig.decalTex = newTex;
+        if (rig.ownedTextures) {
+          const oldIdx = oldTex ? rig.ownedTextures.indexOf(oldTex) : -1;
+          if (oldIdx >= 0) rig.ownedTextures.splice(oldIdx, 1);
+          rig.ownedTextures.push(newTex);
+        }
+        oldTex?.dispose?.();
+      }
+    } else if (rig.bodyGroup) {
+      // Procedural fallback rig: update first mesh vertex/material color safely if present
+      rig.bodyGroup.traverse((obj) => {
+        if (obj.isMesh && obj.material && obj.material.isMeshPhysicalMaterial && !obj.material.vertexColors) {
+          obj.material.color.setHex(nextLivery.primary);
+        }
+      });
+    }
   };
 
   car.disposeVisuals = () => {
@@ -1023,6 +1192,10 @@ export function attachCarVisuals(car, scene, assets) {
     if (rig.ownedMaterials) {
       for (let i = 0; i < rig.ownedMaterials.length; i++) rig.ownedMaterials[i]?.dispose?.();
       rig.ownedMaterials.length = 0;
+    }
+    if (rig.ownedGeometries) {
+      for (let i = 0; i < rig.ownedGeometries.length; i++) rig.ownedGeometries[i]?.dispose?.();
+      rig.ownedGeometries.length = 0;
     }
     labelTex?.dispose();
     spriteMat?.dispose();
@@ -1037,13 +1210,17 @@ export function attachCarVisuals(car, scene, assets) {
     rig.chassisPitchGroup.rotation.z = car.roadBank || 0;
     rig.bodyGroup.rotation.x = car.pitch;
     rig.bodyGroup.rotation.z = car.roll;
+    if (rig.cockpitExtrasGroup) {
+      rig.cockpitExtrasGroup.rotation.x = car.pitch;
+      rig.cockpitExtrasGroup.rotation.z = car.roll;
+    }
 
     if (rig._lod < 2) {
       const spinX = -car.wheelSpin * wheelRadiusRatio;
       for (let i = 0; i < rig.wheels.length; i++) {
         rig.wheels[i].rotation.x = spinX;
       }
-      if (rig.spokeBlurMat && rig.spokeBlurs) {
+      if (rig._lod === 0 && rig.spokeBlurMat && rig.spokeBlurs) {
         const kmh = car.speed * 3.6;
         const blurOp = kmh > 120 ? Math.min(0.65, ((kmh - 120) / 160) * 0.65) : 0;
         rig.spokeBlurMat.opacity = blurOp;
@@ -1073,7 +1250,7 @@ export function attachCarVisuals(car, scene, assets) {
         rig.rainLightMat.emissiveIntensity = blinkLight ? (Math.sin(nowMs * 0.022) > 0 ? 3.4 : 0.25) : 0.2;
       }
 
-      if (rig.brakeGlowMat && rig.brakeDiscs) {
+      if (rig._lod === 0 && rig.brakeGlowMat && rig.brakeDiscs) {
         const heating = car.inBrake > 0.25 && car.speed > 14 ? car.inBrake * Math.min(1, car.speed / 55) * 0.14 : 0;
         car._brakeHeat = Math.max(0, Math.min(1, (car._brakeHeat || 0) * 0.92 + heating));
         const showGlow = car._brakeHeat > 0.04;
@@ -1090,7 +1267,9 @@ export function attachCarVisuals(car, scene, assets) {
       if (rig.oled) {
         rig.oled.group.visible = isCockpit;
         if (isCockpit) {
-          rig.oled.group.rotation.z = -car.steerAngle * 2.2;
+          if (rig.oled.rotateWithSteer !== false) {
+            rig.oled.group.rotation.z = -car.steerAngle * 2.2;
+          }
           rig.oled.updateOled(car, nowMs);
         }
       }

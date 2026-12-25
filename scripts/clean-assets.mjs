@@ -8,7 +8,7 @@ const assetsDir = path.join(rootDir, 'assets');
 
 if (fs.existsSync(assetsDir)) {
   for (const name of fs.readdirSync(assetsDir)) {
-    if (/^(index|three|peerjs|onlineLobby|replayManager)-.+\.(js|css)$/.test(name)) {
+    if (/^.+-[A-Za-z0-9_-]{8}\.(js|css)$/.test(name)) {
       fs.rmSync(path.join(assetsDir, name), { force: true });
     }
   }

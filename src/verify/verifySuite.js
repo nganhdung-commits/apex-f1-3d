@@ -1,0 +1,1149 @@
+import { TEAMS, getTeamById } from '../config/constants.js';
+
+export function installVerifySuite({
+  scene,
+  settings,
+  raceState,
+  raceMgr,
+  cars,
+  assets,
+  trackRef,
+  sceneryRef,
+  env,
+  vp,
+  camRig,
+  audio,
+  hud,
+  diag,
+  input,
+  pitStop,
+  lobby,
+  replayMgr,
+  menuUi,
+  simCtx,
+  actions,
+  switchTrack,
+  saveStore,
+  renderer,
+  computeBinnedDelta,
+  DELTA_BINS,
+  stepAiDriver,
+  stepCarPhysics,
+  snapshotPrevState,
+  updateCarLodAndShadows,
+  FIXED_DT,
+  listSavedReplays,
+  deleteReplayById,
+  packCarState,
+  pushRemoteCarPacket,
+}) {
+  const getTrack = () => trackRef();
+  const getScenery = () => sceneryRef();
+
+  function measureAiTargetSpd(skill) {
+    const track = getTrack();
+    const n = track.samples;
+    let testIdx = Math.floor(n * 0.25);
+    let bestRec = 0;
+    for (let i = 0; i < n; i += 4) {
+      const s = i / n;
+      if (track.isInPitRange?.(s)) continue;
+      if (track.recSpeeds[i] > bestRec) {
+        bestRec = track.recSpeeds[i];
+        testIdx = i;
+      }
+    }
+    const pt = track.points[testIdx];
+    const tan = track.tangents[testIdx];
+    const baseHeading = Math.atan2(-tan.x, -tan.z);
+    const fakeState = { phase: 'racing', sessionMode: 'race', raceElapsed: 20, vscActive: false, yellowSectors: [] };
+    const fakeSettings = { ...settings, aiDifficulty: 'legend', autoTestBot: false, theme: 'day' };
+
+    const makeProbe = (spd) => ({
+      id: 99,
+      controllerType: 'ai',
+      isPlayer: false,
+      active: true,
+      finished: false,
+      skill,
+      x: pt.x,
+      y: pt.y + 0.16,
+      z: pt.z,
+      vx: tan.x * spd,
+      vz: tan.z * spd,
+      vLong: spd,
+      vLat: 0,
+      speed: spd,
+      heading: baseHeading,
+      yawRate: 0,
+      inSteer: 0,
+      inThrottle: 0,
+      inBrake: 0,
+      inReverse: false,
+      aiLaneBias: 0,
+      aiAvoid: 0,
+      aiReversing: false,
+      stuckTimer: 0,
+      stuckReverseTimer: 0,
+      stuckReverseElapsed: 0,
+      reverseHoldTimer: 0,
+      trackIdx: testIdx,
+      sNorm: testIdx / n,
+      lateral: 0,
+      inPitLane: false,
+      pitting: false,
+      pitState: 'none',
+      pitStops: 0,
+      pitServicedThisLap: true,
+      forcePit: false,
+      offTrack: false,
+      compound: 'soft',
+      tireTemp: [84, 84, 84, 84],
+      tireWear: [100, 100, 100, 100],
+      frontWing: 100,
+      fuelKg: 10,
+      ers: 50,
+      ersMode: 'balanced',
+      ersActive: false,
+      drsActive: false,
+      drsAvail: false,
+      lap: 2,
+      timePenalty: 0,
+      punctured: false,
+      blueFlag: false,
+    });
+
+    // Binary search for speed where brake just engages (targetSpd + 1.2)
+    let lo = 10;
+    let hi = 130;
+    for (let it = 0; it < 18; it++) {
+      const mid = (lo + hi) * 0.5;
+      const probe = makeProbe(mid);
+      stepAiDriver(probe, FIXED_DT, track, [probe], fakeState, fakeSettings);
+      if (probe.inBrake > 0) hi = mid;
+      else lo = mid;
+    }
+    return Number((hi - 1.2).toFixed(3));
+  }
+
+  window.__APEX_VERIFY__ = {
+    auditV141Replay: async () => {
+      const track = getTrack();
+      const prevBot = settings.autoTestBot;
+      const prevLaps = settings.totalLaps;
+      const prevPhase = raceState.phase;
+      settings.autoTestBot = true;
+      menuUi.hideOverlays();
+      raceMgr.resetGrid(settings);
+      raceState.phase = 'racing';
+
+      for (let i = 0; i < 180; i++) {
+        raceState.raceElapsed += 1 / 60;
+        for (let j = 0; j < cars.length; j++) {
+          const c = cars[j];
+          if (!c.active) continue;
+          snapshotPrevState(c);
+          stepAiDriver(c, 1 / 60, track, cars, raceState, settings);
+          stepCarPhysics(c, 1 / 60, simCtx);
+        }
+        replayMgr.recordTick(1 / 60, raceState.raceElapsed);
+      }
+
+      const rec = replayMgr.finalizeRecording();
+      const saveRes = await replayMgr.saveCurrentReplay();
+      const foundInDb = (await listSavedReplays()).some((r) => r.id === saveRes.id);
+      const started = replayMgr.startPlayback(rec, 'menu');
+      const followAfter = replayMgr.stepPlayback(1.2);
+
+      document.getElementById('btn-rep-cam')?.click();
+      const camAfterClick = replayMgr.getDebugState().camMode;
+      document.getElementById('btn-rep-speed')?.click();
+      const spdAfterClick = replayMgr.getDebugState().playSpeed;
+      document.getElementById('btn-rep-next-car')?.click();
+      const followAfterClick = replayMgr.getDebugState().followIdx;
+      const dbg = replayMgr.getDebugState();
+
+      replayMgr.stopPlayback();
+      if (saveRes.id) await deleteReplayById(saveRes.id);
+      const deletedOk = !(await listSavedReplays()).some((r) => r.id === saveRes.id);
+
+      settings.autoTestBot = prevBot;
+      settings.totalLaps = prevLaps;
+      raceState.phase = prevPhase;
+
+      return {
+        recordedFrames: rec?.frameCount || 0,
+        durationSec: Number((rec?.durationSec || 0).toFixed(2)),
+        savedId: saveRes.id || null,
+        foundInDb,
+        deletedOk,
+        started,
+        interpSpeedKmh: Math.round((followAfter?.speed || 0) * 3.6),
+        camAfterClick,
+        spdAfterClick,
+        followAfterClick,
+        mediaRecorderSupported: dbg.mediaRecorderSupported,
+        preferredMime: dbg.preferredMime,
+        passed: !!(
+          rec &&
+          rec.frameCount >= 40 &&
+          saveRes.ok &&
+          foundInDb &&
+          deletedOk &&
+          started &&
+          camAfterClick === 'TV CAM' &&
+          spdAfterClick === 2 &&
+          followAfterClick === 1
+        ),
+      };
+    },
+    getState: () => {
+      const track = getTrack();
+      const m = raceMgr.getLocalCar();
+      return {
+        version: 'v16.0',
+        trackId: track.id,
+        trackName: track.name,
+        trackType: track.type,
+        trackLength: Math.round(track.totalLength),
+        totalLaps: raceState.totalLaps,
+        phase: raceState.phase,
+        paused: raceState.paused,
+        sessionMode: raceState.sessionMode,
+        activeCarCount: raceState.activeCarCount,
+        controlMode: settings.controlMode,
+        theme: settings.theme,
+        quality: settings.quality,
+        menuTab: menuUi.getActiveTab?.() || 'race',
+        playerTeamId: m.team?.id || 'apex',
+        drawCalls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+        fps: diag.data.fps,
+        low1: diag.data.low1,
+        maxLatG: diag.data.maxLatG,
+        maxBrkG: diag.data.maxBrkG,
+        nanFixes: diag.data.nanFixes,
+        audioRunning: audio.isRunning(),
+        audioState: audio.getAudioState(),
+        audioMuted: audio.isMuted(),
+        viewport: {
+          w: vp.state.width,
+          h: vp.state.height,
+          isPortrait: vp.state.isPortrait,
+          resizeCount: vp.state.resizeCount,
+          dynamicDpr: vp.getDynamicDpr(),
+        },
+        loadedExternal: assets.loadedExternal,
+        dracoDisposed: !!assets.dracoDisposed,
+        glbMergeStats: assets.glbMergeStats || null,
+        inputState: {
+          throttle: input.state.touchThrottle,
+          brake: input.state.touchBrake,
+          steer: input.state.touchSteer,
+        },
+        player: {
+          playerId: m.playerId,
+          controllerType: m.controllerType,
+          driverName: m.driverName,
+          driverCode: m.driverCode,
+          driverNumber: m.driverNumber,
+          kmh: Math.round(m.speed * 3.6),
+          signedKmh: Math.round(m.vLong * 3.6),
+          inReverse: m.inReverse,
+          gear: m.gear,
+          lap: m.lap,
+          pos: m.pos,
+          drsAvail: m.drsAvail,
+          drsActive: m.drsActive,
+          ers: m.ers,
+          ersActive: m.ersActive,
+          tireTemp: m.tireTemp.slice(),
+          tireWear: m.tireWear.slice(),
+          punctured: m.punctured,
+          puncturedWheel: m.puncturedWheel,
+          timePenalty: m.timePenalty,
+          jumpStartPenalty: raceState.jumpStartPenalty,
+          inPitLane: m.inPitLane,
+          pitState: m.pitState,
+          sNorm: m.sNorm,
+          sectorColors: m.sectorColors.slice(),
+          blueFlag: m.blueFlag,
+          refBestLap: m.refBestLap,
+          lapDelta: m.lapDelta,
+        },
+      };
+    },
+    setMenuTab: (tab) => {
+      menuUi.setActiveTab?.(tab);
+      return menuUi.getActiveTab?.();
+    },
+    selectPlayerTeam: (teamId) => {
+      const t = getTeamById(teamId);
+      const profile = saveStore.setProfile({
+        teamId: t.id,
+        driverCode: t.livery?.code || 'YOU',
+        driverNumber: t.livery?.num || '01',
+      });
+      raceMgr.applyPlayerTeam(t.id, profile);
+      lobby.syncProfile?.(profile);
+      const track = getTrack();
+      menuUi.syncShowroomInfo?.(
+        track,
+        profile,
+        saveStore.getTrackRecord(track.id),
+        saveStore.getState().stats,
+        saveStore.getState().records
+      );
+      return { teamId: raceMgr.getLocalCar().team?.id, profile };
+    },
+    setTrack: (id) => {
+      switchTrack(id);
+      const track = getTrack();
+      return { trackId: track.id, name: track.name, lengthM: Math.round(track.totalLength), samples: track.samples };
+    },
+    setTotalLaps: (laps) => {
+      settings.totalLaps = Math.max(1, Math.min(50, Number(laps) || 5));
+      raceState.totalLaps = settings.totalLaps;
+      menuUi.syncLapsUi(settings.totalLaps);
+      return settings.totalLaps;
+    },
+    setTheme: (theme) => {
+      const scenery = getScenery();
+      settings.theme = theme;
+      env.applyTheme(theme, settings.quality);
+      scenery.setTheme?.(theme);
+      menuUi.syncThemeUi(theme);
+    },
+    setQuality: (q) => {
+      const scenery = getScenery();
+      settings.quality = q;
+      vp.resize(camRig.camera, q);
+      env.setQuality(q);
+      scenery.setQuality(q);
+      scenery.setTheme?.(settings.theme);
+    },
+    setCarCount: (n) => {
+      settings.carCount = n;
+    },
+    setAiDifficulty: (d) => {
+      settings.aiDifficulty = d;
+      menuUi.syncAllSettingsUi?.(settings, saveStore.getProfile());
+      return settings.aiDifficulty;
+    },
+    setCamMode: (mode) => {
+      const target = typeof mode === 'string' ? mode.toUpperCase() : mode;
+      for (let i = 0; i < 3; i++) {
+        if (typeof target === 'number' ? camRig.getMode() === target : camRig.getModeName() === target) break;
+        camRig.cycleMode();
+      }
+      menuUi.syncCamLabel(camRig.getModeName());
+      return camRig.getModeName();
+    },
+    cycleErsMode: () => {
+      actions.onToggleErs();
+      return raceMgr.getLocalCar().ersMode;
+    },
+    setGearbox: (mode) => {
+      menuUi.syncGearboxUi(mode);
+      return settings.gearbox;
+    },
+    setEnginePreset: (preset) => {
+      actions.onEnginePresetChange(preset);
+      menuUi.syncEnginePresetUi(settings.enginePreset);
+      return audio.getEnginePreset();
+    },
+    shiftGear: (dir) => {
+      if (dir > 0) actions.onShiftUp();
+      else actions.onShiftDown();
+      return raceMgr.getLocalCar().gear;
+    },
+    setLookBack: (on) => {
+      input.state.touchLookBack = !!on;
+      input.sample();
+      return input.state.lookBack;
+    },
+    getPhase2State: () => {
+      const m = raceMgr.getLocalCar();
+      return {
+        gearbox: settings.gearbox,
+        enginePreset: audio.getEnginePreset(),
+        haptics: settings.haptics,
+        ersMode: m.ersMode,
+        ersActive: m.ersActive,
+        gear: m.gear,
+        tireTemp: m.tireTemp.slice(),
+        lookBack: input.state.lookBack,
+      };
+    },
+    toggleDiag: () => diag.toggle(),
+    startBotRace: () => {
+      menuUi.hideOverlays();
+      actions.onStartRace(true);
+    },
+    startManualRace: () => {
+      menuUi.hideOverlays();
+      actions.onStartRace(false);
+    },
+    teleportToPitBox: () => {
+      const track = getTrack();
+      const m = raceMgr.getLocalCar();
+      const box = track.pitBoxPt;
+      m.x = box.x;
+      m.y = box.y + 0.16;
+      m.z = box.z;
+      m.prevX = box.x;
+      m.prevY = box.y + 0.16;
+      m.prevZ = box.z;
+      m.renderX = box.x;
+      m.renderY = box.y + 0.16;
+      m.renderZ = box.z;
+      m.heading = box.yaw;
+      m.prevHeading = box.yaw;
+      m.renderHeading = box.yaw;
+      m.vx = 0;
+      m.vz = 0;
+      m.speed = 0;
+    },
+    testPitDividerCollision: () => {
+      const track = getTrack();
+      const m = raceMgr.getLocalCar();
+      const prevPhase = raceState.phase;
+      raceState.phase = 'racing';
+      const boxS = track.pitRange.boxS;
+      const divLat = track.getDividerLat(boxS);
+      const pt = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
+      track.getPointAtNorm(boxS, divLat + 1.8, pt);
+      const rx = -pt.tz;
+      const rz = pt.tx;
+      m.x = pt.x;
+      m.y = pt.y + 0.16;
+      m.z = pt.z;
+      m.lateral = divLat + 1.8;
+      m.prevLateral = divLat + 1.8;
+      m.sNorm = boxS;
+      m.trackIdx = Math.floor(boxS * track.samples) % track.samples;
+      m.heading = Math.atan2(-pt.tx, -pt.tz);
+      m.vx = -rx * 25;
+      m.vz = -rz * 25;
+      m.speed = 25;
+      const wingBefore = m.frontWing;
+      for (let i = 0; i < 15; i++) {
+        snapshotPrevState(m);
+        stepCarPhysics(m, FIXED_DT, simCtx);
+      }
+      const blockedFromCrossing = m.lateral > divLat;
+      const res = {
+        dividerLat: divLat,
+        finalLateral: Number(m.lateral.toFixed(3)),
+        blockedFromCrossing,
+        wingBefore,
+        wingAfter: Number(m.frontWing.toFixed(1)),
+        wallHitTimer: Number(m.wallHitTimer.toFixed(2)),
+      };
+      raceState.phase = prevPhase;
+      return res;
+    },
+    triggerPenaltyAndPitTest: () => {
+      const track = getTrack();
+      const m = raceMgr.getLocalCar();
+      m.timePenalty = 5;
+      raceState.jumpStartPenalty = 5;
+      hud.update(m, raceState, raceMgr.sortedStandings, track, 0.016, performance.now());
+      const beforeDisplay = document.getElementById('penalty-badge')?.style.display;
+      pitStop.completePitStop(m, raceState, simCtx);
+      hud.update(m, raceState, raceMgr.sortedStandings, track, 0.016, performance.now() + 100);
+      const afterDisplay = document.getElementById('penalty-badge')?.style.display;
+      return {
+        beforeDisplay,
+        afterDisplay,
+        timePenaltyAfter: m.timePenalty,
+        jumpStartPenaltyAfter: raceState.jumpStartPenalty,
+      };
+    },
+    getFullCarTelemetry: () => {
+      const track = getTrack();
+      const m = raceMgr.getLocalCar();
+      const proj = track.projectToTrack(m.x, m.z, m.trackIdx, {});
+      return {
+        trackId: track.id,
+        trackLength: Math.round(track.totalLength),
+        playerY: m.y,
+        surfaceY: proj.surfaceY,
+        wheelY: (m.wheelSurfaceY || [m.y, m.y, m.y, m.y]).slice(),
+        roadSlope: m.roadSlope,
+        roadBank: m.roadBank,
+        punctured: m.punctured,
+        puncturedWheel: m.puncturedWheel,
+        audioState: audio.getAudioState(),
+        fuelKg: m.fuelKg,
+        progress: m.progress,
+        lap: m.lap,
+        nextCheckpoint: m.nextCheckpoint,
+        compound: m.compound,
+        aiCompounds: cars.slice(1, raceState.activeCarCount).map((c) => c.compound),
+      };
+    },
+    auditSceneryOverlaps: () => getScenery().auditSceneryOverlaps(),
+    auditV14Glb: () => {
+      const activeCars = cars.filter((c) => c.active);
+      const geoMap = new Map();
+      let sharedGeoAll = true;
+      const firstRig = activeCars[0]?.visualRig;
+      if (firstRig?.bodyGroup) {
+        firstRig.bodyGroup.traverse((o) => {
+          if (o.isMesh && o.name) geoMap.set(o.name, o.geometry);
+        });
+      }
+      let sharedBaseMats = true;
+      const baseMats = {};
+      if (firstRig?.bodyGroup) {
+        firstRig.bodyGroup.traverse((o) => {
+          if (o.isMesh && o.material && ['mat_carbon', 'mat_tire_sidewall', 'mat_cockpit_detail'].includes(o.material.name)) {
+            baseMats[o.material.name] = o.material;
+          }
+        });
+      }
+      const primaryColors = new Set();
+      const decals = new Set();
+      let decalFlipYOk = true;
+      let decalSrgbOk = true;
+      let playerPhysicalOk = false;
+      let aiStandardOk = true;
+      let castShadowCount = 0;
+
+      for (const c of activeCars) {
+        const rig = c.visualRig;
+        if (!rig) continue;
+        const pMat = rig.matCache?.get('mat_body_primary');
+        if (pMat) primaryColors.add(pMat.color.getHexString());
+        if (rig.decalTex) {
+          decals.add(rig.decalTex.uuid);
+          if (rig.decalTex.flipY !== true) decalFlipYOk = false;
+          if (rig.decalTex.colorSpace !== 'srgb') decalSrgbOk = false;
+        }
+        if (c.controllerType === 'local') {
+          playerPhysicalOk = pMat?.isMeshPhysicalMaterial === true;
+        } else {
+          for (const mName of ['mat_body_primary', 'mat_body_secondary', 'mat_helmet']) {
+            const m = rig.matCache?.get(mName);
+            if (m && m.isMeshPhysicalMaterial) aiStandardOk = false;
+          }
+        }
+        if (rig.shadowMeshes?.[0]?.castShadow) castShadowCount++;
+        rig.bodyGroup.traverse((o) => {
+          if (o.isMesh) {
+            if (geoMap.has(o.name) && o.geometry !== geoMap.get(o.name)) sharedGeoAll = false;
+            if (o.material && baseMats[o.material.name] && o.material !== baseMats[o.material.name]) sharedBaseMats = false;
+          }
+        });
+      }
+
+      const localCar = raceMgr.getLocalCar();
+      const localRig = localCar.visualRig;
+      const oldSpin = localCar.wheelSpin;
+      const oldSteer = localCar.steerAngle;
+      const oldDrs = localCar.drsActive;
+      const oldComp = localCar.compound;
+
+      localCar.wheelSpin = 2.5;
+      localCar.steerAngle = 0.25;
+      localCar.drsActive = true;
+      for (let i = 0; i < 25; i++) localCar.updateVisuals(0, 1000 + i * 50, cars, false);
+
+      const animWheelX = Number((localRig?.nodes?.wheelFL?.rotation?.x ?? 0).toFixed(3));
+      const animSteerY = Number((localRig?.nodes?.steerPivotFL?.rotation?.y ?? 0).toFixed(3));
+      const animDrsX = Number((localRig?.nodes?.drsFlap?.rotation?.x ?? 0).toFixed(3));
+      const compColors = {};
+      for (const comp of ['soft', 'medium', 'hard', 'inter', 'wet']) {
+        localCar.setCompoundVisual(comp);
+        compColors[comp] = '#' + (localRig?.tireCompoundMat?.color?.getHexString() || '');
+      }
+
+      localCar.wheelSpin = oldSpin;
+      localCar.steerAngle = oldSteer;
+      localCar.drsActive = oldDrs;
+      localCar.setCompoundVisual(oldComp);
+
+      return {
+        glbLoaded: !!assets.carModelIsV14Glb,
+        activeCars: activeCars.length,
+        distinctPrimaryColors: primaryColors.size,
+        distinctDecals: decals.size,
+        decalFlipYOk,
+        decalSrgbOk,
+        sharedGeoAll,
+        sharedBaseMats,
+        playerPhysicalOk,
+        aiStandardOk,
+        castShadowCount,
+        rendererGeometries: renderer.info.memory.geometries,
+        rendererTextures: renderer.info.memory.textures,
+        animWheelX,
+        animSteerY,
+        animDrsX,
+        compColors,
+        cameraPos: camRig.camera.position.toArray().map((v) => Number(v.toFixed(3))),
+        passed:
+          !!assets.carModelIsV14Glb &&
+          activeCars.length >= 10 &&
+          primaryColors.size >= 10 &&
+          decals.size >= 10 &&
+          decalFlipYOk &&
+          decalSrgbOk &&
+          sharedGeoAll &&
+          sharedBaseMats &&
+          playerPhysicalOk &&
+          aiStandardOk &&
+          castShadowCount <= 3 &&
+          Math.abs(animWheelX) > 2 &&
+          Math.abs(animSteerY) > 0.2 &&
+          animDrsX < -0.3 &&
+          compColors.soft === '#ef4444' &&
+          compColors.medium === '#facc15' &&
+          compColors.hard === '#f8fafc' &&
+          compColors.inter === '#22c55e' &&
+          (compColors.wet === '#3b82f6' || compColors.wet === '#3b81f6'),
+      };
+    },
+    auditWallFolds: () => getTrack().auditWallFolds(),
+    auditWallContinuity: () => getTrack().auditWallContinuity(),
+    auditMultiplayerLoopback: () => lobby.auditMultiplayerLoopback(cars),
+    auditPitGeometry: () => {
+      const track = getTrack();
+      const m = raceMgr.getLocalCar();
+      const backup = {
+        x: m.x,
+        y: m.y,
+        z: m.z,
+        heading: m.heading,
+        vx: m.vx,
+        vz: m.vz,
+        speed: m.speed,
+        vLong: m.vLong,
+        inPitLane: m.inPitLane,
+        pitState: m.pitState,
+        pitServicedThisLap: m.pitServicedThisLap,
+        trackIdx: m.trackIdx,
+        sNorm: m.sNorm,
+        lateral: m.lateral,
+      };
+      const prevPhase = raceState.phase;
+      raceState.phase = 'racing';
+
+      let mainTrackFalsePositives = 0;
+      const tmpProj = {};
+      for (let i = 0; i < 60; i++) {
+        const s = i / 60;
+        const hw = track.getTrackHalfWidth(s);
+        for (const lat of [-(hw - 1.2), 0, hw - 1.2]) {
+          const pt = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
+          track.getPointAtNorm(s, lat, pt);
+          m.x = pt.x;
+          m.z = pt.z;
+          track.projectToTrack(pt.x, pt.z, Math.floor(s * track.samples) % track.samples, tmpProj);
+          if (pitStop.isCarInPitLane(m, tmpProj, track)) mainTrackFalsePositives++;
+        }
+      }
+
+      const box = track.pitBoxPt;
+      const startPitIdx = Math.max(
+        2,
+        Math.min(track.pitPoints.length - 2, Math.floor((box.pitFrac ?? 0.5) * (track.pitPoints.length - 1)) - 2)
+      );
+      const startPP = track.pitPoints[startPitIdx];
+      m.x = startPP.x;
+      m.y = startPP.y + 0.155;
+      m.z = startPP.z;
+      m.trackIdx = -1;
+      m.sNorm = -1;
+      m.lateral = track.pitRange.lateralOffset ?? -14;
+      m.prevLateral = m.lateral;
+      m.heading = Math.atan2(-startPP.tx, -startPP.tz);
+      m.vx = startPP.tx * 12;
+      m.vz = startPP.tz * 12;
+      m.vLong = 12;
+      m.speed = 12;
+      m.inPitLane = true;
+      m.pitState = 'none';
+      m.pitServicedThisLap = false;
+      m.pitServicedThisVisit = false;
+      m.inThrottle = 0.2;
+      m.inBrake = 0;
+      m.inSteer = 0;
+
+      let enteredServicing = false;
+      for (let i = 0; i < 180; i++) {
+        snapshotPrevState(m);
+        stepCarPhysics(m, FIXED_DT, simCtx);
+        if (m.pitState === 'servicing') {
+          enteredServicing = true;
+          break;
+        }
+      }
+
+      const stopErrorM = Number(Math.hypot(m.x - box.x, m.z - box.z).toFixed(3));
+      const gantryPos = track.pitEntryGantryPos;
+      let pitEntryGantryOnMainTrack = false;
+      if (gantryPos) {
+        track.projectToTrack(gantryPos.x, gantryPos.z, -1, tmpProj);
+        pitEntryGantryOnMainTrack = Math.abs(tmpProj.lateral) < tmpProj.halfW + 3;
+      }
+
+      const placeOnPit = (frac) => {
+        const idx = Math.max(0, Math.min(track.pitPoints.length - 1, Math.round(frac * (track.pitPoints.length - 1))));
+        const pp = track.pitPoints[idx];
+        m.x = pp.x;
+        m.y = pp.y + 0.16;
+        m.z = pp.z;
+        m.heading = Math.atan2(-pp.tx, -pp.tz);
+        m.vx = pp.tx * 15;
+        m.vz = pp.tz * 15;
+        m.vLong = 15;
+        m.speed = 15;
+      };
+      const checkPitZoneAt = (frac) => {
+        placeOnPit(frac);
+        track.projectToTrack(m.x, m.z, -1, tmpProj);
+        pitStop.handleCarPitState(m, FIXED_DT, tmpProj, simCtx);
+      };
+
+      m.inPitLane = true;
+      m.pitState = 'none';
+      m.pitSpeedZone = false;
+      m.pitLimiterActive = false;
+      m.pitServicedThisLap = false;
+      m.pitServicedThisVisit = false;
+      checkPitZoneAt(0.09);
+      const beforeLimOff = m.pitSpeedZone === false;
+      checkPitZoneAt(0.3);
+      const insideLimOn = m.pitSpeedZone === true;
+      m.pitLimiterActive = true;
+      checkPitZoneAt(0.91);
+      const exitLimOff = m.pitSpeedZone === false && m.pitLimiterActive === false;
+      const pitSpeedLimitMatchesLines = beforeLimOff && insideLimOn && exitLimOff;
+
+      Object.assign(m, backup);
+      m.pitSpeedZone = false;
+      m.pitLimiterActive = false;
+      m.pitSpeedPenalized = false;
+      raceState.phase = prevPhase;
+
+      return {
+        trackId: track.id,
+        hasCustomPitSpline: !!track.hasCustomPitSpline,
+        pitEntryS: Number((track.pitRange?.startS ?? 0).toFixed(3)),
+        pitExitS: Number((track.pitRange?.endS ?? 0).toFixed(3)),
+        pitLengthM: Math.round(track.pitTotalLength || 0),
+        mainTrackFalsePositives,
+        enteredServicing,
+        stopErrorM,
+        pitEntryGantryOnMainTrack,
+        pitSpeedLimitMatchesLines,
+        passed: mainTrackFalsePositives === 0 && enteredServicing && stopErrorM < 0.5 && !pitEntryGantryOnMainTrack && pitSpeedLimitMatchesLines,
+      };
+    },
+    auditIdleNoBrake: () => {
+      const m = raceMgr.getLocalCar();
+      const prevPhase = raceState.phase;
+      const prevBot = settings.autoTestBot;
+      raceState.phase = 'racing';
+      settings.autoTestBot = true;
+      m.aiReversing = true;
+      m.inReverse = true;
+      m.stuckReverseTimer = 1.5;
+      const sinH = Math.sin(m.heading);
+      const cosH = Math.cos(m.heading);
+      m.vx = sinH * 2.5;
+      m.vz = cosH * 2.5;
+      m.vLong = -2.5;
+      m.speed = 2.5;
+      actions.onToggleBot();
+      m.inThrottle = 0;
+      m.inBrake = 0;
+      m.inSteer = 0;
+      for (let i = 0; i < 360; i++) {
+        snapshotPrevState(m);
+        stepCarPhysics(m, FIXED_DT, simCtx);
+      }
+      const signedKmh = Math.round(m.vLong * 3.6);
+      const inReverse = m.inReverse;
+      settings.autoTestBot = prevBot;
+      raceState.phase = prevPhase;
+      return { signedKmh, inReverse, passed: signedKmh === 0 && inReverse === false };
+    },
+    auditAiTwoLaps: () => {
+      const track = getTrack();
+      const prevBot = settings.autoTestBot;
+      const prevLaps = settings.totalLaps;
+      const prevSession = settings.sessionMode;
+      const prevDiagCb = simCtx.onDiagEvent;
+      const events = [];
+      simCtx.onDiagEvent = (ev) => {
+        if (events.length < 40) events.push(ev);
+      };
+      settings.autoTestBot = true;
+      settings.totalLaps = 3;
+      settings.sessionMode = 'race';
+      menuUi.hideOverlays();
+      raceMgr.resetGrid(settings);
+      raceState.phase = 'racing';
+
+      const dt = 1 / 60;
+      const maxSteps = 60 * 420;
+      const stuckAccum = new Float32Array(cars.length);
+      let maxStuck = 0;
+      const localCar = raceMgr.getLocalCar();
+
+      try {
+        for (let step = 0; step < maxSteps; step++) {
+          raceState.raceElapsed += dt;
+          localCar.forcePit = localCar.lap >= 1 && localCar.pitStops === 0 && !localCar.pitServicedThisLap;
+          for (let i = 0; i < cars.length; i++) {
+            const c = cars[i];
+            if (!c.active) continue;
+            snapshotPrevState(c);
+            stepAiDriver(c, dt, track, cars, raceState, settings);
+            stepCarPhysics(c, dt, simCtx);
+            if (raceState.raceElapsed > 4 && !c.inPitLane && !c.pitting && !c.finished) {
+              const tan = track.tangents[c.trackIdx % track.samples];
+              const fwdSpd = c.vx * tan.x + c.vz * tan.z;
+              if (fwdSpd < 4) {
+                stuckAccum[i] += dt;
+                if (stuckAccum[i] > maxStuck) maxStuck = stuckAccum[i];
+              } else {
+                stuckAccum[i] = 0;
+              }
+            } else {
+              stuckAccum[i] = 0;
+            }
+          }
+          raceMgr.resolveCarCollisions(null, null);
+          if (localCar.lap >= 3) break;
+        }
+      } finally {
+        simCtx.onDiagEvent = prevDiagCb;
+        localCar.forcePit = false;
+        settings.autoTestBot = prevBot;
+        settings.totalLaps = prevLaps;
+        settings.sessionMode = prevSession;
+      }
+
+      const active = cars.filter((c) => c.active);
+      const carsReachedLap3 = active.filter((c) => c.lap >= 3).length;
+      const maxLapReached = Math.max(...active.map((c) => c.lap));
+      const wallHits = active.reduce((s, c) => s + (c.wallHits || 0), 0);
+      const pitWallHits = active.reduce((s, c) => s + (c.pitWallHits || 0), 0);
+      const trackLimitViolations = active.reduce((s, c) => s + (c.trackLimits || 0), 0);
+      const hsCheatResets = active.reduce((s, c) => s + (c.hsCheatResets || 0), 0);
+      const maxStuckSec = Number(maxStuck.toFixed(2));
+
+      return {
+        trackId: track.id,
+        simElapsedSec: Number(raceState.raceElapsed.toFixed(1)),
+        localCarLap: localCar.lap,
+        maxLapReached,
+        carsReachedLap3,
+        localPitStops: localCar.pitStops,
+        wallHits,
+        pitWallHits,
+        trackLimitViolations,
+        hsCheatResets,
+        maxStuckSec,
+        events: events.slice(0, 15),
+        passed:
+          localCar.lap >= 3 &&
+          localCar.pitStops >= 1 &&
+          wallHits === 0 &&
+          pitWallHits === 0 &&
+          trackLimitViolations === 0 &&
+          hsCheatResets === 0 &&
+          maxStuckSec === 0,
+      };
+    },
+    auditPerfBudget: () => {
+      const track = getTrack();
+      const prevQuality = settings.quality;
+      const prevCarCount = settings.carCount;
+      const prevCam = camRig.getMode();
+      const prevPhase = raceState.phase;
+      settings.quality = 'med';
+      settings.carCount = 10;
+      vp.resize(camRig.camera, 'med');
+      env.setQuality('med');
+      getScenery().setQuality('med');
+      raceMgr.resetGrid(settings, null, null);
+      raceState.phase = 'racing';
+
+      // Snap cleanly to T-CAM mode (0)
+      camRig.setMode?.(0);
+      const localCar = raceMgr.getLocalCar();
+      updateCarLodAndShadows(localCar);
+      const isWetOrNight = settings.theme === 'night' || settings.theme === 'rain';
+      for (let i = 0; i < cars.length; i++) {
+        if (cars[i].active) cars[i].updateVisuals(0, performance.now(), cars, isWetOrNight);
+      }
+      camRig.update(localCar, 0.016, false);
+      renderer.render(scene, camRig.camera);
+      const drawCalls = renderer.info.render.calls;
+      const triangles = renderer.info.render.triangles;
+
+      // Measure realistic mid-lap open-track drawCalls (localCar at sNorm=0.45, realistic pack spread)
+      const totalLen = Math.max(1, track.totalLength || 4500);
+      const midS = 0.45;
+      const spreadGapsM = [20, 45, 85, 140, -25, -60, -100, -140, -180];
+      const ptTmp = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
+      track.getPointAtNorm(midS, 0, ptTmp);
+      localCar.renderX = ptTmp.x;
+      localCar.renderY = ptTmp.y + 0.16;
+      localCar.renderZ = ptTmp.z;
+      localCar.renderHeading = Math.atan2(-ptTmp.tx, -ptTmp.tz);
+      let gapIdx = 0;
+      for (let i = 0; i < cars.length; i++) {
+        const c = cars[i];
+        if (!c.active || c === localCar) continue;
+        const gM = spreadGapsM[gapIdx++] ?? 220;
+        const s = (midS + gM / totalLen + 1) % 1;
+        track.getPointAtNorm(s, 0, ptTmp);
+        c.renderX = ptTmp.x;
+        c.renderY = ptTmp.y + 0.16;
+        c.renderZ = ptTmp.z;
+        c.renderHeading = Math.atan2(-ptTmp.tx, -ptTmp.tz);
+      }
+      updateCarLodAndShadows(localCar);
+      for (let i = 0; i < cars.length; i++) {
+        if (cars[i].active) cars[i].updateVisuals(0, performance.now(), cars, isWetOrNight);
+      }
+      camRig.setMode?.(0);
+      camRig.update(localCar, 0.016, false);
+      renderer.render(scene, camRig.camera);
+      const openTrackDrawCalls = renderer.info.render.calls;
+      raceMgr.resetGrid(settings, null, null);
+      raceState.phase = 'racing';
+
+      const activeCars = cars.filter((c) => c.active);
+      const spokeTexSet = new Set();
+      for (const c of activeCars) {
+        const tex = c.visualRig?.spokeBlurMat?.map;
+        if (tex) spokeTexSet.add(tex.uuid);
+      }
+      const sharedSpokeTexOk = activeCars.length > 0 && spokeTexSet.size === 1;
+      const localRig = localCar.visualRig;
+      const cockpitExtrasOk = !!(localRig?.oled && localRig?.mirrorL && localRig?.mirrorR);
+
+      // Verify PitSpline O(N) guard skips projection when far from pit bounds
+      const backup = {
+        x: localCar.x,
+        y: localCar.y,
+        z: localCar.z,
+        vx: localCar.vx,
+        vz: localCar.vz,
+        speed: localCar.speed,
+        inPitLane: localCar.inPitLane,
+        pitState: localCar.pitState,
+        trackIdx: localCar.trackIdx,
+        sNorm: localCar.sNorm,
+        lateral: localCar.lateral,
+      };
+      let farIdx = 0;
+      let bestDist2 = -1;
+      for (let i = 0; i < track.samples; i++) {
+        const pt = track.points[i];
+        if (track.isNearPitBounds?.(pt.x, pt.z)) continue;
+        const d2 = (pt.x - (track.pitBoxPt?.x || 0)) ** 2 + (pt.z - (track.pitBoxPt?.z || 0)) ** 2;
+        if (d2 > bestDist2) {
+          bestDist2 = d2;
+          farIdx = i;
+        }
+      }
+      const farPt = track.points[farIdx];
+      localCar.x = farPt.x;
+      localCar.y = farPt.y + 0.16;
+      localCar.z = farPt.z;
+      localCar.vx = 0;
+      localCar.vz = 0;
+      localCar.speed = 0;
+      localCar.inPitLane = false;
+      localCar.pitState = 'none';
+      localCar.trackIdx = farIdx;
+      localCar.sNorm = farIdx / track.samples;
+      localCar.lateral = 0;
+      track.resetPitSplineProjections?.();
+      for (let i = 0; i < 20; i++) {
+        snapshotPrevState(localCar);
+        stepCarPhysics(localCar, FIXED_DT, simCtx);
+      }
+      const farPitProjections = track.getPitSplineProjections?.() ?? -1;
+      Object.assign(localCar, backup);
+
+      // Restore previous quality, carCount, phase & cam mode
+      settings.carCount = prevCarCount;
+      settings.quality = prevQuality;
+      raceState.phase = prevPhase;
+      vp.resize(camRig.camera, prevQuality);
+      env.setQuality(prevQuality);
+      getScenery().setQuality(prevQuality);
+      camRig.setMode?.(prevCam);
+
+      return {
+        trackId: track.id,
+        drawCalls,
+        openTrackDrawCalls,
+        triangles,
+        dracoDisposed: !!assets.dracoDisposed,
+        glbMergeStats: assets.glbMergeStats || null,
+        spokeTexCount: spokeTexSet.size,
+        sharedSpokeTexOk,
+        cockpitExtrasOk,
+        farPitProjections,
+        passed:
+          drawCalls <= 175 &&
+          openTrackDrawCalls <= 120 &&
+          !!assets.dracoDisposed &&
+          sharedSpokeTexOk &&
+          cockpitExtrasOk &&
+          farPitProjections === 0,
+      };
+    },
+    auditPersistence: () => {
+      const origRaw = JSON.stringify(saveStore.getState());
+      const origTeam = raceMgr.getLocalCar().team?.id || 'apex';
+      const origProfile = saveStore.getProfile();
+
+      saveStore.patchSettings({ totalLaps: 7, enginePreset: 'v10' });
+      const patchedOk = saveStore.getSettings().totalLaps === 7 && saveStore.getSettings().enginePreset === 'v10';
+
+      saveStore.setProfile({ driverName: 'TEST16', driverCode: 'T16', driverNumber: '16', teamId: 'fer' });
+      const profOk =
+        saveStore.getProfile().driverName === 'TEST16' &&
+        saveStore.getProfile().teamId === 'fer';
+
+      const synthSplits = new Array(DELTA_BINS).fill(0).map((_, i) => ((i + 1) / DELTA_BINS) * 58.5);
+      const lapRes = saveStore.recordLap('apex_gp', 58.5, [19.2, 19.8, 19.5], synthSplits, 'fer');
+      const recOk = !!lapRes.updated && saveStore.getTrackRecord('apex_gp')?.bestLapSec === 58.5;
+
+      const exported = saveStore.exportSaveCode();
+      const exportOk = typeof exported === 'string' && exported.startsWith('APEX16:');
+      saveStore.resetAll();
+      const importRes = saveStore.importSaveCode(exported);
+      const importOk =
+        !!importRes.ok &&
+        saveStore.getProfile().driverName === 'TEST16' &&
+        saveStore.getSettings().totalLaps === 7 &&
+        saveStore.getTrackRecord('apex_gp')?.bestLapSec === 58.5;
+
+      raceMgr.applyPlayerTeam('fer', saveStore.getProfile());
+      const glbAuditAfterSwap = window.__APEX_VERIFY__.auditV14Glb();
+      const swapOk = raceMgr.getLocalCar().team?.id === 'fer' && !!glbAuditAfterSwap.passed;
+
+      // Restore original save state & team
+      try {
+        localStorage.setItem('apex_f1_save_v1', origRaw);
+      } catch {
+        // Ignore in private mode
+      }
+      saveStore.load();
+      raceMgr.applyPlayerTeam(origTeam, origProfile);
+      const track = getTrack();
+      menuUi.syncAllSettingsUi?.(saveStore.getSettings(), saveStore.getProfile());
+      menuUi.syncShowroomInfo?.(
+        track,
+        saveStore.getProfile(),
+        saveStore.getTrackRecord(track.id),
+        saveStore.getState().stats,
+        saveStore.getState().records
+      );
+
+      return {
+        patchedOk,
+        profOk,
+        recOk,
+        exportOk,
+        importOk,
+        swapOk,
+        passed: patchedOk && profOk && recOk && exportOk && importOk && swapOk,
+      };
+    },
+    auditLiveDeltaAndAiSkill: () => {
+      const rbrSkill = TEAMS.find((t) => t.id === 'rbr')?.skill ?? 1.015;
+      const merSkill = TEAMS.find((t) => t.id === 'mer')?.skill ?? 0.998;
+      const andSkill = TEAMS.find((t) => t.id === 'and')?.skill ?? 0.954;
+
+      const rbrSpd = measureAiTargetSpd(rbrSkill);
+      const merSpd = measureAiTargetSpd(merSkill);
+      const andSpd = measureAiTargetSpd(andSkill);
+      const skillOrderOk = rbrSpd > merSpd && merSpd > andSpd;
+
+      // Synthetic variable-speed 120-bin lap: fast sector (0..0.4), slow hairpin (0.4..0.75), fast finish (0.75..1.0)
+      const refSplits = new Float32Array(DELTA_BINS);
+      let acc = 0;
+      for (let i = 0; i < DELTA_BINS; i++) {
+        const s = (i + 1) / DELTA_BINS;
+        const binDt = s <= 0.4 ? 0.35 : s <= 0.75 ? 0.85 : 0.38;
+        acc += binDt;
+        refSplits[i] = acc;
+      }
+      const refLap = acc;
+      const sampleCurveTime = (s) => {
+        const f = Math.min(DELTA_BINS - 1e-4, Math.max(0, s * DELTA_BINS));
+        const i0 = Math.floor(f);
+        const i1 = Math.min(DELTA_BINS - 1, i0 + 1);
+        const frac = f - i0;
+        const t0 = refSplits[i0];
+        const t1 = i1 === i0 ? refLap : refSplits[i1];
+        return t0 + (t1 - t0) * frac;
+      };
+
+      const tFast = sampleCurveTime(0.15);
+      const tSlow = sampleCurveTime(0.65);
+      const dFast = computeBinnedDelta(tFast, 0.15, refLap, refSplits);
+      const dSlow = computeBinnedDelta(tSlow, 0.65, refLap, refSplits);
+      const naiveDiffFast = Math.abs(tFast - refLap * 0.15);
+      const naiveDiffSlow = Math.abs(tSlow - refLap * 0.65);
+      const deltaOk = Math.abs(dFast) < 0.05 && Math.abs(dSlow) < 0.05 && Math.max(naiveDiffFast, naiveDiffSlow) > 1.0;
+
+      return {
+        rbrSpd,
+        merSpd,
+        andSpd,
+        skillOrderOk,
+        dFast: Number(dFast.toFixed(4)),
+        dSlow: Number(dSlow.toFixed(4)),
+        naiveDiffFast: Number(naiveDiffFast.toFixed(2)),
+        naiveDiffSlow: Number(naiveDiffSlow.toFixed(2)),
+        deltaOk,
+        passed: skillOrderOk && deltaOk,
+      };
+    },
+    getPitEntryWidth: () => getTrack().getPitEntryWidth(),
+    auditTouchState: () => input.auditTouchState(),
+    packCarState: (idx = 0) => packCarState(cars[idx] || raceMgr.getLocalCar()),
+    applyRemoteCarState: (idx, pkt) => pushRemoteCarPacket(cars[idx], pkt),
+    simulateQualiFinishAndStartMainRace: () => {
+      settings.sessionMode = 'quali';
+      menuUi.hideOverlays();
+      raceMgr.resetGrid(settings);
+      raceState.phase = 'racing';
+      const times = [52.4, 51.2, 51.8, 53.1, 53.5, 54, 54.4, 54.8, 55.2, 55.6];
+      for (let i = 0; i < raceState.activeCarCount; i++) {
+        cars[i].bestLap = times[i] || 56;
+        cars[i].finished = true;
+        cars[i].finishTime = cars[i].bestLap;
+      }
+      raceMgr.showResults();
+      const btn = document.getElementById('btn-start-main-race');
+      const btnText = btn ? btn.textContent : '';
+      const btnVisible = btn ? btn.style.display !== 'none' : false;
+      const localCar = raceMgr.getLocalCar();
+      const qualiPos = localCar.pos;
+      btn?.click();
+      return {
+        btnVisible,
+        btnText,
+        qualiPos,
+        mainRaceSessionMode: raceState.sessionMode,
+        mainRaceTotalLaps: raceState.totalLaps,
+        mainRaceStartPos: localCar.pos,
+      };
+    },
+  };
+}

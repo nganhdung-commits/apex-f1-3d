@@ -69,19 +69,64 @@ export const CAR_SPEC = {
 };
 
 export const TEAMS = [
-  { id: 'apex', name: 'Apex GP', driver: 'YOU', color: 0xe10600, css: '#e10600', accent: 0xf8fafc, skill: 1 },
-  { id: 'rbr', name: 'Red Bull', driver: 'VER', color: 0x1e3b8a, css: '#1e3b8a', accent: 0xfacc15, skill: 1.015 },
-  { id: 'fer', name: 'Ferrari', driver: 'LEC', color: 0xc80f2e, css: '#c80f2e', accent: 0xfef08a, skill: 1.005 },
-  { id: 'mcl', name: 'McLaren', driver: 'NOR', color: 0xf97316, css: '#f97316', accent: 0x111827, skill: 1.008 },
-  { id: 'mer', name: 'Mercedes', driver: 'HAM', color: 0x14b8a6, css: '#14b8a6', accent: 0xe2e8f0, skill: 0.998 },
-  { id: 'ast', name: 'Aston Martin', driver: 'ALO', color: 0x047857, css: '#047857', accent: 0xa3e635, skill: 0.985 },
-  { id: 'alp', name: 'Alpine', driver: 'GAS', color: 0x2563eb, css: '#2563eb', accent: 0xf472b6, skill: 0.975 },
-  { id: 'wil', name: 'Williams', driver: 'ALB', color: 0x0284c7, css: '#0284c7', accent: 0x38bdf8, skill: 0.97 },
-  { id: 'rb', name: 'VCARB', driver: 'TSU', color: 0x1d4ed8, css: '#1d4ed8', accent: 0xf8fafc, skill: 0.968 },
-  { id: 'haa', name: 'Haas', driver: 'HUL', color: 0xe2e8f0, css: '#e2e8f0', accent: 0xdc2626, skill: 0.962 },
-  { id: 'sau', name: 'Kick Sauber', driver: 'BOT', color: 0x22c55e, css: '#22c55e', accent: 0x111827, skill: 0.958 },
-  { id: 'and', name: 'Andretti GP', driver: 'COL', color: 0x9333ea, css: '#9333ea', accent: 0xf8fafc, skill: 0.954 },
+  {
+    id: 'apex', name: 'Apex GP', driver: 'YOU', color: 0xe10600, css: '#e10600', accent: 0xf8fafc, skill: 1,
+    livery: { primary: 0xe10600, secondary: 0x141821, suit: 0xb91c1c, helmet: 0xf8fafc, num: '01', code: 'APX', sponsor: 'APEX OIL', ink: '#ffffff', accent: '#ffd600' },
+  },
+  {
+    id: 'rbr', name: 'Red Bull', driver: 'VER', color: 0x1e3b8a, css: '#1e3b8a', accent: 0xfacc15, skill: 1.015,
+    livery: { primary: 0x1e3b8a, secondary: 0xfacc15, suit: 0x172554, helmet: 0xef4444, num: '33', code: 'RBR', sponsor: 'TURBO-X', ink: '#facc15', accent: '#ef4444' },
+  },
+  {
+    id: 'fer', name: 'Ferrari', driver: 'LEC', color: 0xc80f2e, css: '#c80f2e', accent: 0xfef08a, skill: 1.005,
+    livery: { primary: 0xc80f2e, secondary: 0x111317, suit: 0x991b1b, helmet: 0xfacc15, num: '16', code: 'FER', sponsor: 'VELOCE', ink: '#ffffff', accent: '#facc15' },
+  },
+  {
+    id: 'mcl', name: 'McLaren', driver: 'NOR', color: 0xf97316, css: '#f97316', accent: 0x111827, skill: 1.008,
+    livery: { primary: 0xff8000, secondary: 0x111827, suit: 0xea580c, helmet: 0xbee3f4, num: '04', code: 'MCL', sponsor: 'KRONOS', ink: '#0f172a', accent: '#38bdf8' },
+  },
+  {
+    id: 'mer', name: 'Mercedes', driver: 'HAM', color: 0x14b8a6, css: '#14b8a6', accent: 0xe2e8f0, skill: 0.998,
+    livery: { primary: 0x94a3b8, secondary: 0x00d2be, suit: 0x111827, helmet: 0xfacc15, num: '44', code: 'MER', sponsor: 'NOVA', ink: '#00e5cc', accent: '#0f172a' },
+  },
+  {
+    id: 'ast', name: 'Aston Martin', driver: 'ALO', color: 0x047857, css: '#047857', accent: 0xa3e635, skill: 0.985,
+    livery: { primary: 0x006f62, secondary: 0xcedc00, suit: 0x064e3b, helmet: 0x38bdf8, num: '14', code: 'AST', sponsor: 'AERO-X', ink: '#cedc00', accent: '#ffffff' },
+  },
+  {
+    id: 'alp', name: 'Alpine', driver: 'GAS', color: 0x2563eb, css: '#2563eb', accent: 0xf472b6, skill: 0.975,
+    livery: { primary: 0x0072ce, secondary: 0xf472b6, suit: 0x1d4ed8, helmet: 0xf472b6, num: '10', code: 'ALP', sponsor: 'CHRONO', ink: '#ffffff', accent: '#f472b6' },
+  },
+  {
+    id: 'wil', name: 'Williams', driver: 'ALB', color: 0x0284c7, css: '#0284c7', accent: 0x38bdf8, skill: 0.97,
+    livery: { primary: 0x005aff, secondary: 0x38bdf8, suit: 0x1e3b8a, helmet: 0xf8fafc, num: '23', code: 'WIL', sponsor: 'STRATOS', ink: '#ffffff', accent: '#38bdf8' },
+  },
+  {
+    id: 'rb', name: 'VCARB', driver: 'TSU', color: 0x1d4ed8, css: '#1d4ed8', accent: 0xf8fafc, skill: 0.968,
+    livery: { primary: 0x2563eb, secondary: 0xf8fafc, suit: 0x1e40af, helmet: 0xef4444, num: '22', code: 'VCB', sponsor: 'PULSAR', ink: '#ffffff', accent: '#ef4444' },
+  },
+  {
+    id: 'haa', name: 'Haas', driver: 'HUL', color: 0xe2e8f0, css: '#e2e8f0', accent: 0xdc2626, skill: 0.962,
+    livery: { primary: 0xe2e8f0, secondary: 0xdc2626, suit: 0x1f2937, helmet: 0xf97316, num: '27', code: 'HAS', sponsor: 'IGNITE', ink: '#dc2626', accent: '#111827' },
+  },
+  {
+    id: 'sau', name: 'Kick Sauber', driver: 'BOT', color: 0x22c55e, css: '#22c55e', accent: 0x111827, skill: 0.958,
+    livery: { primary: 0x22c55e, secondary: 0x090d16, suit: 0x14532d, helmet: 0x22c55e, num: '77', code: 'SAU', sponsor: 'KINETIC', ink: '#052e16', accent: '#ffffff' },
+  },
+  {
+    id: 'and', name: 'Andretti GP', driver: 'COL', color: 0x9333ea, css: '#9333ea', accent: 0xf8fafc, skill: 0.954,
+    livery: { primary: 0x9333ea, secondary: 0xf8fafc, suit: 0x581c87, helmet: 0x38bdf8, num: '43', code: 'AND', sponsor: 'ZENITH', ink: '#ffffff', accent: '#38bdf8' },
+  },
 ];
+
+export function getTeamById(id) {
+  return TEAMS.find((t) => t.id === id) || TEAMS[0];
+}
+
+export function getTeamIndexById(id) {
+  const idx = TEAMS.findIndex((t) => t.id === id);
+  return idx >= 0 ? idx : 0;
+}
 
 export const APEX_GP_TRACK = {
   id: 'apex_gp',

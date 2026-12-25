@@ -117,7 +117,25 @@ function recordSector(car, sectorIdx, time, raceState) {
   }
 }
 
-export function updateLapAndProgress(car, dt, raceState, onBanner, onRaceFinish, audio) {
+export const DELTA_BINS = 120;
+
+export function computeBinnedDelta(lapTime, sNorm, refLap, refSplits) {
+  if (!refLap || refLap <= 0 || !Number.isFinite(sNorm) || sNorm <= 0.015) return 0;
+  if (refSplits && refSplits.length === DELTA_BINS) {
+    const f = Math.min(DELTA_BINS - 1e-4, Math.max(0, sNorm * DELTA_BINS));
+    const b0 = Math.floor(f);
+    const b1 = Math.min(DELTA_BINS - 1, b0 + 1);
+    const frac = f - b0;
+    const t0 = refSplits[b0];
+    const t1 = b1 === b0 ? refLap : refSplits[b1];
+    if (t0 > 0 && t1 > 0) {
+      return lapTime - (t0 + (t1 - t0) * frac);
+    }
+  }
+  return lapTime - refLap * sNorm;
+}
+
+export function updateLapAndProgress(car, dt, raceState, onBanner, onRaceFinish, audio, onLapComplete = null) {
   if (raceState.phase !== 'racing' || car.finished) return;
   if (car.lap >= 1) car.lapTime += dt;
 
@@ -139,6 +157,18 @@ export function updateLapAndProgress(car, dt, raceState, onBanner, onRaceFinish,
       car.sectorStartTime = car.lapTime;
       recordSector(car, 1, sec2, raceState);
     }
+
+    if (car.curLapSplits && car.curLapSplits.length === DELTA_BINS) {
+      const bin = Math.min(DELTA_BINS - 1, Math.max(0, Math.floor(s * DELTA_BINS)));
+      const prevBin = car.lastSplitBin ?? -1;
+      if (bin >= prevBin && bin - prevBin <= 6) {
+        const startFill = Math.max(0, prevBin + 1);
+        for (let b = startFill; b <= bin; b++) {
+          car.curLapSplits[b] = car.lapTime;
+        }
+        car.lastSplitBin = bin;
+      }
+    }
   }
 
   if (prevS > 0.85 && s < 0.15) {
@@ -147,21 +177,43 @@ export function updateLapAndProgress(car, dt, raceState, onBanner, onRaceFinish,
       car.lapTime = 0;
       car.sectorStartTime = 0;
       car.nextCheckpoint = 0;
+      if (car.curLapSplits) car.curLapSplits.fill(0);
+      car.lastSplitBin = -1;
     } else if (car.nextCheckpoint >= 3 && car.lapTime > 12) {
       const sec3 = car.lapTime - (car.sectorStartTime || 0);
       recordSector(car, 2, sec3, raceState);
       car.sectorStartTime = 0;
-      car.lastLapTime = car.lapTime;
+      const completedLap = car.lapTime;
+      car.lastLapTime = completedLap;
 
-      if (car.bestLap === 0 || car.lapTime < car.bestLap) {
-        car.bestLap = car.lapTime;
+      let isSessionBest = false;
+      if (car.bestLap === 0 || completedLap < car.bestLap) {
+        car.bestLap = completedLap;
+        isSessionBest = true;
+        if (car.bestLapSplits && car.curLapSplits) car.bestLapSplits.set(car.curLapSplits);
         if (car.controllerType === 'local') {
           onBanner?.(`VÒNG NHANH NHẤT MỚI: ${formatLapTime(car.bestLap)}`, 2.4, '#a855f7');
           audio?.beep(960, 0.14);
           audio?.speakRadio?.('Fastest lap');
         }
       }
+      if (car.refBestLap === 0 || completedLap < car.refBestLap) {
+        car.refBestLap = completedLap;
+        if (car.refBestSplits && car.curLapSplits) car.refBestSplits.set(car.curLapSplits);
+      }
 
+      if (onLapComplete && car.controllerType === 'local') {
+        onLapComplete({
+          car,
+          lapTime: completedLap,
+          isSessionBest,
+          sectorTimes: car.sectorTimes.slice(),
+          splits: car.curLapSplits ? new Float32Array(car.curLapSplits) : null,
+        });
+      }
+
+      if (car.curLapSplits) car.curLapSplits.fill(0);
+      car.lastSplitBin = -1;
       car.lapTime = 0;
       car.lap++;
       car.nextCheckpoint = 0;
@@ -186,7 +238,9 @@ export function updateLapAndProgress(car, dt, raceState, onBanner, onRaceFinish,
 
   car.lastSNorm = s;
   car.progress = car.lap + s;
-  car.lapDelta = car.lap >= 1 && car.bestLap > 0 && s > 0.02 ? car.lapTime - car.bestLap * s : 0;
+  const refLap = car.refBestLap > 0 ? car.refBestLap : car.bestLap;
+  const refSplits = car.refBestLap > 0 ? car.refBestSplits : car.bestLapSplits;
+  car.lapDelta = car.lap >= 1 ? computeBinnedDelta(car.lapTime, s, refLap, refSplits) : 0;
 }
 
 export function checkBlueFlag(car, allCars, track, raceState) {

@@ -669,58 +669,137 @@ export function buildScenery(scene, track, assets, env) {
   }
 
   if (grandstands.length > 0) {
-    const gsBody = new THREE.InstancedMesh(new THREE.BoxGeometry(12, 9.2, 42), assets.materials.grandstand, grandstands.length);
-    const gsRoof = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(15.5, 0.75, 44),
-      new THREE.MeshStandardMaterial({ color: 0x262d3c, roughness: 0.55, metalness: 0.45 }),
-      grandstands.length
-    );
+    // 1. Stepped concrete grandstand body (base + 6 seating tiers + rear wall + 2 side cheeks)
+    const gsParts = [];
+    const baseGeo = new THREE.BoxGeometry(12.2, 1.2, 42);
+    baseGeo.translate(0, 0.6, 0);
+    gsParts.push(baseGeo);
+
+    const tierCount = 6;
+    for (let tIdx = 0; tIdx < tierCount; tIdx++) {
+      const yTop = 1.8 + tIdx * 1.05;
+      const h = yTop - 0.8;
+      const cx = 4.6 - tIdx * 1.75;
+      const tierGeo = new THREE.BoxGeometry(1.9, h, 41.4);
+      tierGeo.translate(cx, 0.8 + h * 0.5, 0);
+      gsParts.push(tierGeo);
+    }
+
+    const rearWallGeo = new THREE.BoxGeometry(0.65, 7.6, 42);
+    rearWallGeo.translate(-5.7, 4.4, 0);
+    gsParts.push(rearWallGeo);
+
+    for (const zSide of [-1, 1]) {
+      const sideLow = new THREE.BoxGeometry(11.8, 3.2, 0.45);
+      sideLow.translate(0, 2.2, zSide * 20.78);
+      gsParts.push(sideLow);
+      const sideHigh = new THREE.BoxGeometry(7.0, 3.2, 0.45);
+      sideHigh.translate(-2.4, 5.2, zSide * 20.78);
+      gsParts.push(sideHigh);
+    }
+
+    const gsBodyGeo = mergeGeometries(gsParts, false);
+    gsParts.forEach((g) => g.dispose());
+    const gsBodyMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.86, metalness: 0.05 });
+    const gsBody = new THREE.InstancedMesh(gsBodyGeo, gsBodyMat, grandstands.length);
+
+    // 2. Steel L-frame columns + cantilevered roof trusses + front rail (1 InstancedMesh)
+    const frameParts = [];
+    const colZ = [-18, -9, 0, 9, 18];
+    for (const cz of colZ) {
+      const colGeo = new THREE.BoxGeometry(0.48, 9.5, 0.48);
+      colGeo.translate(-5.7, 4.75, cz);
+      frameParts.push(colGeo);
+
+      const armGeo = new THREE.BoxGeometry(11.8, 0.34, 0.36);
+      armGeo.rotateZ(0.14);
+      armGeo.translate(-0.2, 9.95, cz);
+      frameParts.push(armGeo);
+
+      const braceGeo = new THREE.BoxGeometry(0.26, 2.6, 0.26);
+      braceGeo.rotateZ(-0.68);
+      braceGeo.translate(-4.7, 8.75, cz);
+      frameParts.push(braceGeo);
+    }
+    const frontRailGeo = new THREE.BoxGeometry(0.14, 0.55, 41.4);
+    frontRailGeo.translate(5.52, 2.08, 0);
+    frameParts.push(frontRailGeo);
+
+    const frameGeo = mergeGeometries(frameParts, false);
+    frameParts.forEach((g) => g.dispose());
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.78 });
+    const gsFrame = new THREE.InstancedMesh(frameGeo, frameMat, grandstands.length);
+
+    // 3. Bright metallic F1-trimmed canopy roof connected solidly to steel frame
+    const roofCanvas = document.createElement('canvas');
+    roofCanvas.width = 128;
+    roofCanvas.height = 64;
+    const rCtx = roofCanvas.getContext('2d');
+    rCtx.fillStyle = '#d8e0e8';
+    rCtx.fillRect(0, 0, 128, 64);
+    rCtx.fillStyle = '#e10600';
+    rCtx.fillRect(0, 0, 128, 12);
+    rCtx.fillStyle = '#ffffff';
+    rCtx.fillRect(0, 12, 128, 7);
+    const roofTex = new THREE.CanvasTexture(roofCanvas);
+    roofTex.colorSpace = THREE.SRGBColorSpace;
+
+    const roofBodyGeo = new THREE.BoxGeometry(13.4, 0.38, 43.0);
+    roofBodyGeo.rotateZ(0.14);
+    roofBodyGeo.translate(-0.2, 10.22, 0);
+    const roofTrimGeo = new THREE.BoxGeometry(0.32, 0.62, 43.1);
+    roofTrimGeo.translate(6.35, 11.12, 0);
+    const gsRoofGeo = mergeGeometries([roofBodyGeo, roofTrimGeo], false);
+    roofBodyGeo.dispose();
+    roofTrimGeo.dispose();
+    const gsRoofMat = new THREE.MeshStandardMaterial({ map: roofTex, roughness: 0.36, metalness: 0.55 });
+    const gsRoof = new THREE.InstancedMesh(gsRoofGeo, gsRoofMat, grandstands.length);
+
     grandstands.forEach((gs, i) => {
-      dummy.position.set(gs.gx, gs.y + 4.6, gs.gz);
-      dummy.rotation.set(0, gs.yaw, 0);
+      const faceYaw = gs.side > 0 ? gs.yaw : gs.yaw + Math.PI;
+      dummy.position.set(gs.gx, gs.y, gs.gz);
+      dummy.rotation.set(0, faceYaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       gsBody.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(gs.p.x + gs.r.x * (gs.off - 1.2) * gs.side, gs.y + 11.2, gs.p.z + gs.r.z * (gs.off - 1.2) * gs.side);
-      dummy.rotation.set(0, gs.yaw, gs.side * 0.14);
-      dummy.updateMatrix();
+      gsFrame.setMatrixAt(i, dummy.matrix);
       gsRoof.setMatrixAt(i, dummy.matrix);
     });
     gsBody.instanceMatrix.needsUpdate = true;
+    gsFrame.instanceMatrix.needsUpdate = true;
     gsRoof.instanceMatrix.needsUpdate = true;
-    group.add(gsBody, gsRoof);
+    group.add(gsBody, gsFrame, gsRoof);
 
-    // Grandstand colorful 3D spectator silhouettes (1 InstancedMesh draw call)
-    const dotsPerStand = 24;
+    // 4. Grandstand 3D spectators seated ON TOP of each stepped tier (1 InstancedMesh draw call)
+    const colsPerStand = 24;
+    const dotsPerStand = tierCount * colsPerStand;
     const crowdMesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.45, 0.72, 0.35),
-      new THREE.MeshBasicMaterial(),
+      new THREE.BoxGeometry(0.42, 0.72, 0.44),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.05 }),
       grandstands.length * dotsPerStand
     );
     const crowdPalette = [0xef4444, 0x38bdf8, 0xfacc15, 0xf8fafc, 0x22c55e, 0xf97316, 0xe879f9];
     const cTmp = new THREE.Color();
     let cIdx = 0;
-    grandstands.forEach((gs) => {
-      const cosY = Math.cos(gs.yaw);
-      const sinY = Math.sin(gs.yaw);
-      for (let d = 0; d < dotsPerStand; d++) {
-        const row = d % 4;
-        const col = Math.floor(d / 4);
-        const lx = (row - 1.5) * -gs.side * 1.4;
-        const lz = (col - 2.5) * 6.2;
-        dummy.position.set(
-          gs.gx + lx * cosY + lz * sinY,
-          gs.y + 4.2 + row * 1.35,
-          gs.gz - lx * sinY + lz * cosY
-        );
-        dummy.rotation.set(0, gs.yaw, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        crowdMesh.setMatrixAt(cIdx, dummy.matrix);
-        cTmp.setHex(crowdPalette[(cIdx * 7) % crowdPalette.length]);
-        crowdMesh.setColorAt(cIdx, cTmp);
-        cIdx++;
+    grandstands.forEach((gs, gIdx) => {
+      const faceYaw = gs.side > 0 ? gs.yaw : gs.yaw + Math.PI;
+      const cosY = Math.cos(faceYaw);
+      const sinY = Math.sin(faceYaw);
+      for (let row = 0; row < tierCount; row++) {
+        const lx = 4.6 - row * 1.75;
+        const ySeat = gs.y + 1.8 + row * 1.05 + 0.36;
+        for (let col = 0; col < colsPerStand; col++) {
+          const jitter = ((col * 13 + row * 7 + gIdx * 5) % 5 - 2) * 0.11;
+          const lz = -19.2 + col * (38.4 / (colsPerStand - 1)) + jitter;
+          dummy.position.set(gs.gx + lx * cosY + lz * sinY, ySeat, gs.gz - lx * sinY + lz * cosY);
+          dummy.rotation.set(0, faceYaw, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          crowdMesh.setMatrixAt(cIdx, dummy.matrix);
+          cTmp.setHex(crowdPalette[(col * 5 + row * 3 + gIdx * 11) % crowdPalette.length]);
+          crowdMesh.setColorAt(cIdx, cTmp);
+          cIdx++;
+        }
       }
     });
     crowdMesh.instanceMatrix.needsUpdate = true;

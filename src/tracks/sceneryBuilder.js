@@ -535,6 +535,41 @@ function obbOverlapsTrack(obb, track, margin = 3.0) {
   return false;
 }
 
+function isGrandstandBackClear(gx, gz, faceYaw, gsHalfD, L, track, minBackClear = 26) {
+  const n = track.samples;
+  const pitPts = track.pitPoints || [];
+  const pHalfW = (track.pitRange?.width || 11) * 0.5;
+  const cosY = Math.cos(faceYaw);
+  const sinY = Math.sin(faceYaw);
+  const backX = -gsHalfD;
+  const zOffsets = [-L * 0.4, 0, L * 0.4];
+
+  for (let zi = 0; zi < zOffsets.length; zi++) {
+    const lz = zOffsets[zi];
+    const wx = gx + backX * cosY + lz * sinY;
+    const wz = gz - backX * sinY + lz * cosY;
+
+    for (let i = 0; i < n; i++) {
+      const p = track.points[i];
+      const dx = wx - p.x;
+      const dz = wz - p.z;
+      const s = i / n;
+      const maxW = Math.max(track.getLeftWallBound(s), track.getRightWallBound(s));
+      const minD = maxW + minBackClear;
+      if (dx * dx + dz * dz < minD * minD) return false;
+    }
+    const pMin = pHalfW + minBackClear;
+    const pMin2 = pMin * pMin;
+    for (let i = 0; i < pitPts.length; i++) {
+      const p = pitPts[i];
+      const dx = wx - p.x;
+      const dz = wz - p.z;
+      if (dx * dx + dz * dz < pMin2) return false;
+    }
+  }
+  return true;
+}
+
 // Create a BoxGeometry whose side faces have exact world-space UVs (1 UV unit = 14.0m = 4 floors × 3.5m)
 function createWorldUvBox(w, h, d, tileSize = 14.0) {
   const geo = new THREE.BoxGeometry(w, h, d);
@@ -581,21 +616,13 @@ function buildSeatedHumanGeos(cheering) {
   const jerseyParts = [];
   const bodyParts = [];
 
-  const legL = new THREE.BoxGeometry(0.11, 0.30, 0.11); legL.translate(-0.09, 0.18, 0.14);
-  const legR = new THREE.BoxGeometry(0.11, 0.30, 0.11); legR.translate(0.09, 0.18, 0.14);
-  const shoeL = new THREE.BoxGeometry(0.11, 0.07, 0.17); shoeL.translate(-0.09, 0.035, 0.17);
-  const shoeR = new THREE.BoxGeometry(0.11, 0.07, 0.17); shoeR.translate(0.09, 0.035, 0.17);
   const thighL = new THREE.BoxGeometry(0.13, 0.11, 0.27); thighL.translate(-0.09, 0.35, 0.05);
   const thighR = new THREE.BoxGeometry(0.13, 0.11, 0.27); thighR.translate(0.09, 0.35, 0.05);
   bodyParts.push(
-    paintGeoVertexColor(legL, 0x243044, tmpC),
-    paintGeoVertexColor(legR, 0x243044, tmpC),
     paintGeoVertexColor(thighL, 0x243044, tmpC),
-    paintGeoVertexColor(thighR, 0x243044, tmpC),
-    paintGeoVertexColor(shoeL, 0x111827, tmpC),
-    paintGeoVertexColor(shoeR, 0x111827, tmpC)
+    paintGeoVertexColor(thighR, 0x243044, tmpC)
   );
-  legL.dispose(); legR.dispose(); thighL.dispose(); thighR.dispose(); shoeL.dispose(); shoeR.dispose();
+  thighL.dispose(); thighR.dispose();
 
   const torso = new THREE.BoxGeometry(0.32, 0.42, 0.19); torso.translate(0, 0.59, -0.02);
   const shL = new THREE.BoxGeometry(0.11, 0.12, 0.15); shL.translate(-0.18, 0.74, -0.02);
@@ -732,10 +759,9 @@ export function buildScenery(scene, track, assets, env) {
   const sharedSponsorBannerParts = [];
   let gsRoofMatRef = null;
   let ferrisWheelRotGroup = null;
+  let detailEnabled = true;
   const crowdAnim = {
-    cheerJersey: null,
-    cheerBody: null,
-    cheerList: [],
+    stands: [],
     flagMesh: null,
     flagBases: [],
     lastUpdateSec: -1,
@@ -919,35 +945,62 @@ export function buildScenery(scene, track, assets, env) {
   const gsHalfD = gsTotalD * 0.5;
   const grandstands = [];
 
+  const p0Rc = track.points[0];
+  const r0Rc = track.rights[0];
+  const rcObbGs = makeObb(
+    p0Rc.x + r0Rc.x * (track.getRightWallBound(0) + 12),
+    p0Rc.z + r0Rc.z * (track.getRightWallBound(0) + 12),
+    8.5,
+    8.5,
+    0
+  );
+
   for (let i = 0; i < gsNorms.length; i++) {
-    const s = gsNorms[i];
-    const idx = Math.floor(s * n) % n;
-    const p = track.points[idx];
-    const r = track.rights[idx];
-    const t = track.tangents[idx];
-    const yaw = Math.atan2(t.x, t.z);
+    const baseS = gsNorms[i];
     const prefSide = i % 2 === 0 ? 1 : -1;
     let placed = null;
 
-    for (const L of [78, 60]) {
-      for (const side of [prefSide, -prefSide]) {
-        const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
-        const faceYaw = side > 0 ? yaw : yaw + Math.PI;
-        for (let stepIdx = 0; stepIdx <= 4; stepIdx++) {
-          const off = bound + gsHalfD + 3.8 + stepIdx * 4.5;
-          const gx = p.x + r.x * off * side;
-          const gz = p.z + r.z * off * side;
-          const obb = makeObb(gx, gz, gsHalfD + 0.6, L * 0.5 + 0.6, faceYaw);
-          if (obbOverlapsTrack(obb, track, 3.0)) continue;
-          if (!isObbClearOfList(obb, placedBounds.grandstands, 3.0)) continue;
-          // Keep clear of race control tower near start/finish
-          const p0 = track.points[0];
-          const r0 = track.rights[0];
-          const rcX = p0.x + r0.x * (track.getRightWallBound(0) + 12);
-          const rcZ = p0.z + r0.z * (track.getRightWallBound(0) + 12);
-          if (obbIntersectsObb(obb, makeObb(rcX, rcZ, 8.5, 8.5, 0), 3.0)) continue;
-          placed = { gx, gz, y: p.y, yaw, faceYaw, side, L, obb };
-          break;
+    for (const sShift of [0, 0.03, -0.03, 0.06, -0.06]) {
+      const s = (baseS + sShift + 1) % 1;
+      const idx = Math.floor(s * n) % n;
+      const p = track.points[idx];
+      const r = track.rights[idx];
+      const t = track.tangents[idx];
+      const yaw = Math.atan2(t.x, t.z);
+
+      for (const L of [78, 60]) {
+        for (const side of [prefSide, -prefSide]) {
+          const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
+          const faceYaw = side > 0 ? yaw : yaw + Math.PI;
+          for (let stepIdx = 0; stepIdx <= 4; stepIdx++) {
+            const off = bound + gsHalfD + 3.8 + stepIdx * 4.5;
+            const gx = p.x + r.x * off * side;
+            const gz = p.z + r.z * off * side;
+            const obb = makeObb(gx, gz, gsHalfD + 0.6, L * 0.5 + 0.6, faceYaw);
+            if (obbOverlapsTrack(obb, track, 3.0)) continue;
+            if (!isObbClearOfList(obb, placedBounds.grandstands, 3.0)) continue;
+            if (obbIntersectsObb(obb, rcObbGs, 3.0)) continue;
+            if (!isGrandstandBackClear(gx, gz, faceYaw, gsHalfD, L, track, 26)) continue;
+            placed = {
+              gx,
+              gz,
+              y: p.y,
+              yaw,
+              faceYaw,
+              side,
+              L,
+              obb: {
+                ...obb,
+                faceYaw,
+                gsHalfD,
+                L,
+                trackPtX: p.x,
+                trackPtZ: p.z,
+              },
+            };
+            break;
+          }
+          if (placed) break;
         }
         if (placed) break;
       }
@@ -975,8 +1028,7 @@ export function buildScenery(scene, track, assets, env) {
       targetArr.push(geo);
     };
 
-    const seatedList = [];
-    const cheerList = [];
+    const gsStandData = [];
     const flagBases = [];
 
     const pickFanColor = (zNorm, seed) => {
@@ -1099,6 +1151,8 @@ export function buildScenery(scene, track, assets, env) {
       roofEdge.dispose();
 
       // 5. Spectators placement (~86% density, 0.78m seat width, leaving 3 yellow aisles clear)
+      const standSeated = [];
+      const standCheer = [];
       const cosY = Math.cos(gs.faceYaw);
       const sinY = Math.sin(gs.faceYaw);
       const seatSpacing = 0.78;
@@ -1118,10 +1172,11 @@ export function buildScenery(scene, track, assets, env) {
           const wz = gs.gz - lx * sinY + lz * cosY;
           const yawFan = gs.faceYaw + Math.sin(c * 3 + r) * 0.14;
           const item = { x: wx, y: ySeat, z: wz, yaw: yawFan, scY, hex, phase: zNorm * Math.PI * 3.5 + r * 0.35 + gIdx };
-          if ((r * 7 + c * 13 + gIdx) % 6 === 0) cheerList.push(item);
-          else seatedList.push(item);
+          if ((r * 7 + c * 13 + gIdx) % 6 === 0) standCheer.push(item);
+          else standSeated.push(item);
         }
       }
+      gsStandData.push({ gs, seated: standSeated, cheer: standCheer });
 
       // 6. Waving Team Flags distributed across tiers
       const flagCount = Math.max(10, Math.round(L / 5.2));
@@ -1134,6 +1189,8 @@ export function buildScenery(scene, track, assets, env) {
         const wx = gs.gx + lx * cosY + lz * sinY;
         const wz = gs.gz - lx * sinY + lz * cosY;
         flagBases.push({
+          cx: gs.gx,
+          cz: gs.gz,
           x: wx,
           y: wy,
           z: wz,
@@ -1163,63 +1220,83 @@ export function buildScenery(scene, track, assets, env) {
 
     group.add(gsBodyMesh, gsRoofMesh);
 
-    // 2-Layer 3D Spectators (4 InstancedMeshes shared across ALL grandstands on the map!)
+    // 2-Layer 3D Spectators — Per-grandstand InstancedMeshes with explicit boundingSphere for Frustum Culling!
     const geoSeated = buildSeatedHumanGeos(false);
     const geoCheer = buildSeatedHumanGeos(true);
     const matJersey = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.74, metalness: 0.04 });
     const matBody = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.02 });
     const cTmp = new THREE.Color();
 
-    if (seatedList.length > 0) {
-      const mSeatedJersey = new THREE.InstancedMesh(geoSeated.jerseyGeo, matJersey, seatedList.length);
-      const mSeatedBody = new THREE.InstancedMesh(geoSeated.bodyGeo, matBody, seatedList.length);
-      for (let i = 0; i < seatedList.length; i++) {
-        const it = seatedList[i];
-        dummy.position.set(it.x, it.y, it.z);
-        dummy.rotation.set(0, it.yaw, 0);
-        dummy.scale.set(1, it.scY, 1);
-        dummy.updateMatrix();
-        mSeatedJersey.setMatrixAt(i, dummy.matrix);
-        mSeatedBody.setMatrixAt(i, dummy.matrix);
-        mSeatedJersey.setColorAt(i, cTmp.setHex(it.hex));
+    const setupCulledCrowd = (mesh, center, radius) => {
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.frustumCulled = true;
+      mesh.boundingSphere = new THREE.Sphere(center.clone(), radius);
+      group.add(mesh);
+      detailObjects.push(mesh);
+    };
+
+    for (let sIdx = 0; sIdx < gsStandData.length; sIdx++) {
+      const { gs, seated, cheer } = gsStandData[sIdx];
+      const bCenter = new THREE.Vector3(gs.gx, gs.y + 5.0, gs.gz);
+      const bRadius = Math.hypot(gsHalfD + 2.0, gs.L * 0.5 + 2.0, 7.0);
+
+      let mSeatedJersey = null;
+      let mSeatedBody = null;
+      if (seated.length > 0) {
+        mSeatedJersey = new THREE.InstancedMesh(geoSeated.jerseyGeo, matJersey, seated.length);
+        mSeatedBody = new THREE.InstancedMesh(geoSeated.bodyGeo, matBody, seated.length);
+        for (let i = 0; i < seated.length; i++) {
+          const it = seated[i];
+          dummy.position.set(it.x, it.y, it.z);
+          dummy.rotation.set(0, it.yaw, 0);
+          dummy.scale.set(1, it.scY, 1);
+          dummy.updateMatrix();
+          mSeatedJersey.setMatrixAt(i, dummy.matrix);
+          mSeatedBody.setMatrixAt(i, dummy.matrix);
+          mSeatedJersey.setColorAt(i, cTmp.setHex(it.hex));
+        }
+        mSeatedJersey.instanceMatrix.needsUpdate = true;
+        mSeatedBody.instanceMatrix.needsUpdate = true;
+        if (mSeatedJersey.instanceColor) mSeatedJersey.instanceColor.needsUpdate = true;
+        setupCulledCrowd(mSeatedJersey, bCenter, bRadius);
+        setupCulledCrowd(mSeatedBody, bCenter, bRadius);
       }
-      mSeatedJersey.instanceMatrix.needsUpdate = true;
-      mSeatedBody.instanceMatrix.needsUpdate = true;
-      if (mSeatedJersey.instanceColor) mSeatedJersey.instanceColor.needsUpdate = true;
-      group.add(mSeatedJersey, mSeatedBody);
-      detailObjects.push(mSeatedJersey, mSeatedBody);
-    } else {
-      geoSeated.jerseyGeo.dispose();
-      geoSeated.bodyGeo.dispose();
+
+      let mCheerJersey = null;
+      let mCheerBody = null;
+      if (cheer.length > 0) {
+        mCheerJersey = new THREE.InstancedMesh(geoCheer.jerseyGeo, matJersey, cheer.length);
+        mCheerBody = new THREE.InstancedMesh(geoCheer.bodyGeo, matBody, cheer.length);
+        for (let i = 0; i < cheer.length; i++) {
+          const it = cheer[i];
+          dummy.position.set(it.x, it.y, it.z);
+          dummy.rotation.set(0, it.yaw, 0);
+          dummy.scale.set(1, it.scY, 1);
+          dummy.updateMatrix();
+          mCheerJersey.setMatrixAt(i, dummy.matrix);
+          mCheerBody.setMatrixAt(i, dummy.matrix);
+          mCheerJersey.setColorAt(i, cTmp.setHex(it.hex));
+        }
+        mCheerJersey.instanceMatrix.needsUpdate = true;
+        mCheerBody.instanceMatrix.needsUpdate = true;
+        if (mCheerJersey.instanceColor) mCheerJersey.instanceColor.needsUpdate = true;
+        setupCulledCrowd(mCheerJersey, bCenter, bRadius);
+        setupCulledCrowd(mCheerBody, bCenter, bRadius);
+      }
+
+      crowdAnim.stands.push({
+        cx: gs.gx,
+        cz: gs.gz,
+        seatedJersey: mSeatedJersey,
+        seatedBody: mSeatedBody,
+        cheerJersey: mCheerJersey,
+        cheerBody: mCheerBody,
+        cheerList: cheer,
+      });
     }
 
-    if (cheerList.length > 0) {
-      const mCheerJersey = new THREE.InstancedMesh(geoCheer.jerseyGeo, matJersey, cheerList.length);
-      const mCheerBody = new THREE.InstancedMesh(geoCheer.bodyGeo, matBody, cheerList.length);
-      for (let i = 0; i < cheerList.length; i++) {
-        const it = cheerList[i];
-        dummy.position.set(it.x, it.y, it.z);
-        dummy.rotation.set(0, it.yaw, 0);
-        dummy.scale.set(1, it.scY, 1);
-        dummy.updateMatrix();
-        mCheerJersey.setMatrixAt(i, dummy.matrix);
-        mCheerBody.setMatrixAt(i, dummy.matrix);
-        mCheerJersey.setColorAt(i, cTmp.setHex(it.hex));
-      }
-      mCheerJersey.instanceMatrix.needsUpdate = true;
-      mCheerBody.instanceMatrix.needsUpdate = true;
-      if (mCheerJersey.instanceColor) mCheerJersey.instanceColor.needsUpdate = true;
-      group.add(mCheerJersey, mCheerBody);
-      detailObjects.push(mCheerJersey, mCheerBody);
-      crowdAnim.cheerJersey = mCheerJersey;
-      crowdAnim.cheerBody = mCheerBody;
-      crowdAnim.cheerList = cheerList;
-    } else {
-      geoCheer.jerseyGeo.dispose();
-      geoCheer.bodyGeo.dispose();
-    }
-
-    // Animated Waving Team Flags (1 InstancedMesh across all grandstands)
+    // Animated Waving Team Flags (1 shared InstancedMesh across all grandstands to save draw calls)
     if (flagBases.length > 0) {
       const flagGeo = new THREE.PlaneGeometry(1.15, 0.72);
       flagGeo.translate(0.58, 0.36, 0);
@@ -1228,6 +1305,8 @@ export function buildScenery(scene, track, assets, env) {
         new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, roughness: 0.6 }),
         flagBases.length
       );
+      flagMesh.castShadow = false;
+      flagMesh.receiveShadow = false;
       for (let i = 0; i < flagBases.length; i++) {
         const f = flagBases[i];
         dummy.position.set(f.x, f.y, f.z);
@@ -3169,6 +3248,8 @@ export function buildScenery(scene, track, assets, env) {
   function auditSceneryOverlaps() {
     let buildingHits = 0;
     let grandstandHits = 0;
+    let grandstandBackHits = 0;
+    let grandstandFacingHits = 0;
     let treeHits = 0;
     let buildingGrandstandHits = 0;
     let buildingBuildingHits = 0;
@@ -3185,7 +3266,16 @@ export function buildScenery(scene, track, assets, env) {
       }
     }
     for (let i = 0; i < placedBounds.grandstands.length; i++) {
-      if (obbOverlapsTrack(placedBounds.grandstands[i], track, 0.5)) grandstandHits++;
+      const g = placedBounds.grandstands[i];
+      if (obbOverlapsTrack(g, track, 0.5)) grandstandHits++;
+      if (!isGrandstandBackClear(g.x, g.z, g.faceYaw, g.gsHalfD, g.L, track, 20)) grandstandBackHits++;
+      const toX = g.trackPtX - g.x;
+      const toZ = g.trackPtZ - g.z;
+      const toLen = Math.hypot(toX, toZ) || 1;
+      const frontX = Math.cos(g.faceYaw);
+      const frontZ = -Math.sin(g.faceYaw);
+      const dot = (frontX * toX + frontZ * toZ) / toLen;
+      if (dot <= 0.7) grandstandFacingHits++;
     }
     for (let i = 0; i < placedBounds.landmarks.length; i++) {
       const lm = placedBounds.landmarks[i];
@@ -3205,6 +3295,8 @@ export function buildScenery(scene, track, assets, env) {
     return {
       buildingHits,
       grandstandHits,
+      grandstandBackHits,
+      grandstandFacingHits,
       treeHits,
       garageHit,
       buildingGrandstandHits,
@@ -3219,6 +3311,8 @@ export function buildScenery(scene, track, assets, env) {
       passed:
         buildingHits === 0 &&
         grandstandHits === 0 &&
+        grandstandBackHits === 0 &&
+        grandstandFacingHits === 0 &&
         treeHits === 0 &&
         garageHit === 0 &&
         buildingGrandstandHits === 0 &&
@@ -3241,6 +3335,7 @@ export function buildScenery(scene, track, assets, env) {
 
   function setQuality(quality) {
     const show = quality !== 'low';
+    detailEnabled = show;
     smokeCap = quality === 'low' ? 32 : quality === 'med' ? 64 : smokeMax;
     for (let i = 0; i < detailObjects.length; i++) {
       detailObjects[i].visible = show;
@@ -3272,7 +3367,7 @@ export function buildScenery(scene, track, assets, env) {
     });
   }
 
-  function updateAmbient(tSec) {
+  function updateAmbient(tSec, playerPos = null) {
     if (blimpGroup && blimpGroup.visible) {
       const ang = tSec * 0.045;
       blimpGroup.position.set(blimpCenter.x + Math.cos(ang) * 280, 82 + Math.sin(tSec * 0.4) * 3, blimpCenter.z + Math.sin(ang) * 280);
@@ -3281,11 +3376,42 @@ export function buildScenery(scene, track, assets, env) {
     if (ferrisWheelRotGroup) {
       ferrisWheelRotGroup.rotation.x = tSec * 0.14;
     }
-    // Animate cheering spectators (Mexican wave) & waving team flags at ~30Hz for smooth 60 FPS Safari
-    if (tSec - crowdAnim.lastUpdateSec >= 0.033) {
+    const hasPos = playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.z);
+    const px = hasPos ? playerPos.x : 0;
+    const pz = hasPos ? playerPos.z : 0;
+
+    // Distance-based visibility culling for spectators (saves draw calls & sub-pixel rasterization on iPhone XS)
+    if (hasPos && detailEnabled) {
+      const seatedD2 = 240 * 240;
+      const cheerD2 = 160 * 160;
+      for (let sIdx = 0; sIdx < crowdAnim.stands.length; sIdx++) {
+        const st = crowdAnim.stands[sIdx];
+        const dx = st.cx - px;
+        const dz = st.cz - pz;
+        const d2 = dx * dx + dz * dz;
+        const showSeated = d2 < seatedD2;
+        const showCheer = d2 < cheerD2;
+        if (st.seatedJersey) st.seatedJersey.visible = showSeated;
+        if (st.seatedBody) st.seatedBody.visible = showSeated;
+        if (st.cheerJersey) st.cheerJersey.visible = showCheer;
+        if (st.cheerBody) st.cheerBody.visible = showCheer;
+      }
+    }
+
+    // Animate cheering spectators (Mexican wave) & waving team flags at 20Hz within <120m of player car
+    if (tSec - crowdAnim.lastUpdateSec >= 0.05) {
       crowdAnim.lastUpdateSec = tSec;
-      if (crowdAnim.cheerJersey && crowdAnim.cheerJersey.visible && crowdAnim.cheerList.length > 0) {
-        const list = crowdAnim.cheerList;
+      const maxD2 = 120 * 120;
+
+      for (let sIdx = 0; sIdx < crowdAnim.stands.length; sIdx++) {
+        const st = crowdAnim.stands[sIdx];
+        if (!st.cheerJersey || !st.cheerJersey.visible || st.cheerList.length === 0) continue;
+        if (hasPos) {
+          const dx = st.cx - px;
+          const dz = st.cz - pz;
+          if (dx * dx + dz * dz >= maxD2) continue;
+        }
+        const list = st.cheerList;
         for (let i = 0; i < list.length; i++) {
           const it = list[i];
           const hop = Math.max(0, Math.sin(tSec * 2.8 - it.phase)) * 0.18;
@@ -3293,23 +3419,31 @@ export function buildScenery(scene, track, assets, env) {
           dummy.rotation.set(0, it.yaw + Math.sin(tSec * 2.0 + i) * 0.1, 0);
           dummy.scale.set(1, it.scY, 1);
           dummy.updateMatrix();
-          crowdAnim.cheerJersey.setMatrixAt(i, dummy.matrix);
-          if (crowdAnim.cheerBody) crowdAnim.cheerBody.setMatrixAt(i, dummy.matrix);
+          st.cheerJersey.setMatrixAt(i, dummy.matrix);
+          if (st.cheerBody) st.cheerBody.setMatrixAt(i, dummy.matrix);
         }
-        crowdAnim.cheerJersey.instanceMatrix.needsUpdate = true;
-        if (crowdAnim.cheerBody) crowdAnim.cheerBody.instanceMatrix.needsUpdate = true;
+        st.cheerJersey.instanceMatrix.needsUpdate = true;
+        if (st.cheerBody) st.cheerBody.instanceMatrix.needsUpdate = true;
       }
+
       if (crowdAnim.flagMesh && crowdAnim.flagMesh.visible && crowdAnim.flagBases.length > 0) {
         const flags = crowdAnim.flagBases;
+        let flagDirty = false;
         for (let i = 0; i < flags.length; i++) {
           const f = flags[i];
+          if (hasPos) {
+            const dx = f.cx - px;
+            const dz = f.cz - pz;
+            if (dx * dx + dz * dz >= maxD2) continue;
+          }
           dummy.position.set(f.x, f.y, f.z);
           dummy.rotation.set(0, f.yaw + Math.sin(tSec * 4.5 + f.phase) * 0.42, Math.cos(tSec * 3.2 + f.phase) * 0.12);
           dummy.scale.set(1, 1, 1);
           dummy.updateMatrix();
           crowdAnim.flagMesh.setMatrixAt(i, dummy.matrix);
+          flagDirty = true;
         }
-        crowdAnim.flagMesh.instanceMatrix.needsUpdate = true;
+        if (flagDirty) crowdAnim.flagMesh.instanceMatrix.needsUpdate = true;
       }
     }
   }

@@ -3006,3 +3006,50 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
     flex: 1;
   }
 }
+
+/* v16.1: Time Trial HUD Toolbar */
+#tt-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  margin-top: 2px;
+  pointer-events: auto;
+}
+.tt-btn {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.85);
+  color: #f8fafc;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 5px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.tt-btn:active {
+  transform: scale(0.96);
+}
+.tt-btn-share {
+  border-color: rgba(0, 229, 255, 0.55);
+  color: #67e8f9;
+  background: rgba(8, 51, 68, 0.85);
+}
+.tt-share-showroom {
+  border-color: rgba(0, 229, 255, 0.45) !important;
+  color: #67e8f9 !important;
+}
+#stage.force-landscape .tt-btn {
+  font-size: 9.5px;
+  padding: 3px 7px;
+}
+@media (max-height: 500px) {
+  .tt-btn {
+    font-size: 9.5px;
+    padding: 3px 7px;
+  }
+}
+

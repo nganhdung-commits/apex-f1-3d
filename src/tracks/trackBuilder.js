@@ -544,7 +544,29 @@ export function buildTrack(scene, assets, env, config) {
     pitBoxPt.distAlong = pitBoxDistAlong;
   }
 
+  const pitBounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+  const pitBoundPad = (pitRange.width || 11) * 0.5 + 20;
+  for (let i = 0; i < pitPoints.length; i++) {
+    const p = pitPoints[i];
+    if (p.x < pitBounds.minX) pitBounds.minX = p.x;
+    if (p.x > pitBounds.maxX) pitBounds.maxX = p.x;
+    if (p.z < pitBounds.minZ) pitBounds.minZ = p.z;
+    if (p.z > pitBounds.maxZ) pitBounds.maxZ = p.z;
+  }
+  if (pitPoints.length > 0) {
+    pitBounds.minX -= pitBoundPad;
+    pitBounds.maxX += pitBoundPad;
+    pitBounds.minZ -= pitBoundPad;
+    pitBounds.maxZ += pitBoundPad;
+  }
+
+  function isNearPitBounds(x, z) {
+    return x >= pitBounds.minX && x <= pitBounds.maxX && z >= pitBounds.minZ && z <= pitBounds.maxZ;
+  }
+
+  let pitSplineProjections = 0;
   function projectToPitSpline(wx, wz, out = {}) {
+    pitSplineProjections++;
     let bestIdx = 0;
     let bestD2 = Infinity;
     for (let i = 0; i < pitPoints.length; i++) {
@@ -582,6 +604,7 @@ export function buildTrack(scene, assets, env, config) {
   pitBoxDistAlong = projectToPitSpline(pitBoxPt.x, pitBoxPt.z, {}).distAlong;
   pitBoxPt.distAlong = pitBoxDistAlong;
   pitBoxPt.pitFrac = pitTotalLength > 0 ? pitBoxDistAlong / pitTotalLength : pitBoxPt.pitFrac;
+  pitSplineProjections = 0;
 
   const leftWallPts = buildClampedBoundary(points, rights, tangents, (i) => getLeftWallBound(i / samples), -1, true);
   const rightWallPts = buildClampedBoundary(points, rights, tangents, (i) => getRightWallBound(i / samples), 1, true);
@@ -1219,6 +1242,8 @@ export function buildTrack(scene, assets, env, config) {
   const drsBoardMat = new THREE.MeshBasicMaterial({ color: 0x00e676 });
   const drsPostMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
 
+  const drsPostMats = [];
+  const drsBoardMats = [];
   for (let i = 0; i < drsZones.length; i++) {
     const s = wrapNorm(drsZones[i].startS);
     const idx = Math.floor(s * samples) % samples;
@@ -1245,19 +1270,36 @@ export function buildTrack(scene, assets, env, config) {
     detLine.position.set(dp.x, dp.y + 0.1538, dp.z);
     group.add(detLine);
 
-    // Roadside DRS standing boards on both sides at startS
+    // Collect roadside DRS standing boards on both sides at startS
     for (const side of [-1, 1]) {
       if (side < 0 && isLeftWallCutAtIndex(idx)) continue;
       const lat = (side > 0 ? getRightWallBound(s) : getLeftWallBound(s)) + 0.65;
       const bx = p.x + r.x * side * lat;
       const bz = p.z + r.z * side * lat;
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.4, 0.16), drsPostMat);
-      post.position.set(bx, p.y + 1.2, bz);
-      const board = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.75, 0.18), drsBoardMat);
-      board.position.set(bx, p.y + 2.35, bz);
-      board.rotation.y = yaw;
-      group.add(post, board);
+      drsPostMats.push({ x: bx, y: p.y + 1.2, z: bz, yaw: 0 });
+      drsBoardMats.push({ x: bx, y: p.y + 2.35, z: bz, yaw });
     }
+  }
+  if (drsPostMats.length > 0) {
+    const tmpObj = new THREE.Object3D();
+    const postInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 2.4, 0.16), drsPostMat, drsPostMats.length);
+    const boardInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.5, 0.75, 0.18), drsBoardMat, drsBoardMats.length);
+    for (let i = 0; i < drsPostMats.length; i++) {
+      const pm = drsPostMats[i];
+      tmpObj.position.set(pm.x, pm.y, pm.z);
+      tmpObj.rotation.set(0, pm.yaw, 0);
+      tmpObj.updateMatrix();
+      postInst.setMatrixAt(i, tmpObj.matrix);
+
+      const bm = drsBoardMats[i];
+      tmpObj.position.set(bm.x, bm.y, bm.z);
+      tmpObj.rotation.set(0, bm.yaw, 0);
+      tmpObj.updateMatrix();
+      boardInst.setMatrixAt(i, tmpObj.matrix);
+    }
+    postInst.instanceMatrix.needsUpdate = true;
+    boardInst.instanceMatrix.needsUpdate = true;
+    group.add(postInst, boardInst);
   }
 
   // 3D Dynamic Racing Line
@@ -1444,6 +1486,9 @@ export function buildTrack(scene, assets, env, config) {
     getPointAtNorm,
     projectToTrack,
     projectToPitSpline,
+    isNearPitBounds,
+    getPitSplineProjections: () => pitSplineProjections,
+    resetPitSplineProjections: () => { pitSplineProjections = 0; },
     auditWallFolds,
     updateRacingLine,
     dispose,

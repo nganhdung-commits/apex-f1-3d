@@ -770,10 +770,11 @@ export function stepCarPhysics(car, dt, ctx) {
 
   // Wall & Pit divider collisions
   if (track.hasCustomPitSpline) {
-    const pitP = track.projectToPitSpline(car.x, car.z, projPit);
     const pHalfW = (track.pitRange.width || 11) * 0.5;
     const inGate = track.isInPitEntryGate(projCenter.sNorm) || track.isInPitExitGate(projCenter.sNorm);
-    if (car.inPitLane || (inGate && pitP.dist <= pHalfW + 3 && projCenter.lateral < -hw + 0.5)) {
+    const checkPit = car.inPitLane || inGate || (track.isNearPitBounds ? track.isNearPitBounds(car.x, car.z) : true);
+    const pitP = checkPit ? track.projectToPitSpline(car.x, car.z, projPit) : null;
+    if (pitP && (car.inPitLane || (inGate && pitP.dist <= pHalfW + 3 && projCenter.lateral < -hw + 0.5))) {
       car.y = pitP.y + 0.155;
       const bound = pHalfW - 0.95;
       if (Math.abs(pitP.lateral) > bound) {
@@ -880,6 +881,6 @@ export function stepCarPhysics(car, dt, ctx) {
       inPitLane: !!car.inPitLane,
     });
   }
-  rules.updateLapAndProgress(car, dt, state, ctx.onBanner, ctx.onRaceFinish, audio);
+  rules.updateLapAndProgress(car, dt, state, ctx.onBanner, ctx.onRaceFinish, audio, ctx.onLapComplete);
   sanitizeCarState(car, track, diag);
 }

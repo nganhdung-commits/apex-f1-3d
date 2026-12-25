@@ -1,8 +1,114 @@
+import { TEAMS, TRACKS, getTeamById } from '../config/constants.js';
+import { formatLapTime } from '../race/raceRules.js';
+
 export function createMenuUi(settings, callbacks) {
   const menuOverlay = document.getElementById('menu-overlay');
   const resultsOverlay = document.getElementById('results-overlay');
   const assetStatusEl = document.getElementById('asset-status');
   const btnResume = document.getElementById('btn-resume');
+
+  // Showroom Hub tabs
+  const shTabs = Array.from(document.querySelectorAll('.sh-tab[data-sh-tab]'));
+  const shPanels = Array.from(document.querySelectorAll('.sh-tab-panel[data-sh-panel]'));
+  let activeTab = 'race';
+
+  function setActiveTab(tab) {
+    const valid = ['race', 'garage', 'settings'].includes(tab) ? tab : 'race';
+    activeTab = valid;
+    shTabs.forEach((btn) => btn.classList.toggle('active', btn.dataset.shTab === valid));
+    shPanels.forEach((panel) => panel.classList.toggle('active', panel.dataset.shPanel === valid));
+    const scrollBox = document.querySelector('.sh-dock-scroll');
+    if (scrollBox) scrollBox.scrollTop = 0;
+  }
+
+  shTabs.forEach((btn) => {
+    btn.addEventListener('click', () => setActiveTab(btn.dataset.shTab));
+  });
+
+  // Dynamic 12-team Garage Grid
+  const teamGridEl = document.getElementById('garage-team-grid');
+  const teamCardMap = new Map();
+  if (teamGridEl) {
+    teamGridEl.innerHTML = '';
+    for (const team of TEAMS) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'garage-team-card';
+      card.dataset.teamId = team.id;
+      const pacePct = Math.max(70, Math.min(100, Math.round(80 + (team.skill - 0.95) * 300)));
+      const num = team.livery?.num || '01';
+      card.innerHTML =
+        `<span class="gt-bar" style="background:${team.css}"></span>` +
+        `<span class="gt-info">` +
+        `<span class="gt-name">${team.name}</span>` +
+        `<span class="gt-meta">#${num} • ${team.livery?.code || team.driver}</span>` +
+        `<span class="gt-pace"><span class="gt-pace-fill" style="width:${pacePct}%;background:${team.css}"></span></span>` +
+        `</span>`;
+      card.addEventListener('click', () => {
+        callbacks.onSelectTeam?.(team.id);
+      });
+      teamGridEl.appendChild(card);
+      teamCardMap.set(team.id, card);
+    }
+  }
+
+  // Profile inputs in Garage
+  const nameInput = document.getElementById('sh-driver-name');
+  const codeInput = document.getElementById('sh-driver-code');
+  const numInput = document.getElementById('sh-driver-num');
+
+  nameInput?.addEventListener('change', () => {
+    const val = (nameInput.value || '').trim().slice(0, 14) || 'YOU';
+    nameInput.value = val;
+    callbacks.onProfileChange?.({ driverName: val });
+  });
+  codeInput?.addEventListener('change', () => {
+    const val = (codeInput.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3) || 'YOU';
+    codeInput.value = val;
+    callbacks.onProfileChange?.({ driverCode: val });
+  });
+  numInput?.addEventListener('change', () => {
+    const raw = (numInput.value || '').replace(/[^0-9]/g, '').slice(0, 2);
+    const val = (raw || '01').padStart(2, '0');
+    numInput.value = val;
+    callbacks.onProfileChange?.({ driverNumber: val });
+  });
+
+  // Save Backup Export / Import
+  const backupMsgEl = document.getElementById('sh-backup-msg');
+  function showBackupMsg(text, ok = true) {
+    if (!backupMsgEl) return;
+    backupMsgEl.textContent = text;
+    backupMsgEl.style.color = ok ? '#4ade80' : '#f87171';
+    backupMsgEl.style.display = 'block';
+    clearTimeout(backupMsgEl._tid);
+    backupMsgEl._tid = setTimeout(() => {
+      backupMsgEl.style.display = 'none';
+    }, 3500);
+  }
+
+  document.getElementById('btn-save-export')?.addEventListener('click', async () => {
+    const code = callbacks.onExportSave?.();
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      showBackupMsg('Đã sao chép mã sao lưu vào bộ nhớ tạm!', true);
+    } catch {
+      window.prompt('Sao chép mã lưu trữ của bạn:', code);
+      showBackupMsg('Đã xuất mã sao lưu.', true);
+    }
+  });
+
+  document.getElementById('btn-save-import')?.addEventListener('click', () => {
+    const code = window.prompt('Dán mã sao lưu (bắt đầu bằng APEX16:):');
+    if (!code) return;
+    const res = callbacks.onImportSave?.(code);
+    if (res?.ok) {
+      showBackupMsg('Đã khôi phục dữ liệu thành công!', true);
+    } else {
+      showBackupMsg(res?.error || 'Mã sao lưu không hợp lệ.', false);
+    }
+  });
 
   const bindChipGroup = (containerId, dataKey, onSelect) => {
     const el = document.getElementById(containerId);
@@ -19,6 +125,7 @@ export function createMenuUi(settings, callbacks) {
 
   bindChipGroup('track-chips', 'track', (val) => {
     settings.trackId = val;
+    callbacks.onSettingChanged?.('trackId', val);
     callbacks.onTrackChange?.(val);
   });
   bindChipGroup('laps-chips', 'laps', (val) => {
@@ -43,10 +150,12 @@ export function createMenuUi(settings, callbacks) {
   });
   bindChipGroup('quality-chips', 'quality', (val) => {
     settings.quality = val;
+    callbacks.onSettingChanged?.('quality', val);
     callbacks.onQualityChange?.(val);
   });
   bindChipGroup('theme-chips', 'theme', (val) => {
     settings.theme = val;
+    callbacks.onSettingChanged?.('theme', val);
     callbacks.onThemeChange?.(val);
   });
 
@@ -75,6 +184,7 @@ export function createMenuUi(settings, callbacks) {
       }
     }
     syncControlModeUi(val);
+    callbacks.onSettingChanged?.('controlMode', val);
   });
 
   const btnShiftUp = document.getElementById('btn-shift-up');
@@ -89,13 +199,18 @@ export function createMenuUi(settings, callbacks) {
     });
     callbacks.onGearboxChange?.(settings.gearbox);
   }
-  bindChipGroup('gearbox-chips', 'gearbox', (val) => syncGearboxUi(val));
+  bindChipGroup('gearbox-chips', 'gearbox', (val) => {
+    syncGearboxUi(val);
+    callbacks.onSettingChanged?.('gearbox', settings.gearbox);
+  });
 
   bindChipGroup('engine-chips', 'engine', (val) => {
     settings.enginePreset = val === 'v10' ? 'v10' : 'v6';
+    callbacks.onSettingChanged?.('enginePreset', settings.enginePreset);
     callbacks.onEnginePresetChange?.(settings.enginePreset);
   });
 
+  const toggleSyncFns = [];
   const bindToggle = (btnId, key, onChange) => {
     const btn = document.getElementById(btnId);
     if (!btn) return;
@@ -104,9 +219,11 @@ export function createMenuUi(settings, callbacks) {
       btn.textContent = settings[key] ? 'BẬT' : 'TẮT';
     };
     sync();
+    toggleSyncFns.push(sync);
     btn.addEventListener('click', () => {
       settings[key] = !settings[key];
       sync();
+      callbacks.onSettingChanged?.(key, settings[key]);
       onChange?.(settings[key]);
     });
   };
@@ -185,14 +302,12 @@ export function createMenuUi(settings, callbacks) {
   btnCtrl?.addEventListener('pointerdown', (ev) => {
     const prevMode = settings.controlMode || 'slider';
     const next = ctrlModes[(ctrlModes.indexOf(prevMode) + 1) % ctrlModes.length];
-    if (next === 'gyro' && needsIosGyroPrompt()) {
-      // Let click event trigger iOS permission prompt inside a user click gesture
-      return;
-    }
+    if (next === 'gyro' && needsIosGyroPrompt()) return;
     ev.preventDefault();
     ev.stopPropagation();
     lastCtrlSwitchMs = performance.now();
     syncControlModeUi(next);
+    callbacks.onSettingChanged?.('controlMode', next);
   });
 
   btnCtrl?.addEventListener('click', async (ev) => {
@@ -210,6 +325,7 @@ export function createMenuUi(settings, callbacks) {
     }
     lastCtrlSwitchMs = performance.now();
     syncControlModeUi(next);
+    callbacks.onSettingChanged?.('controlMode', next);
   });
 
   document.getElementById('btn-gyro-cal')?.addEventListener('pointerdown', (ev) => {
@@ -287,7 +403,7 @@ export function createMenuUi(settings, callbacks) {
     const canvas = document.getElementById('menu-track-preview');
     const meta = document.getElementById('menu-track-meta');
     if (meta && track) {
-      meta.textContent = `${track.shortName || track.name} • ${(track.totalLength / 1000).toFixed(1)} km • ${track.type === 'street' ? 'Street' : 'Circuit'}`;
+      meta.textContent = `${track.name} • ${(track.totalLength / 1000).toFixed(2)} km • ${track.type === 'street' ? 'Đường phố' : 'Trường đua'}`;
     }
     if (!canvas || !track || !track.points || track.points.length < 4) return;
     const ctx = canvas.getContext('2d');
@@ -315,7 +431,6 @@ export function createMenuUi(settings, callbacks) {
     ctx.closePath();
     ctx.stroke();
 
-    // Start/finish marker
     ctx.fillStyle = '#ef4444';
     ctx.beginPath();
     ctx.arc(pts[0].x * sc + ox, pts[0].z * sc + oz, 3.5, 0, Math.PI * 2);
@@ -334,6 +449,80 @@ export function createMenuUi(settings, callbacks) {
     document.querySelectorAll('#engine-chips .chip').forEach((c) => c.classList.toggle('active', c.dataset.engine === preset));
   }
 
+  function syncAllSettingsUi(cfg, profile) {
+    syncTrackUi(cfg.trackId);
+    syncLapsUi(cfg.totalLaps);
+    document.querySelectorAll('#compound-chips .chip').forEach((c) => c.classList.toggle('active', c.dataset.compound === cfg.compound));
+    document.querySelectorAll('#session-chips .chip').forEach((c) => c.classList.toggle('active', c.dataset.session === cfg.sessionMode));
+    document.querySelectorAll('#grid-chips .chip').forEach((c) => c.classList.toggle('active', Number(c.dataset.cars) === Number(cfg.carCount)));
+    document.querySelectorAll('#diff-chips .chip').forEach((c) => c.classList.toggle('active', c.dataset.diff === cfg.aiDifficulty));
+    document.querySelectorAll('#quality-chips .chip').forEach((c) => c.classList.toggle('active', c.dataset.quality === cfg.quality));
+    syncThemeUi(cfg.theme);
+    if (btnCtrl) btnCtrl.textContent = ctrlLabels[cfg.controlMode] || 'TRƯỢT';
+    if (ctrlChips) ctrlChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c.dataset.ctrl === cfg.controlMode));
+    const showShift = cfg.gearbox === 'manual';
+    if (btnShiftUp) btnShiftUp.style.display = showShift ? 'inline-flex' : 'none';
+    if (btnShiftDown) btnShiftDown.style.display = showShift ? 'inline-flex' : 'none';
+    document.getElementById('gearbox-chips')?.querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c.dataset.gearbox === cfg.gearbox));
+    syncEnginePresetUi(cfg.enginePreset);
+    toggleSyncFns.forEach((fn) => fn());
+    if (profile) syncProfileInputs(profile);
+  }
+
+  function syncProfileInputs(profile) {
+    if (nameInput && document.activeElement !== nameInput) nameInput.value = profile.driverName || 'YOU';
+    if (codeInput && document.activeElement !== codeInput) codeInput.value = profile.driverCode || 'YOU';
+    if (numInput && document.activeElement !== numInput) numInput.value = profile.driverNumber || '01';
+    teamCardMap.forEach((el, tid) => el.classList.toggle('active', tid === profile.teamId));
+  }
+
+  function syncShowroomInfo(track, profile, trackRecord, stats, allRecords = {}) {
+    const team = getTeamById(profile?.teamId);
+    const barEl = document.getElementById('sh-team-bar');
+    const nameEl = document.getElementById('sh-team-name');
+    const badgeEl = document.getElementById('sh-driver-badge');
+    const pbEl = document.getElementById('sh-track-pb');
+    const secEl = document.getElementById('sh-track-sectors');
+    const statsEl = document.getElementById('sh-career-stats');
+    const recListEl = document.getElementById('garage-records-list');
+
+    if (barEl) barEl.style.background = team.css;
+    if (nameEl) nameEl.textContent = team.name;
+    if (badgeEl) badgeEl.textContent = `#${profile?.driverNumber || team.livery?.num || '01'} • ${profile?.driverName || 'YOU'}`;
+
+    if (pbEl) {
+      pbEl.textContent = trackRecord?.bestLapSec > 0 ? formatLapTime(trackRecord.bestLapSec) : 'CHƯA CÓ PB';
+    }
+    if (secEl) {
+      const secs = trackRecord?.bestSectors || [0, 0, 0];
+      secEl.innerHTML = secs
+        .map((v, i) => `<span>S${i + 1} ${v > 0 ? v.toFixed(1) + 's' : '--.-'}</span>`)
+        .join('');
+    }
+    if (statsEl && stats) {
+      statsEl.textContent = `${stats.wins || 0} THẮNG • ${stats.podiums || 0} PODIUM • ${Math.round(stats.totalKm || 0)} KM`;
+    }
+
+    if (recListEl) {
+      recListEl.innerHTML = Object.keys(TRACKS)
+        .map((tid) => {
+          const tCfg = TRACKS[tid];
+          const rec = allRecords[tid];
+          const pbStr = rec?.bestLapSec > 0 ? formatLapTime(rec.bestLapSec) : '--:--.---';
+          const tTeam = rec?.teamId ? getTeamById(rec.teamId) : null;
+          return (
+            `<div class="gr-row">` +
+            `<span class="gr-track">${tCfg.shortName || tCfg.name}</span>` +
+            `<span class="gr-pb">${pbStr}${tTeam ? ` <em>${tTeam.livery?.code || ''}</em>` : ''}</span>` +
+            `</div>`
+          );
+        })
+        .join('');
+    }
+
+    if (profile) syncProfileInputs(profile);
+  }
+
   function hideOverlays() {
     if (menuOverlay) menuOverlay.style.display = 'none';
     const hud = document.getElementById('hud');
@@ -342,7 +531,7 @@ export function createMenuUi(settings, callbacks) {
   }
 
   function showMenu(canResume = false) {
-    if (btnResume) btnResume.style.display = canResume ? 'inline-block' : 'none';
+    if (btnResume) btnResume.style.display = canResume ? 'inline-flex' : 'none';
     if (menuOverlay) menuOverlay.style.display = 'flex';
   }
 
@@ -352,7 +541,7 @@ export function createMenuUi(settings, callbacks) {
       assetStatusEl.textContent = `Assets Loaded: ${loaded.join(', ')}`;
       assetStatusEl.style.color = '#00e676';
     } else {
-      assetStatusEl.textContent = 'Assets: Procedural PBR Ready (v15.2 Modular + P2P)';
+      assetStatusEl.textContent = 'Assets: Procedural PBR Ready (v16.0)';
     }
   }
 
@@ -363,6 +552,8 @@ export function createMenuUi(settings, callbacks) {
   return {
     hideOverlays,
     showMenu,
+    setActiveTab,
+    getActiveTab: () => activeTab,
     setAssetStatus,
     syncBotButton,
     syncCamLabel,
@@ -373,5 +564,8 @@ export function createMenuUi(settings, callbacks) {
     syncTrackPreview,
     syncLapsUi,
     syncThemeUi,
+    syncAllSettingsUi,
+    syncShowroomInfo,
+    syncProfileInputs,
   };
 }

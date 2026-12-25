@@ -98,12 +98,43 @@ export function createHudUi() {
     }
   }
 
+  // Pooled Timing Tower DOM rows (zero innerHTML churn per frame)
+  const MAX_TOWER_ROWS = 8;
+  const ttRowPool = [];
+  if (els.ttRows) {
+    els.ttRows.innerHTML = '';
+    for (let i = 0; i < MAX_TOWER_ROWS; i++) {
+      const row = document.createElement('div');
+      row.className = 'tt-row';
+      row.style.display = 'none';
+      const posEl = document.createElement('span');
+      posEl.className = 'tt-pos';
+      const barEl = document.createElement('span');
+      barEl.className = 'tt-bar';
+      const drvEl = document.createElement('span');
+      drvEl.className = 'tt-drv';
+      const badgeEl = document.createElement('span');
+      badgeEl.className = 'tt-badge';
+      badgeEl.style.display = 'none';
+      const dotEl = document.createElement('span');
+      dotEl.className = 'tt-dot';
+      const gapEl = document.createElement('span');
+      gapEl.className = 'tt-gap';
+      row.append(posEl, barEl, drvEl, badgeEl, dotEl, gapEl);
+      els.ttRows.appendChild(row);
+      ttRowPool.push({ row, posEl, barEl, drvEl, badgeEl, dotEl, gapEl });
+    }
+  }
+
   let bannerTimer = 0;
   let lastHudMs = 0;
   let lastQualiMs = 0;
   let lastTowerMs = 0;
   let lastRadarMs = 0;
   let prevDrsAvail = false;
+  let lastSpeedLineOp = -1;
+  let lastLitCount = -1;
+  let lastDashDriver = '';
 
   function showBanner(text, duration = 2.2, color = '#ffffff') {
     if (!els.banner) return;
@@ -141,7 +172,10 @@ export function createHudUi() {
       const highSpd = !car.inReverse && kmh > 280 ? (kmh - 280) / 140 : 0;
       const boostBoost = !car.inReverse && kmh > 140 && (car.drsActive || car.ersActive) ? 0.22 : 0;
       const op = Math.min(0.48, highSpd + boostBoost);
-      els.speedLines.style.opacity = op.toFixed(2);
+      if (Math.abs(op - lastSpeedLineOp) >= 0.01) {
+        lastSpeedLineOp = op;
+        els.speedLines.style.opacity = op.toFixed(2);
+      }
     }
 
     const totalPenalty = car.timePenalty + (car.controllerType === 'local' ? raceState.jumpStartPenalty : 0);
@@ -205,8 +239,17 @@ export function createHudUi() {
     if (els.lapTime) els.lapTime.textContent = formatLapTime(car.lapTime);
     if (els.bestLap) els.bestLap.textContent = `BEST ${formatLapTime(car.bestLap)}`;
 
+    if (els.dashDriver) {
+      const lbl = `${car.driverNumber || car.team?.livery?.num || '01'} ${car.driverCode || car.team?.livery?.code || 'APEX'}`;
+      if (lbl !== lastDashDriver) {
+        lastDashDriver = lbl;
+        els.dashDriver.textContent = lbl;
+      }
+    }
+
     if (els.delta) {
-      if (car.bestLap > 0) {
+      const hasRef = car.refBestLap > 0 || car.bestLap > 0;
+      if (hasRef) {
         const sign = car.lapDelta >= 0 ? '+' : '';
         els.delta.textContent = `Δ ${sign}${car.lapDelta.toFixed(2)}s`;
         els.delta.style.color = car.lapDelta <= 0 ? '#00e676' : '#ff5252';
@@ -251,13 +294,14 @@ export function createHudUi() {
 
     const rpmFrac = Math.max(0, Math.min(1, (car.rpm - 5500) / 9000));
     const litCount = Math.round(rpmFrac * leds.length);
-    for (let i = 0; i < leds.length; i++) {
-      if (i < litCount) {
-        leds[i].style.background = i < 5 ? '#00e676' : i < 10 ? '#ff3b30' : '#38bdf8';
-        leds[i].style.boxShadow = '0 0 6px currentColor';
-      } else {
-        leds[i].style.background = 'rgba(255,255,255,0.12)';
-        leds[i].style.boxShadow = 'none';
+    if (litCount !== lastLitCount) {
+      lastLitCount = litCount;
+      for (let i = 0; i < leds.length; i++) {
+        if (i < litCount) {
+          leds[i].className = i < 5 ? 'rpm-led lit-g' : i < 10 ? 'rpm-led lit-r' : 'rpm-led lit-b';
+        } else {
+          leds[i].className = 'rpm-led';
+        }
       }
     }
 
@@ -373,27 +417,42 @@ export function createHudUi() {
       }
     }
 
-    if (towerVisible && els.ttRows && nowMs - lastTowerMs > 250) {
+    if (towerVisible && ttRowPool.length > 0 && nowMs - lastTowerMs > 250) {
       lastTowerMs = nowMs;
       const leaderProg = standings[0]?.progress || 0;
       const maxRows = window.innerWidth >= 1024 ? 5 : 8;
-      const count = Math.min(maxRows, standings.length);
-      let html = '';
-      for (let i = 0; i < count; i++) {
+      const count = Math.min(maxRows, standings.length, ttRowPool.length);
+      for (let i = 0; i < ttRowPool.length; i++) {
+        const slot = ttRowPool[i];
+        if (i >= count) {
+          slot.row.style.display = 'none';
+          continue;
+        }
         const c = standings[i];
         const compCol = (CAR_SPEC.compounds[c.compound] || CAR_SPEC.compounds.soft).color;
         const gapSec =
           i === 0
             ? 'LDR'
             : `+${(((leaderProg - c.progress) * track.totalLength) / Math.max(45, Math.abs(c.speed))).toFixed(1)}s`;
-        const badge = c.inPitLane || c.pitState !== 'none'
-          ? '<span class="tt-badge pit">PIT</span>'
-          : c.drsActive
-          ? '<span class="tt-badge drs">DRS</span>'
-          : '';
-        html += `<div class="tt-row${c.controllerType === 'local' ? ' me' : ''}"><span class="tt-pos">${i + 1}</span><span class="tt-bar" style="background:${c.team.css || '#94a3b8'}"></span><span class="tt-drv">${c.team.driver}</span>${badge}<span class="tt-dot" style="background:${compCol}"></span><span class="tt-gap">${gapSec}</span></div>`;
+        slot.row.style.display = 'flex';
+        slot.row.className = c.controllerType === 'local' ? 'tt-row me' : 'tt-row';
+        slot.posEl.textContent = String(i + 1);
+        slot.barEl.style.background = c.team.css || '#94a3b8';
+        slot.drvEl.textContent = c.controllerType === 'local' ? (c.driverCode || c.team.driver) : c.team.driver;
+        if (c.inPitLane || c.pitState !== 'none') {
+          slot.badgeEl.style.display = 'inline-block';
+          slot.badgeEl.className = 'tt-badge pit';
+          slot.badgeEl.textContent = 'PIT';
+        } else if (c.drsActive) {
+          slot.badgeEl.style.display = 'inline-block';
+          slot.badgeEl.className = 'tt-badge drs';
+          slot.badgeEl.textContent = 'DRS';
+        } else {
+          slot.badgeEl.style.display = 'none';
+        }
+        slot.dotEl.style.background = compCol;
+        slot.gapEl.textContent = gapSec;
       }
-      els.ttRows.innerHTML = html;
     }
 
     if (els.qualiBoard) {

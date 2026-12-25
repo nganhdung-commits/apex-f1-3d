@@ -1,5 +1,5 @@
-import { TEAMS, metersToNorm } from '../config/constants.js';
-import { formatLapTime } from './raceRules.js';
+import { TEAMS, getTeamById, metersToNorm } from '../config/constants.js';
+import { formatLapTime, DELTA_BINS } from './raceRules.js';
 
 export function createCarState(index, team, controllerType = 'ai', playerId = null) {
   const isPlayer = controllerType === 'local';
@@ -103,6 +103,8 @@ export function createCarState(index, team, controllerType = 'ai', playerId = nu
     pitSpeedPenalized: false,
     forcePit: false,
     driverName: team.driver,
+    driverCode: team.livery?.code || team.driver,
+    driverNumber: team.livery?.num || String(index + 1).padStart(2, '0'),
     isRemoteHuman: false,
     showNameTag: false,
     lastNetRxMs: 0,
@@ -121,7 +123,12 @@ export function createCarState(index, team, controllerType = 'ai', playerId = nu
     lapTime: 0,
     lastLapTime: 0,
     bestLap: 0,
+    refBestLap: 0,
     lapDelta: 0,
+    curLapSplits: new Float32Array(DELTA_BINS),
+    bestLapSplits: new Float32Array(DELTA_BINS),
+    refBestSplits: new Float32Array(DELTA_BINS),
+    lastSplitBin: -1,
     sectorStartTime: 0,
     sectorTimes: [0, 0, 0],
     bestSectorTimes: [0, 0, 0],
@@ -192,7 +199,44 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
     }
   }
 
-  function resetGrid(settings, customOrder = null) {
+  function applyPlayerTeam(teamId, profile = {}) {
+    const targetTeam = getTeamById(teamId);
+    const localCar = cars[0];
+    const prevTeam = localCar.team;
+    const swapIdx = cars.findIndex((c, idx) => idx > 0 && c.team?.id === targetTeam.id);
+
+    localCar.team = targetTeam;
+    localCar.driverName = profile.driverName || 'YOU';
+    localCar.driverCode = profile.driverCode || targetTeam.livery?.code || 'YOU';
+    localCar.driverNumber = profile.driverNumber || targetTeam.livery?.num || '01';
+    localCar.applyTeamLivery?.(targetTeam, { num: localCar.driverNumber, code: localCar.driverCode });
+
+    if (swapIdx > 0) {
+      const otherCar = cars[swapIdx];
+      const replacementTeam = prevTeam.id === targetTeam.id ? getTeamById('apex') : prevTeam;
+      otherCar.team = replacementTeam;
+      otherCar.skill = replacementTeam.skill;
+      otherCar.driverName = replacementTeam.driver;
+      otherCar.driverCode = replacementTeam.livery?.code || replacementTeam.driver;
+      otherCar.driverNumber = replacementTeam.livery?.num || String(swapIdx + 1).padStart(2, '0');
+      otherCar.applyTeamLivery?.(replacementTeam);
+    }
+  }
+
+  function restoreDefaultTeams() {
+    for (let i = 0; i < cars.length; i++) {
+      const t = TEAMS[i];
+      const c = cars[i];
+      c.team = t;
+      c.skill = c.controllerType === 'local' ? 1.01 : t.skill;
+      c.driverName = t.driver;
+      c.driverCode = t.livery?.code || t.driver;
+      c.driverNumber = t.livery?.num || String(i + 1).padStart(2, '0');
+      c.applyTeamLivery?.(t);
+    }
+  }
+
+  function resetGrid(settings, customOrder = null, savedTrackRecord = null) {
     state.sessionMode = settings.sessionMode;
     state.totalLaps = settings.sessionMode === 'quali' ? 2 : Number(settings.totalLaps) || track.totalLaps || 5;
     const minCars = settings.isOnlineRace ? 1 : 8;
@@ -277,6 +321,15 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
       car.roll = 0;
       car.suspensionBump = 0;
       car.inReverse = false;
+      car.inThrottle = 0;
+      car.inBrake = 0;
+      car.inSteer = 0;
+      car.aiAvoid = 0;
+      car.aiState = 'CRUISE';
+      car.aiCommitTimer = 0;
+      car.aiCommitSide = 0;
+      car.aiCommitAmp = 0;
+      car.aiTargetId = -1;
       car.aiReversing = false;
       car.stuckTimer = 0;
       car.stuckReverseTimer = 0;
@@ -349,6 +402,16 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
       car.lastLapTime = 0;
       car.bestLap = 0;
       car.lapDelta = 0;
+      car.lastSplitBin = -1;
+      car.curLapSplits.fill(0);
+      car.bestLapSplits.fill(0);
+      if (car.controllerType === 'local' && savedTrackRecord?.bestLapSec > 0 && savedTrackRecord.bestSplits?.length === DELTA_BINS) {
+        car.refBestLap = savedTrackRecord.bestLapSec;
+        car.refBestSplits.set(savedTrackRecord.bestSplits);
+      } else {
+        car.refBestLap = 0;
+        car.refBestSplits.fill(0);
+      }
       car.sectorStartTime = 0;
       car.sectorTimes = [0, 0, 0];
       car.bestSectorTimes = [0, 0, 0];
@@ -585,6 +648,8 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
     sortedStandings,
     state,
     setTrackRef,
+    applyPlayerTeam,
+    restoreDefaultTeams,
     resetGrid,
     startMainRaceFromQuali,
     stepCountdown,

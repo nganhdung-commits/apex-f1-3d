@@ -1207,7 +1207,6 @@ export function buildScenery(scene, track, assets, env) {
         new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.93, metalness: 0 }),
         trees.length
       );
-      crownMesh.castShadow = true;
       const foliagePalette = [0x2d4a26, 0x3b5c2d, 0x46632f, 0x314e2e, 0x526b32];
       const fColor = new THREE.Color();
       trees.forEach((tr, i) => {
@@ -1279,14 +1278,25 @@ export function buildScenery(scene, track, assets, env) {
   const gantryMat = new THREE.MeshStandardMaterial({ color: 0x262d3d, roughness: 0.42, metalness: 0.78 });
   const trussMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.38, metalness: 0.82 });
   const spanW = baseHalfW * 2 + 4.8;
-  const postL = new THREE.Mesh(new THREE.BoxGeometry(0.95, 7.6, 0.95), gantryMat);
-  postL.position.set(-baseHalfW - 1.6, 3.8, 0);
-  const postR = new THREE.Mesh(new THREE.BoxGeometry(0.95, 7.6, 0.95), gantryMat);
-  postR.position.set(baseHalfW + 1.6, 3.8, 0);
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.85, 1.05), gantryMat);
-  beam.position.set(0, 6.75, 0);
-  const upperBeam = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.24, 1.12), trussMat);
-  upperBeam.position.set(0, 7.75, 0);
+  const gStaticParts = [];
+  const postLGeo = new THREE.BoxGeometry(0.95, 7.6, 0.95);
+  postLGeo.translate(-baseHalfW - 1.6, 3.8, 0);
+  gStaticParts.push(postLGeo);
+  const postRGeo = new THREE.BoxGeometry(0.95, 7.6, 0.95);
+  postRGeo.translate(baseHalfW + 1.6, 3.8, 0);
+  gStaticParts.push(postRGeo);
+  const beamGeo = new THREE.BoxGeometry(spanW, 0.85, 1.05);
+  beamGeo.translate(0, 6.75, 0);
+  gStaticParts.push(beamGeo);
+  for (let i = 0; i < 5; i++) {
+    const podGeo = new THREE.BoxGeometry(0.82, 0.82, 0.4);
+    podGeo.translate((i - 2) * 1.45, 5.65, 0.2);
+    gStaticParts.push(podGeo);
+  }
+  const gStaticGeo = mergeGeometries(gStaticParts, false);
+  gStaticParts.forEach((p) => p.dispose());
+  gantry.add(new THREE.Mesh(gStaticGeo, gantryMat));
+
   const glassStrip = new THREE.Mesh(
     new THREE.BoxGeometry(spanW - 1.2, 0.52, 1.14),
     new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.12, metalness: 0.88, envMapIntensity: 1.3 })
@@ -1305,10 +1315,13 @@ export function buildScenery(scene, track, assets, env) {
     })
   );
   gantryLed.position.set(0, 6.72, 0.58);
-  gantry.add(postL, postR, beam, upperBeam, glassStrip, redStrip, gantryLed);
+  gantry.add(glassStrip, redStrip, gantryLed);
 
-  // Thin steel truss diagonals (1 merged mesh)
+  // Upper beam + thin steel truss diagonals (1 merged mesh)
   const trussParts = [];
+  const upperBeamGeo = new THREE.BoxGeometry(spanW, 0.24, 1.12);
+  upperBeamGeo.translate(0, 7.75, 0);
+  trussParts.push(upperBeamGeo);
   const trussCount = 10;
   for (let i = 0; i < trussCount; i++) {
     const x = -spanW * 0.44 + (i / (trussCount - 1)) * (spanW * 0.88);
@@ -1322,14 +1335,12 @@ export function buildScenery(scene, track, assets, env) {
   gantry.add(new THREE.Mesh(trussGeo, trussMat));
 
   const gantryLightMats = [];
+  const sharedBulbGeo = new THREE.SphereGeometry(0.28, 14);
   for (let i = 0; i < 5; i++) {
-    const pod = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.82, 0.4), gantryMat);
-    pod.position.set((i - 2) * 1.45, 5.65, 0.2);
     const lMat = new THREE.MeshStandardMaterial({ color: 0x1a0505, emissive: 0xff1111, emissiveIntensity: 0.1 });
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14), lMat);
-    bulb.position.set(0, 0, 0.22);
-    pod.add(bulb);
-    gantry.add(pod);
+    const bulb = new THREE.Mesh(sharedBulbGeo, lMat);
+    bulb.position.set((i - 2) * 1.45, 5.65, 0.42);
+    gantry.add(bulb);
     gantryLightMats.push(lMat);
   }
   gantry.position.set(track.points[0].x, track.points[0].y, track.points[0].z);
@@ -1497,18 +1508,16 @@ export function buildScenery(scene, track, assets, env) {
   rcRoofTrim.position.y = 20.68;
 
   const rcSignTex = createSignTexture('RACE CONTROL', '#090f1d', '#f8fafc', '#38bdf8', 32);
-  const rcSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(9.4, 2.2),
-    new THREE.MeshBasicMaterial({ map: rcSignTex, side: THREE.DoubleSide })
-  );
-  rcSign.position.set(0, 15.05, 5.55);
-  const rcSignBack = new THREE.Mesh(
-    new THREE.PlaneGeometry(9.4, 2.2),
-    new THREE.MeshBasicMaterial({ map: rcSignTex, side: THREE.DoubleSide })
-  );
-  rcSignBack.position.set(0, 15.05, -5.55);
-  rcSignBack.rotation.y = Math.PI;
-  rcTower.add(rcPodium, rcMidCore, rcLowerGlass, rcUpperGlass, rcRibMesh, rcRoof, rcRoofTrim, rcSign, rcSignBack);
+  const rcFrontGeo = new THREE.PlaneGeometry(9.4, 2.2);
+  rcFrontGeo.translate(0, 15.05, 5.55);
+  const rcBackGeo = new THREE.PlaneGeometry(9.4, 2.2);
+  rcBackGeo.rotateY(Math.PI);
+  rcBackGeo.translate(0, 15.05, -5.55);
+  const rcSignGeo = mergeGeometries([rcFrontGeo, rcBackGeo], false);
+  rcFrontGeo.dispose();
+  rcBackGeo.dispose();
+  const rcSign = new THREE.Mesh(rcSignGeo, new THREE.MeshBasicMaterial({ map: rcSignTex, side: THREE.DoubleSide }));
+  rcTower.add(rcPodium, rcMidCore, rcLowerGlass, rcUpperGlass, rcRibMesh, rcRoof, rcRoofTrim, rcSign);
 
   const rcRadius = 7.2;
   let rcOffset = track.getRightWallBound(0) + rcRadius + 5;
@@ -1537,10 +1546,17 @@ export function buildScenery(scene, track, assets, env) {
     emissive: 0x0f172a,
     emissiveIntensity: 0.15,
   });
-  const garageMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(garageW, 9.5, garageL),
-    [gFacadeMat, gFacadeMat, gRoofMat, gRoofMat, gWallSideMat, gWallSideMat]
-  );
+  const garageMesh = new THREE.Mesh(new THREE.BoxGeometry(garageW, 9.5, garageL), gWallSideMat);
+  const gFacL = new THREE.PlaneGeometry(garageL, 9.5);
+  gFacL.rotateY(-Math.PI / 2);
+  gFacL.translate(-(garageW * 0.5 + 0.03), 0, 0);
+  const gFacR = new THREE.PlaneGeometry(garageL, 9.5);
+  gFacR.rotateY(Math.PI / 2);
+  gFacR.translate(garageW * 0.5 + 0.03, 0, 0);
+  const garageFacadeGeo = mergeGeometries([gFacL, gFacR], false);
+  gFacL.dispose();
+  gFacR.dispose();
+  const garageFacadeMesh = new THREE.Mesh(garageFacadeGeo, gFacadeMat);
   const garageRad = garageW * 0.5;
   let gx = 0;
   let gz = 0;
@@ -1583,7 +1599,9 @@ export function buildScenery(scene, track, assets, env) {
   }
   garageMesh.position.set(gx, gy + 4.75, gz);
   garageMesh.rotation.y = track.pitBoxPt.yaw;
-  group.add(garageMesh);
+  garageFacadeMesh.position.set(gx, gy + 4.75, gz);
+  garageFacadeMesh.rotation.y = track.pitBoxPt.yaw;
+  group.add(garageMesh, garageFacadeMesh);
   const gLedStrip = new THREE.Mesh(
     new THREE.BoxGeometry(garageW + 0.5, 0.36, garageL + 0.5),
     new THREE.MeshBasicMaterial({ color: 0xe0f2fe })
@@ -1643,16 +1661,20 @@ export function buildScenery(scene, track, assets, env) {
     pgZ = p.z - r.z * lat;
     pgYaw = Math.atan2(-t.x, -t.z);
   }
-  const pgPostL = new THREE.Mesh(new THREE.BoxGeometry(0.65, 5.8, 0.65), gantryMat);
-  pgPostL.position.set(-pgWidth * 0.5, 2.9, 0);
-  const pgPostR = new THREE.Mesh(new THREE.BoxGeometry(0.65, 5.8, 0.65), gantryMat);
-  pgPostR.position.set(pgWidth * 0.5, 2.9, 0);
+  const pgPostLGeo = new THREE.BoxGeometry(0.65, 5.8, 0.65);
+  pgPostLGeo.translate(-pgWidth * 0.5, 2.9, 0);
+  const pgPostRGeo = new THREE.BoxGeometry(0.65, 5.8, 0.65);
+  pgPostRGeo.translate(pgWidth * 0.5, 2.9, 0);
+  const pgPostsGeo = mergeGeometries([pgPostLGeo, pgPostRGeo], false);
+  pgPostLGeo.dispose();
+  pgPostRGeo.dispose();
+  const pgPosts = new THREE.Mesh(pgPostsGeo, gantryMat);
   const pgBeam = new THREE.Mesh(
     new THREE.BoxGeometry(pgWidth + 1.2, 1.85, 0.4),
     new THREE.MeshBasicMaterial({ map: createSignTexture('◀ PIT ENTRY ◀', '#041222', '#00e5ff', '#ffd600', 40) })
   );
   pgBeam.position.set(0, 5.5, 0);
-  pitGantry.add(pgPostL, pgPostR, pgBeam);
+  pitGantry.add(pgPosts, pgBeam);
   pitGantry.position.set(pgX, pgY, pgZ);
   pitGantry.rotation.y = pgYaw;
   group.add(pitGantry);
@@ -1667,6 +1689,9 @@ export function buildScenery(scene, track, assets, env) {
     polygonOffsetFactor: -5,
     polygonOffsetUnits: -5,
   });
+  const pitArrowGeo = new THREE.PlaneGeometry(3.1, 6.2);
+  pitArrowGeo.rotateX(-Math.PI / 2);
+  const pitArrowInst = new THREE.InstancedMesh(pitArrowGeo, pitArrowMat, 6);
   for (let i = 0; i < 6; i++) {
     const mOff = -135 + i * 26;
     const s = (pitEntryS + metersToNorm(mOff, track) + 1) % 1;
@@ -1675,13 +1700,14 @@ export function buildScenery(scene, track, assets, env) {
     const r = track.rights[idx];
     const t = track.tangents[idx];
     const lat = -(track.getTrackHalfWidth(s) - 1.9 + Math.max(0, i - 3) * 1.1);
-    const arrow = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 6.2), pitArrowMat);
-    arrow.rotation.order = 'YXZ';
-    arrow.rotation.y = Math.atan2(-t.x, -t.z) + 0.14;
-    arrow.rotation.x = -Math.PI / 2;
-    arrow.position.set(p.x + r.x * lat, p.y + 0.1535, p.z + r.z * lat);
-    group.add(arrow);
+    dummy.position.set(p.x + r.x * lat, p.y + 0.1535, p.z + r.z * lat);
+    dummy.rotation.set(0, Math.atan2(-t.x, -t.z) + 0.14, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    pitArrowInst.setMatrixAt(i, dummy.matrix);
   }
+  pitArrowInst.instanceMatrix.needsUpdate = true;
+  group.add(pitArrowInst);
 
   function addPitSpeedGantry(frac, lineCol, title, bg, fg, border, sideTitle, sideBg, sideFg) {
     if (!track.pitPoints || track.pitPoints.length < 4) return;
@@ -1701,27 +1727,34 @@ export function buildScenery(scene, track, assets, env) {
     group.add(line);
 
     const g = new THREE.Group();
-    const pL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 4.8, 0.45), gantryMat);
-    pL.position.set(-width * 0.5, 2.4, 0);
-    const pR = new THREE.Mesh(new THREE.BoxGeometry(0.45, 4.8, 0.45), gantryMat);
-    pR.position.set(width * 0.5, 2.4, 0);
+    const pLGeo = new THREE.BoxGeometry(0.45, 4.8, 0.45);
+    pLGeo.translate(-width * 0.5, 2.4, 0);
+    const pRGeo = new THREE.BoxGeometry(0.45, 4.8, 0.45);
+    pRGeo.translate(width * 0.5, 2.4, 0);
+    const postsGeo = mergeGeometries([pLGeo, pRGeo], false);
+    pLGeo.dispose();
+    pRGeo.dispose();
+    const posts = new THREE.Mesh(postsGeo, gantryMat);
     const sign = new THREE.Mesh(
       new THREE.BoxGeometry(width + 0.8, 1.35, 0.32),
       new THREE.MeshBasicMaterial({ map: createSignTexture(title, bg, fg, border, 32) })
     );
     sign.position.set(0, 4.5, 0);
-    g.add(pL, pR, sign);
+    g.add(posts, sign);
     g.position.set(pp.x, pp.y, pp.z);
     g.rotation.y = yaw;
     group.add(g);
 
     const sideMat = new THREE.MeshBasicMaterial({ map: createSignTexture(sideTitle, sideBg, sideFg, border, 40) });
-    for (const s of [-1, 1]) {
-      const sb = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.4, 0.22), sideMat);
-      sb.position.set(pp.x + pp.rightX * s * (width * 0.5 + 0.6), pp.y + 1.9, pp.z + pp.rightZ * s * (width * 0.5 + 0.6));
-      sb.rotation.y = yaw;
-      group.add(sb);
-    }
+    const sbL = new THREE.BoxGeometry(2.8, 1.4, 0.22);
+    sbL.translate(-(width * 0.5 + 0.6), 1.9, 0);
+    const sbR = new THREE.BoxGeometry(2.8, 1.4, 0.22);
+    sbR.translate(width * 0.5 + 0.6, 1.9, 0);
+    const sbGeo = mergeGeometries([sbL, sbR], false);
+    sbL.dispose();
+    sbR.dispose();
+    const sbMesh = new THREE.Mesh(sbGeo, sideMat);
+    g.add(sbMesh);
   }
 
   addPitSpeedGantry(track.pitLimitStartFrac ?? 0.16, 0xff3b30, '80 KM/H • PIT SPEED LIMIT', '#111827', '#ffd600', '#ff3b30', '80 KM/H', '#f8fafc', '#dc2626');
@@ -1804,23 +1837,26 @@ export function buildScenery(scene, track, assets, env) {
 
   // Front-jack operator with rounded shoulders, arms, curved visor, lever handle + STOP/GO overhead gantry
   const jackMan = new THREE.Group();
-  const jmLegGeo = new THREE.CylinderGeometry(0.09, 0.075, 0.72, 8);
-  const jmLegL = new THREE.Mesh(jmLegGeo, suitMat);
-  jmLegL.position.set(-0.11, 0.36, 0);
-  const jmLegR = new THREE.Mesh(jmLegGeo, suitMat);
-  jmLegR.position.set(0.11, 0.36, 0);
-  const jmTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.17, 0.62, 10), suitMat);
-  jmTorso.scale.set(1.12, 1, 0.78);
-  jmTorso.position.y = 1.0;
-  const jmArmGeo = new THREE.CylinderGeometry(0.055, 0.048, 0.55, 8);
-  const jmArmL = new THREE.Mesh(jmArmGeo, suitMat);
-  jmArmL.rotation.x = Math.PI * 0.36;
-  jmArmL.rotation.z = -0.22;
-  jmArmL.position.set(-0.16, 0.96, 0.2);
-  const jmArmR = new THREE.Mesh(jmArmGeo, suitMat);
-  jmArmR.rotation.x = Math.PI * 0.36;
-  jmArmR.rotation.z = 0.22;
-  jmArmR.position.set(0.16, 0.96, 0.2);
+  const jmLegLGeo = new THREE.CylinderGeometry(0.09, 0.075, 0.72, 8);
+  jmLegLGeo.translate(-0.11, 0.36, 0);
+  const jmLegRGeo = new THREE.CylinderGeometry(0.09, 0.075, 0.72, 8);
+  jmLegRGeo.translate(0.11, 0.36, 0);
+  const jmTorsoGeo = new THREE.CylinderGeometry(0.2, 0.17, 0.62, 10);
+  jmTorsoGeo.scale(1.12, 1, 0.78);
+  jmTorsoGeo.translate(0, 1.0, 0);
+  const jmArmLGeo = new THREE.CylinderGeometry(0.055, 0.048, 0.55, 8);
+  jmArmLGeo.rotateX(Math.PI * 0.36);
+  jmArmLGeo.rotateZ(-0.22);
+  jmArmLGeo.translate(-0.16, 0.96, 0.2);
+  const jmArmRGeo = new THREE.CylinderGeometry(0.055, 0.048, 0.55, 8);
+  jmArmRGeo.rotateX(Math.PI * 0.36);
+  jmArmRGeo.rotateZ(0.22);
+  jmArmRGeo.translate(0.16, 0.96, 0.2);
+  const jmSuitParts = [jmLegLGeo, jmLegRGeo, jmTorsoGeo, jmArmLGeo, jmArmRGeo];
+  const jmSuitGeo = mergeGeometries(jmSuitParts, false);
+  jmSuitParts.forEach((g) => g.dispose());
+  const jmSuitMesh = new THREE.Mesh(jmSuitGeo, suitMat);
+
   const jmHead = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 9), helmetMat);
   jmHead.position.y = 1.46;
   const jmVisor = new THREE.Mesh(
@@ -1831,13 +1867,16 @@ export function buildScenery(scene, track, assets, env) {
   const jackArm = new THREE.Group();
   jackArm.position.set(0, 0.22, 0.18);
   const jackMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.32, metalness: 0.85 });
-  const jackPad = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.07, 0.65), jackMat);
-  jackPad.position.set(0, -0.1, 1.25);
-  const jackLever = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.45, 8), jackMat);
-  jackLever.rotation.x = Math.PI * 0.5 + 0.32;
-  jackLever.position.set(0, 0.18, 0.65);
-  jackArm.add(jackPad, jackLever);
-  jackMan.add(jmLegL, jmLegR, jmTorso, jmArmL, jmArmR, jmHead, jmVisor, jackArm);
+  const jackPadGeo = new THREE.BoxGeometry(0.42, 0.07, 0.65);
+  jackPadGeo.translate(0, -0.1, 1.25);
+  const jackLeverGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.45, 8);
+  jackLeverGeo.rotateX(Math.PI * 0.5 + 0.32);
+  jackLeverGeo.translate(0, 0.18, 0.65);
+  const jackArmGeo = mergeGeometries([jackPadGeo, jackLeverGeo], false);
+  jackPadGeo.dispose();
+  jackLeverGeo.dispose();
+  jackArm.add(new THREE.Mesh(jackArmGeo, jackMat));
+  jackMan.add(jmSuitMesh, jmHead, jmVisor, jackArm);
   jackMan.position.set(0, 0, -4.25);
   pitBoxGroup.add(jackMan);
 
@@ -1910,13 +1949,17 @@ export function buildScenery(scene, track, assets, env) {
   const bPt = track.points[bIdx];
   const bTan = track.tangents[bIdx];
   const bHalfW = track.getTrackHalfWidth(bIdx / n);
-  const bPostL = new THREE.Mesh(new THREE.BoxGeometry(0.9, 8.2, 0.9), gantryMat);
-  bPostL.position.set(-bHalfW - 1.4, 4.1, 0);
-  const bPostR = new THREE.Mesh(new THREE.BoxGeometry(0.9, 8.2, 0.9), gantryMat);
-  bPostR.position.set(bHalfW + 1.4, 4.1, 0);
+  const bPostLGeo = new THREE.BoxGeometry(0.9, 8.2, 0.9);
+  bPostLGeo.translate(-bHalfW - 1.4, 4.1, 0);
+  const bPostRGeo = new THREE.BoxGeometry(0.9, 8.2, 0.9);
+  bPostRGeo.translate(bHalfW + 1.4, 4.1, 0);
+  const bPostsGeo = mergeGeometries([bPostLGeo, bPostRGeo], false);
+  bPostLGeo.dispose();
+  bPostRGeo.dispose();
+  const bPosts = new THREE.Mesh(bPostsGeo, gantryMat);
   const bSign = new THREE.Mesh(new THREE.BoxGeometry(bHalfW * 2 + 3.6, 2, 0.8), new THREE.MeshBasicMaterial({ map: ledTex }));
   bSign.position.set(0, 7.4, 0);
-  bridgeGroup.add(bPostL, bPostR, bSign);
+  bridgeGroup.add(bPosts, bSign);
   bridgeGroup.position.set(bPt.x, bPt.y, bPt.z);
   bridgeGroup.rotation.y = Math.atan2(-bTan.x, -bTan.z);
   group.add(bridgeGroup);

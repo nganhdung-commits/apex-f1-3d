@@ -146,6 +146,7 @@ export function createOnlineLobby(callbacks) {
       } catch {
         // Ignore
       }
+      callbacks.onProfileChange?.({ driverName });
       sendMetaUpdate();
     });
   }
@@ -160,8 +161,23 @@ export function createOnlineLobby(callbacks) {
       } catch {
         // Ignore
       }
+      callbacks.onProfileChange?.({ teamId: TEAMS[teamIdx]?.id || 'apex' });
       sendMetaUpdate();
     });
+  }
+
+  function syncProfile(profile = {}) {
+    if (profile.driverName) {
+      driverName = String(profile.driverName).trim().slice(0, 14) || driverName;
+      if (nameInput) nameInput.value = driverName;
+    }
+    if (profile.teamId) {
+      const idx = TEAMS.findIndex((t) => t.id === profile.teamId);
+      if (idx >= 0) {
+        teamIdx = idx;
+        if (teamSelect) teamSelect.value = String(teamIdx);
+      }
+    }
   }
 
   function setStatus(msg, color = '#38bdf8') {
@@ -963,6 +979,7 @@ export function createOnlineLobby(callbacks) {
     broadcastRaceFinish,
     preloadPeerJs: () => ensurePeerClass().catch(() => {}),
     auditMultiplayerLoopback,
+    syncProfile,
     isOnline: () => inRace && role !== 'offline',
     getRole: () => role,
     getRoomSettings: () => roomSettings,

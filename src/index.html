@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#07090e" />
-  <title>APEX F1 3D — Multi-Track PBR Sim (v15.2)</title>
+  <title>APEX F1 3D — Multi-Track PBR Sim (v16.0)</title>
   <link rel="icon" type="image/png" href="./icon-192.png" />
   <link rel="stylesheet" href="./styles/main.css" />
   <script type="module" src="./main.js"></script></head>
@@ -198,103 +198,184 @@
       <button id="btn-hud-edit-done" class="hud-edit-btn save" type="button">✓ LƯU &amp; ĐÓNG</button>
     </div>
 
-    <!-- START / PAUSE MENU OVERLAY -->
+    <!-- START / PAUSE SHOWROOM HUB OVERLAY (v16.0) -->
     <div id="menu-overlay">
-      <div class="menu-card">
-        <div class="menu-header">
-          <div class="menu-title"><span class="f1-badge">F1</span> APEX GRAND PRIX 3D <span class="ver-tag">v15.2 SIM</span></div>
-          <div class="menu-actions">
-            <button id="btn-resume" class="resume-btn" type="button" style="display:none;">▶ TIẾP TỤC</button>
-            <button id="btn-open-online" class="online-btn" type="button">🌐 CHƠI ONLINE</button>
-            <button id="btn-open-replays" class="replay-btn" type="button">🎬 XEM LẠI</button>
-            <button id="btn-start-bot" class="bot-start-btn" type="button">AUTO-TEST BOT</button>
-            <button id="btn-start-race" class="primary-btn" type="button">▶ XUẤT PHÁT</button>
+      <div class="sh-shell">
+        <!-- Top Navigation Bar -->
+        <header class="sh-topbar">
+          <div class="sh-brand">
+            <span class="f1-badge">F1</span>
+            <span class="sh-brand-txt">APEX 3D</span>
+            <span class="ver-tag">v16.0</span>
           </div>
-        </div>
-        <div class="menu-grid">
-          <div class="menu-col">
-            <div class="sec-lbl">CHỌN CHẶNG ĐUA &amp; SỐ VÒNG (LAPS)</div>
-            <div class="chip-row" id="track-chips">
-              <button class="chip active" data-track="apex_gp" type="button">Apex GP (4.5 km)</button>
-              <button class="chip" data-track="hanoi" type="button">Hà Nội Street (5.6 km)</button>
-            </div>
-            <div class="menu-track-preview-row">
-              <canvas id="menu-track-preview" width="124" height="68"></canvas>
-              <span id="menu-track-meta">Apex GP • 4.5 km • Circuit</span>
-            </div>
-            <div class="chip-row" id="laps-chips">
-              <button class="chip active" data-laps="5" type="button">5 Lap</button>
-              <button class="chip" data-laps="10" type="button">10 Lap</button>
-              <button class="chip" data-laps="15" type="button">15 Lap</button>
-              <button class="chip" data-laps="20" type="button">20 Lap</button>
-            </div>
-            <div class="sec-lbl">CHIẾN THUẬT LỐP (XUẤT PHÁT)</div>
-            <div class="chip-row" id="compound-chips">
-              <button class="chip soft active" data-compound="soft" type="button">Soft (Đỏ)</button>
-              <button class="chip medium" data-compound="medium" type="button">Medium (Vàng)</button>
-              <button class="chip hard" data-compound="hard" type="button">Hard (Trắng)</button>
-              <button class="chip inter" data-compound="inter" type="button">Inter</button>
-              <button class="chip wet" data-compound="wet" type="button">Wet</button>
-            </div>
-            <div class="sec-lbl">CHẾ ĐỘ ĐUA • SỐ XE • ĐỒ HỌA • THỜI TIẾT</div>
-            <div class="chip-row" id="session-chips">
-              <button class="chip active" data-session="race" type="button">Đua ngay</button>
-              <button class="chip" data-session="quali" type="button">Phân hạng + Đua</button>
-            </div>
-            <div class="chip-row" id="grid-chips">
-              <button class="chip" data-cars="8" type="button">8 Xe</button>
-              <button class="chip active" data-cars="10" type="button">10 Xe</button>
-              <button class="chip" data-cars="12" type="button">12 Xe</button>
-            </div>
-            <div class="chip-row" id="diff-chips">
-              <button class="chip" data-diff="rookie" type="button">Rookie</button>
-              <button class="chip active" data-diff="pro" type="button">Pro</button>
-              <button class="chip" data-diff="ace" type="button">Ace</button>
-              <button class="chip" data-diff="legend" type="button">Legend</button>
-            </div>
-            <div class="chip-row" id="quality-chips">
-              <button class="chip" data-quality="low" type="button">LOW</button>
-              <button class="chip active" data-quality="med" type="button">MEDIUM</button>
-              <button class="chip" data-quality="high" type="button">HIGH</button>
-            </div>
-            <div class="chip-row" id="theme-chips">
-              <button class="chip active" data-theme="sunset" type="button">Hoàng hôn</button>
-              <button class="chip" data-theme="day" type="button">Ban ngày</button>
-              <button class="chip" data-theme="night" type="button">Đua Đêm</button>
-              <button class="chip" data-theme="rain" type="button">Trời Mưa</button>
-            </div>
+          <nav class="sh-tabs" role="tablist" aria-label="Menu chính">
+            <button class="sh-tab active" data-sh-tab="race" type="button">🏁 ĐUA NHANH</button>
+            <button class="sh-tab" data-sh-tab="garage" type="button">🏎 GARAGE</button>
+            <button class="sh-tab" data-sh-tab="settings" type="button">⚙ CÀI ĐẶT</button>
+          </nav>
+          <div class="sh-top-actions">
+            <button id="btn-open-online" class="online-btn sh-top-btn" type="button">🌐 ONLINE</button>
+            <button id="btn-open-replays" class="replay-btn sh-top-btn" type="button">🎬 REPLAY</button>
           </div>
-          <div class="menu-col">
-            <div class="sec-lbl">CHẾ ĐỘ LÁI CẢM ỨNG</div>
-            <div class="chip-row" id="ctrl-chips">
-              <button class="chip active" data-ctrl="slider" type="button">Trượt phi tuyến</button>
-              <button class="chip" data-ctrl="buttons" type="button">Nút Trái/Phải</button>
-              <button class="chip" data-ctrl="gyro" type="button">Nghiêng Gyro</button>
+        </header>
+
+        <!-- Main Split Body: Open 3D Showroom Stage (Left) + Floating Right Dock -->
+        <div class="sh-body">
+          <section class="sh-stage" aria-label="Khu vực trưng bày xe 3D">
+            <div id="sh-hero-card" class="sh-hero-card">
+              <div class="sh-hero-head">
+                <span id="sh-team-bar" class="sh-team-bar" style="background:#e10600;"></span>
+                <div class="sh-hero-id">
+                  <div id="sh-team-name" class="sh-team-name">Apex GP</div>
+                  <div id="sh-driver-badge" class="sh-driver-badge">#01 • YOU</div>
+                </div>
+              </div>
+              <div class="sh-hero-pb">
+                <div class="sh-pb-row">
+                  <span class="sh-pb-lbl">PB CHẶNG</span>
+                  <span id="sh-track-pb" class="sh-pb-val">--:--.---</span>
+                </div>
+                <div id="sh-track-sectors" class="sh-pb-sectors">
+                  <span>S1 --.-</span><span>S2 --.-</span><span>S3 --.-</span>
+                </div>
+              </div>
+              <div id="sh-career-stats" class="sh-career-stats">0 THẮNG • 0 PODIUM • 0 KM</div>
             </div>
-            <div class="sec-lbl">HỘP SỐ &amp; ÂM THANH ĐỘNG CƠ</div>
-            <div class="chip-row" id="gearbox-chips">
-              <button class="chip active" data-gearbox="auto" type="button">Tự động (Auto)</button>
-              <button class="chip" data-gearbox="manual" type="button">Số sàn (Manual)</button>
+          </section>
+
+          <aside class="sh-dock">
+            <div class="sh-dock-scroll">
+              <!-- TAB 1: ĐUA NHANH -->
+              <div class="sh-tab-panel active" data-sh-panel="race">
+                <div class="sec-lbl">CHẶNG ĐUA &amp; BẢN ĐỒ</div>
+                <div class="chip-row" id="track-chips">
+                  <button class="chip active" data-track="apex_gp" type="button">Apex GP (4.5 km)</button>
+                  <button class="chip" data-track="hanoi" type="button">Hà Nội (5.6 km)</button>
+                </div>
+                <div class="menu-track-preview-row">
+                  <canvas id="menu-track-preview" width="116" height="62"></canvas>
+                  <span id="menu-track-meta">Apex GP • 4.5 km • Circuit</span>
+                </div>
+
+                <div class="sec-lbl">SỐ VÒNG &amp; CHẾ ĐỘ</div>
+                <div class="chip-row" id="laps-chips">
+                  <button class="chip active" data-laps="5" type="button">5 Lap</button>
+                  <button class="chip" data-laps="10" type="button">10 Lap</button>
+                  <button class="chip" data-laps="15" type="button">15 Lap</button>
+                  <button class="chip" data-laps="20" type="button">20 Lap</button>
+                </div>
+                <div class="chip-row" id="session-chips">
+                  <button class="chip active" data-session="race" type="button">Đua ngay</button>
+                  <button class="chip" data-session="quali" type="button">Phân hạng + Đua</button>
+                </div>
+
+                <div class="sec-lbl">CHIẾN THUẬT LỐP (XUẤT PHÁT)</div>
+                <div class="chip-row" id="compound-chips">
+                  <button class="chip soft active" data-compound="soft" type="button">Soft</button>
+                  <button class="chip medium" data-compound="medium" type="button">Med</button>
+                  <button class="chip hard" data-compound="hard" type="button">Hard</button>
+                  <button class="chip inter" data-compound="inter" type="button">Inter</button>
+                  <button class="chip wet" data-compound="wet" type="button">Wet</button>
+                </div>
+
+                <div class="sec-lbl">SỐ XE &amp; ĐỘ KHÓ AI</div>
+                <div class="chip-row" id="grid-chips">
+                  <button class="chip" data-cars="8" type="button">8 Xe</button>
+                  <button class="chip active" data-cars="10" type="button">10 Xe</button>
+                  <button class="chip" data-cars="12" type="button">12 Xe</button>
+                </div>
+                <div class="chip-row" id="diff-chips">
+                  <button class="chip" data-diff="rookie" type="button">Rookie</button>
+                  <button class="chip active" data-diff="pro" type="button">Pro</button>
+                  <button class="chip" data-diff="ace" type="button">Ace</button>
+                  <button class="chip" data-diff="legend" type="button">Legend</button>
+                </div>
+
+                <div class="sec-lbl">THỜI TIẾT / ÁNH SÁNG</div>
+                <div class="chip-row" id="theme-chips">
+                  <button class="chip active" data-theme="sunset" type="button">Hoàng hôn</button>
+                  <button class="chip" data-theme="day" type="button">Ban ngày</button>
+                  <button class="chip" data-theme="night" type="button">Đua Đêm</button>
+                  <button class="chip" data-theme="rain" type="button">Trời Mưa</button>
+                </div>
+              </div>
+
+              <!-- TAB 2: GARAGE (12 ĐỘI + HỒ SƠ + KỶ LỤC) -->
+              <div class="sh-tab-panel" data-sh-panel="garage">
+                <div class="sec-lbl">HỒ SƠ TAY ĐUA</div>
+                <div class="sh-profile-row">
+                  <input id="sh-driver-name" class="sh-input" type="text" maxlength="14" placeholder="Tên tay đua" autocomplete="off" />
+                  <input id="sh-driver-code" class="sh-input sh-input-sm" type="text" maxlength="3" placeholder="MÃ" autocomplete="off" />
+                  <input id="sh-driver-num" class="sh-input sh-input-xs" type="text" maxlength="2" placeholder="01" autocomplete="off" />
+                </div>
+
+                <div class="sec-lbl">CHỌN ĐỘI ĐUA (12 ĐỘI — ĐỔI MÀU 3D TỨC THÌ)</div>
+                <div id="garage-team-grid" class="garage-team-grid"></div>
+
+                <div class="sec-lbl">KỶ LỤC CÁ NHÂN (PERSONAL BEST)</div>
+                <div id="garage-records-list" class="garage-records-list"></div>
+              </div>
+
+              <!-- TAB 3: CÀI ĐẶT -->
+              <div class="sh-tab-panel" data-sh-panel="settings">
+                <div class="sec-lbl">ĐỒ HỌA &amp; ĐIỀU KHIỂN</div>
+                <div class="chip-row" id="quality-chips">
+                  <button class="chip" data-quality="low" type="button">LOW</button>
+                  <button class="chip active" data-quality="med" type="button">MEDIUM</button>
+                  <button class="chip" data-quality="high" type="button">HIGH</button>
+                </div>
+                <div class="chip-row" id="ctrl-chips">
+                  <button class="chip active" data-ctrl="slider" type="button">Trượt phi tuyến</button>
+                  <button class="chip" data-ctrl="buttons" type="button">Nút Trái/Phải</button>
+                  <button class="chip" data-ctrl="gyro" type="button">Nghiêng Gyro</button>
+                </div>
+
+                <div class="sec-lbl">HỘP SỐ &amp; ÂM THANH ĐỘNG CƠ</div>
+                <div class="chip-row" id="gearbox-chips">
+                  <button class="chip active" data-gearbox="auto" type="button">Tự động</button>
+                  <button class="chip" data-gearbox="manual" type="button">Số sàn</button>
+                </div>
+                <div class="chip-row" id="engine-chips">
+                  <button class="chip active" data-engine="v6" type="button">V6 Hybrid</button>
+                  <button class="chip" data-engine="v10" type="button">V10 Classic</button>
+                </div>
+
+                <button id="btn-edit-hud" class="hud-edit-open-btn" type="button">🎛️ CHỈNH VỊ TRÍ &amp; CỠ NÚT</button>
+
+                <div class="sec-lbl">HỖ TRỢ LÁI</div>
+                <div class="toggle-list">
+                  <div class="toggle-row"><span>Vạch dẫn đường 3D</span><button id="tog-line" class="toggle-btn on" type="button">BẬT</button></div>
+                  <div class="toggle-row"><span>Chống bó cứng phanh (ABS)</span><button id="tog-abs" class="toggle-btn on" type="button">BẬT</button></div>
+                  <div class="toggle-row"><span>Kiểm soát lực kéo (TC)</span><button id="tog-tc" class="toggle-btn on" type="button">BẬT</button></div>
+                  <div class="toggle-row"><span>Phanh tự động (Brake Assist)</span><button id="tog-ba" class="toggle-btn" type="button">TẮT</button></div>
+                  <div class="toggle-row"><span>Rung phản hồi (Haptics)</span><button id="tog-haptics" class="toggle-btn on" type="button">BẬT</button></div>
+                  <div class="toggle-row"><span>Radio Kỹ sư (Engineer)</span><button id="tog-radio" class="toggle-btn on" type="button">BẬT</button></div>
+                </div>
+
+                <div class="sec-lbl">SAO LƯU DỮ LIỆU (iOS PWA)</div>
+                <div class="sh-backup-row">
+                  <button id="btn-save-export" class="secondary-btn sh-mini-btn" type="button">📤 SAO LƯU MÃ</button>
+                  <button id="btn-save-import" class="secondary-btn sh-mini-btn" type="button">📥 NHẬP MÃ</button>
+                </div>
+                <div id="sh-backup-msg" class="sh-backup-msg" style="display:none;"></div>
+
+                <div class="sec-lbl">CÔNG CỤ KIỂM THỬ</div>
+                <div class="toggle-list">
+                  <div class="toggle-row"><span>Lái tự động (BOT)</span><button id="btn-bot" class="toggle-btn" type="button">TẮT</button></div>
+                  <div class="toggle-row"><span>Bảng chẩn đoán (DIAG)</span><button id="btn-diag" class="toggle-btn" type="button">TẮT</button></div>
+                </div>
+                <button id="btn-start-bot" class="bot-start-btn sh-full-btn" type="button">AUTO-TEST BOT</button>
+                <div class="kbd-hint">PC: <b>W/S</b> Ga/Phanh • <b>A/D</b> Lái • <b>Q/Z</b> Số +/- • <b>E</b> ERS • <b>R</b> DRS • <b>B</b> Sau • <b>L</b> Pit • <b>1-5</b> Lốp • <b>C</b> Cam</div>
+                <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready (v16.0)</div>
+              </div>
             </div>
-            <div class="chip-row" id="engine-chips">
-              <button class="chip active" data-engine="v6" type="button">V6 Hybrid</button>
-              <button class="chip" data-engine="v10" type="button">V10 Classic</button>
+
+            <!-- Pinned Action Footer -->
+            <div class="sh-dock-footer">
+              <button id="btn-resume" class="resume-btn sh-footer-btn" type="button" style="display:none;">▶ TIẾP TỤC</button>
+              <button id="btn-start-race" class="primary-btn sh-footer-btn" type="button">▶ XUẤT PHÁT</button>
             </div>
-            <button id="btn-edit-hud" class="hud-edit-open-btn" type="button">🎛️ CHỈNH VỊ TRÍ &amp; CỠ NÚT</button>
-            <div class="sec-lbl">HỖ TRỢ LÁI &amp; ĐIỀU KHIỂN</div>
-            <div class="toggle-list">
-              <div class="toggle-row"><span>Vạch dẫn đường 3D</span><button id="tog-line" class="toggle-btn on" type="button">BẬT</button></div>
-              <div class="toggle-row"><span>Chống bó cứng phanh (ABS)</span><button id="tog-abs" class="toggle-btn on" type="button">BẬT</button></div>
-              <div class="toggle-row"><span>Kiểm soát lực kéo (TC)</span><button id="tog-tc" class="toggle-btn on" type="button">BẬT</button></div>
-              <div class="toggle-row"><span>Phanh tự động (Brake Assist)</span><button id="tog-ba" class="toggle-btn" type="button">TẮT</button></div>
-              <div class="toggle-row"><span>Rung phản hồi (Haptics)</span><button id="tog-haptics" class="toggle-btn on" type="button">BẬT</button></div>
-              <div class="toggle-row"><span>Radio Kỹ sư (Engineer)</span><button id="tog-radio" class="toggle-btn on" type="button">BẬT</button></div>
-              <div class="toggle-row"><span>Lái tự động (BOT)</span><button id="btn-bot" class="toggle-btn" type="button">TẮT</button></div>
-              <div class="toggle-row"><span>Bảng chẩn đoán (DIAG)</span><button id="btn-diag" class="toggle-btn" type="button">TẮT</button></div>
-            </div>
-            <div class="kbd-hint">PC: <b>W/S</b> Ga/Phanh • <b>A/D</b> Lái • <b>Q/Z</b> Số +/- • <b>E</b> ERS • <b>R</b> DRS • <b>B</b> Nhìn sau • <b>L</b> Pit • <b>1-5</b> Lốp • <b>C</b> Cam</div>
-            <div id="asset-status" class="asset-hint">Assets: Procedural PBR Ready (v15.2 Online P2P)</div>
-          </div>
+          </aside>
         </div>
       </div>
     </div>

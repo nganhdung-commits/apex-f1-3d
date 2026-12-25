@@ -3,6 +3,86 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+function mergeStaticCarGroup(rootScene, targetName, sourceNames) {
+  const target = rootScene.getObjectByName(targetName);
+  if (!target || !target.isMesh || !target.geometry) return false;
+  const sources = [];
+  for (let i = 0; i < sourceNames.length; i++) {
+    const obj = rootScene.getObjectByName(sourceNames[i]);
+    if (!obj || !obj.isMesh || !obj.geometry || obj === target) continue;
+    sources.push(obj);
+  }
+  if (sources.length === 0) return false;
+
+  rootScene.updateMatrixWorld(true);
+  const invTargetWorld = new THREE.Matrix4().copy(target.matrixWorld).invert();
+  const relMat = new THREE.Matrix4();
+  const allMeshes = [target, ...sources];
+
+  // Determine common attributes present on every geometry
+  const firstAttrKeys = Object.keys(allMeshes[0].geometry.attributes);
+  const commonKeys = firstAttrKeys.filter((k) =>
+    allMeshes.every((m) => !!m.geometry.attributes[k])
+  );
+  if (!commonKeys.includes('position')) return false;
+
+  const hasAllIndexed = allMeshes.every((m) => !!m.geometry.index);
+  const prepared = [];
+  try {
+    for (let i = 0; i < allMeshes.length; i++) {
+      const m = allMeshes[i];
+      let g = m.geometry.clone();
+      if (!hasAllIndexed && g.index) {
+        const ni = g.toNonIndexed();
+        g.dispose();
+        g = ni;
+      }
+      // Bake transform relative to target mesh local space so parent transforms are preserved
+      if (m !== target) {
+        relMat.multiplyMatrices(invTargetWorld, m.matrixWorld);
+        g.applyMatrix4(relMat);
+      }
+      for (const k of Object.keys(g.attributes)) {
+        if (!commonKeys.includes(k)) g.deleteAttribute(k);
+      }
+      prepared.push(g);
+    }
+
+    const merged = mergeGeometries(prepared, false);
+    if (!merged) {
+      prepared.forEach((g) => g.dispose());
+      return false;
+    }
+
+    const oldGeo = target.geometry;
+    target.geometry = merged;
+    oldGeo.dispose();
+    prepared.forEach((g) => g.dispose());
+
+    for (let i = 0; i < sources.length; i++) {
+      const src = sources[i];
+      const oldSrcGeo = src.geometry;
+      src.parent?.remove(src);
+      oldSrcGeo.dispose();
+    }
+    return true;
+  } catch (err) {
+    prepared.forEach((g) => g.dispose());
+    console.warn('[APEX v16] Prototype merge skipped for', targetName, err);
+    return false;
+  }
+}
+
+function optimizeCarGlbPrototype(rootScene) {
+  if (!rootScene) return { mergedPrimary: false, mergedCarbon: false };
+  // Merge static body primary meshes (drsFlapMesh stays separate for DRS animation)
+  const mergedPrimary = mergeStaticCarGroup(rootScene, 'chassisPrimaryMesh', ['frontWingMesh', 'rearWingMesh']);
+  // Merge static carbon meshes (brakeCaliperFL/FR stay separate on steerPivotFL/FR)
+  const mergedCarbon = mergeStaticCarGroup(rootScene, 'floorBargeboardsMesh', ['suspensionMesh']);
+  return { mergedPrimary, mergedCarbon };
+}
 
 async function fetchExternalManifest() {
   try {
@@ -362,37 +442,58 @@ export async function loadGameAssets(renderer) {
     }
   }
 
-  const [
-    v14CarScene,
-    legacyCarScene,
-    wheelModel,
-    asphaltAlbedo,
-    asphaltNormal,
-    asphaltRoughness,
-    carbonNormal,
-    carbonRoughness,
-    grassAlbedo,
-    gravelAlbedo,
-    hdriDay,
-    hdriNight,
-  ] = await Promise.all([
-    loadPrimaryCarGlb(),
-    loadGlb('models/f1_car.glb'),
-    loadGlb('models/steering_wheel.glb'),
-    loadTex('textures/asphalt_albedo.jpg', 1, 260, true),
-    loadTex('textures/asphalt_normal.jpg', 2, 260, false),
-    loadTex('textures/asphalt_roughness.jpg', 2, 260, false),
-    loadTex('textures/carbon_normal.jpg', 8, 8, false),
-    loadTex('textures/carbon_roughness.jpg', 8, 8, false),
-    loadTex('textures/grass_albedo.jpg', 64, 64, true),
-    loadTex('textures/gravel_albedo.jpg', 4, 240, true),
-    loadHdri('hdri/sky_day.hdr'),
-    loadHdri('hdri/sky_night.hdr'),
-  ]);
+  let v14CarScene = null;
+  let legacyCarScene = null;
+  let wheelModel = null;
+  let asphaltAlbedo = null;
+  let asphaltNormal = null;
+  let asphaltRoughness = null;
+  let carbonNormal = null;
+  let carbonRoughness = null;
+  let grassAlbedo = null;
+  let gravelAlbedo = null;
+  let hdriDay = null;
+  let hdriNight = null;
+  let dracoDisposed = false;
+  let glbMergeStats = { mergedPrimary: false, mergedCarbon: false };
+
+  try {
+    [
+      v14CarScene,
+      legacyCarScene,
+      wheelModel,
+      asphaltAlbedo,
+      asphaltNormal,
+      asphaltRoughness,
+      carbonNormal,
+      carbonRoughness,
+      grassAlbedo,
+      gravelAlbedo,
+      hdriDay,
+      hdriNight,
+    ] = await Promise.all([
+      loadPrimaryCarGlb(),
+      loadGlb('models/f1_car.glb'),
+      loadGlb('models/steering_wheel.glb'),
+      loadTex('textures/asphalt_albedo.jpg', 1, 260, true),
+      loadTex('textures/asphalt_normal.jpg', 2, 260, false),
+      loadTex('textures/asphalt_roughness.jpg', 2, 260, false),
+      loadTex('textures/carbon_normal.jpg', 8, 8, false),
+      loadTex('textures/carbon_roughness.jpg', 8, 8, false),
+      loadTex('textures/grass_albedo.jpg', 64, 64, true),
+      loadTex('textures/gravel_albedo.jpg', 4, 240, true),
+      loadHdri('hdri/sky_day.hdr'),
+      loadHdri('hdri/sky_night.hdr'),
+    ]);
+  } finally {
+    dracoLoader.dispose();
+    dracoDisposed = true;
+  }
 
   let carModel = null;
   let carModelIsV14Glb = false;
   if (v14CarScene) {
+    glbMergeStats = optimizeCarGlbPrototype(v14CarScene);
     carModel = v14CarScene;
     carModelIsV14Glb = true;
   } else if (legacyCarScene) {
@@ -469,6 +570,8 @@ export async function loadGameAssets(renderer) {
   return {
     carModel,
     carModelIsV14Glb,
+    glbMergeStats,
+    dracoDisposed,
     wheelModel,
     hdriDay,
     hdriNight,

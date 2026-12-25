@@ -168,12 +168,14 @@ function createGlassFacadeTexture() {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
 
-  // Subtle horizontal floor mullions & vertical curtain-wall fins
-  ctx.fillStyle = 'rgba(186, 230, 253, 0.16)';
-  for (let y = 0; y < 256; y += 16) {
-    ctx.fillRect(0, y, 256, 2);
+  // ~21 floors per repeat (~3.2-3.5m/floor on 55-95m towers)
+  for (let y = 0; y < 256; y += 12) {
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.22)';
+    ctx.fillRect(0, y, 256, 3);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+    ctx.fillRect(0, y + 3, 256, 2);
   }
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
   for (let x = 0; x < 256; x += 32) {
     ctx.fillRect(x, 0, 2, 256);
   }
@@ -202,15 +204,15 @@ function createConcreteFacadeTexture() {
   ctx.fillStyle = '#64748b';
   ctx.fillRect(0, 0, 256, 256);
 
-  // Concrete floor slabs & recessed balcony bands
-  for (let y = 0; y < 256; y += 24) {
+  // ~13 floors per repeat (~3.2-3.5m/floor on 18-68m buildings)
+  for (let y = 0; y < 256; y += 20) {
     ctx.fillStyle = '#94a3b8';
-    ctx.fillRect(0, y, 256, 6);
+    ctx.fillRect(0, y, 256, 7);
     ctx.fillStyle = '#334155';
-    ctx.fillRect(0, y + 6, 256, 11);
+    ctx.fillRect(0, y + 7, 256, 9);
     ctx.fillStyle = '#475569';
     for (let x = 8; x < 256; x += 32) {
-      ctx.fillRect(x, y + 6, 18, 11);
+      ctx.fillRect(x, y + 7, 18, 9);
     }
   }
   const tex = new THREE.CanvasTexture(canvas);
@@ -227,11 +229,11 @@ function createNightWindowEmissiveTexture() {
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, 256, 256);
-  for (let y = 6; y < 256; y += 16) {
-    for (let x = 4; x < 256; x += 32) {
+  for (let y = 6; y < 256; y += 20) {
+    for (let x = 6; x < 256; x += 32) {
       if (((y * 5 + x * 3) % 13) < 4) {
         ctx.fillStyle = (x + y) % 3 === 0 ? '#7dd3fc' : '#fde68a';
-        ctx.fillRect(x, y, 24, 6);
+        ctx.fillRect(x, y, 20, 8);
       }
     }
   }
@@ -637,9 +639,9 @@ export function buildScenery(scene, track, assets, env) {
     }
   }
 
-  // Grandstands
+  // Grandstands (1:1 F1 scale: ~7.2m deep, 7.8-8.2m total roof height)
   const gsNorms = [0.025, 0.14, 0.3, 0.48, 0.66, 0.82];
-  const gsRadius = Math.hypot(6, 21);
+  const gsRadius = Math.hypot(3.8, 21);
   const grandstands = [];
   for (let i = 0; i < gsNorms.length; i++) {
     const s = gsNorms[i];
@@ -669,73 +671,86 @@ export function buildScenery(scene, track, assets, env) {
   }
 
   if (grandstands.length > 0) {
-    // 1. Stepped concrete grandstand body (base + 6 seating tiers + rear wall + 2 side cheeks)
+    const paintGeoColor = (geo, hex) => {
+      const count = geo.attributes.position.count;
+      const cols = new Float32Array(count * 3);
+      tmpCol.setHex(hex);
+      for (let i = 0; i < count; i++) {
+        cols[i * 3] = tmpCol.r;
+        cols[i * 3 + 1] = tmpCol.g;
+        cols[i * 3 + 2] = tmpCol.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      return geo;
+    };
+
+    // 1. Stepped concrete grandstand body (1.6m base + 6x0.55m tiers + 6.2m rear wall + 2 side cheeks)
     const gsParts = [];
-    const baseGeo = new THREE.BoxGeometry(12.2, 1.2, 42);
-    baseGeo.translate(0, 0.6, 0);
+    const baseGeo = paintGeoColor(new THREE.BoxGeometry(7.2, 1.6, 42), 0x64748b);
+    baseGeo.translate(0, 0.8, 0);
     gsParts.push(baseGeo);
 
     const tierCount = 6;
     for (let tIdx = 0; tIdx < tierCount; tIdx++) {
-      const yTop = 1.8 + tIdx * 1.05;
-      const h = yTop - 0.8;
-      const cx = 4.6 - tIdx * 1.75;
-      const tierGeo = new THREE.BoxGeometry(1.9, h, 41.4);
-      tierGeo.translate(cx, 0.8 + h * 0.5, 0);
+      const yTop = 1.6 + (tIdx + 1) * 0.55;
+      const h = yTop - 1.4;
+      const cx = 2.55 - tIdx * 0.95;
+      const tierGeo = paintGeoColor(new THREE.BoxGeometry(1.02, h, 41.4), 0x334155);
+      tierGeo.translate(cx, 1.4 + h * 0.5, 0);
       gsParts.push(tierGeo);
     }
 
-    const rearWallGeo = new THREE.BoxGeometry(0.65, 7.6, 42);
-    rearWallGeo.translate(-5.7, 4.4, 0);
+    const rearWallGeo = paintGeoColor(new THREE.BoxGeometry(0.45, 6.2, 42), 0x64748b);
+    rearWallGeo.translate(-3.38, 3.1, 0);
     gsParts.push(rearWallGeo);
 
     for (const zSide of [-1, 1]) {
-      const sideLow = new THREE.BoxGeometry(11.8, 3.2, 0.45);
-      sideLow.translate(0, 2.2, zSide * 20.78);
+      const sideLow = paintGeoColor(new THREE.BoxGeometry(7.0, 2.2, 0.4), 0x64748b);
+      sideLow.translate(0, 1.1, zSide * 20.8);
       gsParts.push(sideLow);
-      const sideHigh = new THREE.BoxGeometry(7.0, 3.2, 0.45);
-      sideHigh.translate(-2.4, 5.2, zSide * 20.78);
+      const sideHigh = paintGeoColor(new THREE.BoxGeometry(4.2, 3.0, 0.4), 0x64748b);
+      sideHigh.translate(-1.5, 3.7, zSide * 20.8);
       gsParts.push(sideHigh);
     }
 
     const gsBodyGeo = mergeGeometries(gsParts, false);
     gsParts.forEach((g) => g.dispose());
-    const gsBodyMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.86, metalness: 0.05 });
+    const gsBodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.04 });
     const gsBody = new THREE.InstancedMesh(gsBodyGeo, gsBodyMat, grandstands.length);
 
-    // 2. Steel L-frame columns + cantilevered roof trusses + front rail (1 InstancedMesh)
+    // 2. Exposed 0.42m steel columns in front of rear wall + cantilevered roof beams + front rail
     const frameParts = [];
-    const colZ = [-18, -9, 0, 9, 18];
+    const colZ = [-19.2, -9.6, 0, 9.6, 19.2];
     for (const cz of colZ) {
-      const colGeo = new THREE.BoxGeometry(0.48, 9.5, 0.48);
-      colGeo.translate(-5.7, 4.75, cz);
+      const colGeo = new THREE.BoxGeometry(0.42, 7.2, 0.42);
+      colGeo.translate(-2.92, 3.6, cz);
       frameParts.push(colGeo);
 
-      const armGeo = new THREE.BoxGeometry(11.8, 0.34, 0.36);
+      const armGeo = new THREE.BoxGeometry(7.6, 0.28, 0.34);
       armGeo.rotateZ(0.14);
-      armGeo.translate(-0.2, 9.95, cz);
+      armGeo.translate(0.2, 7.6, cz);
       frameParts.push(armGeo);
 
-      const braceGeo = new THREE.BoxGeometry(0.26, 2.6, 0.26);
+      const braceGeo = new THREE.BoxGeometry(0.24, 1.9, 0.24);
       braceGeo.rotateZ(-0.68);
-      braceGeo.translate(-4.7, 8.75, cz);
+      braceGeo.translate(-2.15, 6.65, cz);
       frameParts.push(braceGeo);
     }
-    const frontRailGeo = new THREE.BoxGeometry(0.14, 0.55, 41.4);
-    frontRailGeo.translate(5.52, 2.08, 0);
+    const frontRailGeo = new THREE.BoxGeometry(0.12, 0.48, 41.4);
+    frontRailGeo.translate(3.32, 2.35, 0);
     frameParts.push(frontRailGeo);
 
     const frameGeo = mergeGeometries(frameParts, false);
     frameParts.forEach((g) => g.dispose());
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.78 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.68 });
     const gsFrame = new THREE.InstancedMesh(frameGeo, frameMat, grandstands.length);
 
-    // 3. Bright metallic F1-trimmed canopy roof connected solidly to steel frame
+    // 3. Bright metallic F1-trimmed canopy roof (7.8-8.2m height, lit underside)
     const roofCanvas = document.createElement('canvas');
     roofCanvas.width = 128;
     roofCanvas.height = 64;
     const rCtx = roofCanvas.getContext('2d');
-    rCtx.fillStyle = '#d8e0e8';
+    rCtx.fillStyle = '#cbd5e1';
     rCtx.fillRect(0, 0, 128, 64);
     rCtx.fillStyle = '#e10600';
     rCtx.fillRect(0, 0, 128, 12);
@@ -744,15 +759,21 @@ export function buildScenery(scene, track, assets, env) {
     const roofTex = new THREE.CanvasTexture(roofCanvas);
     roofTex.colorSpace = THREE.SRGBColorSpace;
 
-    const roofBodyGeo = new THREE.BoxGeometry(13.4, 0.38, 43.0);
+    const roofBodyGeo = new THREE.BoxGeometry(8.6, 0.34, 43.0);
     roofBodyGeo.rotateZ(0.14);
-    roofBodyGeo.translate(-0.2, 10.22, 0);
-    const roofTrimGeo = new THREE.BoxGeometry(0.32, 0.62, 43.1);
-    roofTrimGeo.translate(6.35, 11.12, 0);
+    roofBodyGeo.translate(0.3, 7.75, 0);
+    const roofTrimGeo = new THREE.BoxGeometry(0.28, 0.52, 43.1);
+    roofTrimGeo.translate(4.55, 8.32, 0);
     const gsRoofGeo = mergeGeometries([roofBodyGeo, roofTrimGeo], false);
     roofBodyGeo.dispose();
     roofTrimGeo.dispose();
-    const gsRoofMat = new THREE.MeshStandardMaterial({ map: roofTex, roughness: 0.36, metalness: 0.55 });
+    const gsRoofMat = new THREE.MeshStandardMaterial({
+      map: roofTex,
+      roughness: 0.65,
+      metalness: 0.15,
+      emissive: 0x334155,
+      emissiveIntensity: 0.35,
+    });
     const gsRoof = new THREE.InstancedMesh(gsRoofGeo, gsRoofMat, grandstands.length);
 
     grandstands.forEach((gs, i) => {
@@ -770,15 +791,15 @@ export function buildScenery(scene, track, assets, env) {
     gsRoof.instanceMatrix.needsUpdate = true;
     group.add(gsBody, gsFrame, gsRoof);
 
-    // 4. Grandstand 3D spectators seated ON TOP of each stepped tier (1 InstancedMesh draw call)
-    const colsPerStand = 24;
+    // 4. Grandstand 3D spectators seated ON TOP of each stepped tier (~1.05m spacing, natural muted palette)
+    const colsPerStand = 38;
     const dotsPerStand = tierCount * colsPerStand;
     const crowdMesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.42, 0.72, 0.44),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.05 }),
+      new THREE.BoxGeometry(0.36, 0.58, 0.34),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0.04 }),
       grandstands.length * dotsPerStand
     );
-    const crowdPalette = [0xef4444, 0x38bdf8, 0xfacc15, 0xf8fafc, 0x22c55e, 0xf97316, 0xe879f9];
+    const crowdPalette = [0xf1f5f9, 0x334155, 0x1e3a8a, 0x991b1b, 0x18181b, 0x3f6212, 0xb45309, 0x475569];
     const cTmp = new THREE.Color();
     let cIdx = 0;
     grandstands.forEach((gs, gIdx) => {
@@ -786,11 +807,11 @@ export function buildScenery(scene, track, assets, env) {
       const cosY = Math.cos(faceYaw);
       const sinY = Math.sin(faceYaw);
       for (let row = 0; row < tierCount; row++) {
-        const lx = 4.6 - row * 1.75;
-        const ySeat = gs.y + 1.8 + row * 1.05 + 0.36;
+        const lx = 2.55 - row * 0.95;
+        const ySeat = gs.y + 1.6 + (row + 1) * 0.55 + 0.29;
         for (let col = 0; col < colsPerStand; col++) {
-          const jitter = ((col * 13 + row * 7 + gIdx * 5) % 5 - 2) * 0.11;
-          const lz = -19.2 + col * (38.4 / (colsPerStand - 1)) + jitter;
+          const jitter = ((col * 13 + row * 7 + gIdx * 5) % 5 - 2) * 0.08;
+          const lz = -19.8 + col * (39.6 / (colsPerStand - 1)) + jitter;
           dummy.position.set(gs.gx + lx * cosY + lz * sinY, ySeat, gs.gz - lx * sinY + lz * cosY);
           dummy.rotation.set(0, faceYaw, 0);
           dummy.scale.set(1, 1, 1);
@@ -950,23 +971,60 @@ export function buildScenery(scene, track, assets, env) {
       const r = track.rights[idx];
       const t = track.tangents[idx];
       const style = i % 4;
-      const bw = style === 3 ? 20 + (i % 3) * 5 : 14 + (i % 4) * 4.5;
-      const bh = style === 3 ? 12 + (i % 3) * 4 : style === 0 ? 28 + (i % 6) * 9 : style === 2 ? 26 + (i % 5) * 8 : 18 + (i % 6) * 7;
-      const bd = style === 3 ? 16 + (i % 3) * 4 : 14 + ((i * 3) % 4) * 4.5;
+      const bw = style === 3 ? 22 + (i % 3) * 5 : 16 + (i % 4) * 4.5;
+      const bh =
+        style === 3
+          ? 18 + (i % 3) * 4
+          : style === 0
+            ? 55 + (i % 5) * 10
+            : 36 + (i % 5) * 8;
+      const bd = style === 3 ? 18 + (i % 3) * 4 : 16 + ((i * 3) % 4) * 4.5;
       const rad = Math.hypot(bw * 0.5, bd * 0.5);
       const prefSide = i % 2 === 0 ? 1 : -1;
       let placed = null;
       for (const side of [prefSide, -prefSide]) {
         const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
-        for (let k = 0; k < 6; k++) {
-          const off = bound + rad + 7.5 + (i % 4) * 9 + k * 14;
+        for (let k = 0; k < 8; k++) {
+          const off = bound + rad + 16 + (i % 4) * 10 + k * 14;
           const bx = p.x + r.x * side * off;
           const bz = p.z + r.z * side * off;
           if (Math.hypot(bx - rcApproxX, bz - rcApproxZ) < rad + 26) continue;
-          if (isClearOfTrack(bx, bz, rad, track, 4)) {
-            placed = { bx, bz, y: p.y, bw, bh, bd, yaw: Math.atan2(t.x, t.z), radius: rad, style };
-            break;
+          if (!isClearOfTrack(bx, bz, rad, track, 4)) continue;
+
+          let blocked = false;
+          for (let gIdx = 0; gIdx < placedBounds.grandstands.length; gIdx++) {
+            const g = placedBounds.grandstands[gIdx];
+            if (Math.hypot(bx - g.x, bz - g.z) < rad + g.radius + 6) {
+              blocked = true;
+              break;
+            }
           }
+          if (blocked) continue;
+
+          for (let bIdx = 0; bIdx < placedBounds.buildings.length; bIdx++) {
+            const b = placedBounds.buildings[bIdx];
+            if (Math.hypot(bx - b.x, bz - b.z) < rad + b.radius + 3) {
+              blocked = true;
+              break;
+            }
+          }
+          if (blocked) continue;
+
+          if (
+            track.pitBoxPt &&
+            Math.hypot(bx - track.pitBoxPt.x, bz - track.pitBoxPt.z) < rad + 28
+          ) {
+            continue;
+          }
+          if (
+            placedBounds.garage &&
+            Math.hypot(bx - placedBounds.garage.x, bz - placedBounds.garage.z) < rad + placedBounds.garage.radius + 4
+          ) {
+            continue;
+          }
+
+          placed = { bx, bz, y: p.y, bw, bh, bd, yaw: Math.atan2(t.x, t.z), radius: rad, style };
+          break;
         }
         if (placed) break;
       }
@@ -2369,7 +2427,20 @@ export function buildScenery(scene, track, assets, env) {
     let buildingHits = 0;
     let grandstandHits = 0;
     let treeHits = 0;
-    for (const b of placedBounds.buildings) if (overlapsTrack(b.x, b.z, b.radius, track)) buildingHits++;
+    let buildingGrandstandHits = 0;
+    let buildingBuildingHits = 0;
+    for (let i = 0; i < placedBounds.buildings.length; i++) {
+      const b = placedBounds.buildings[i];
+      if (overlapsTrack(b.x, b.z, b.radius, track)) buildingHits++;
+      for (let j = 0; j < placedBounds.grandstands.length; j++) {
+        const g = placedBounds.grandstands[j];
+        if (Math.hypot(b.x - g.x, b.z - g.z) < b.radius + g.radius) buildingGrandstandHits++;
+      }
+      for (let k = i + 1; k < placedBounds.buildings.length; k++) {
+        const b2 = placedBounds.buildings[k];
+        if (Math.hypot(b.x - b2.x, b.z - b2.z) < b.radius + b2.radius) buildingBuildingHits++;
+      }
+    }
     for (const g of placedBounds.grandstands) if (overlapsTrack(g.x, g.z, g.radius, track)) grandstandHits++;
     for (const t of placedBounds.trees) if (overlapsTrack(t.x, t.z, t.radius, track)) treeHits++;
     const garageHit = placedBounds.garage && overlapsTrack(placedBounds.garage.x, placedBounds.garage.z, placedBounds.garage.radius, track) ? 1 : 0;
@@ -2378,11 +2449,20 @@ export function buildScenery(scene, track, assets, env) {
       grandstandHits,
       treeHits,
       garageHit,
+      buildingGrandstandHits,
+      buildingBuildingHits,
       counts: {
         buildings: placedBounds.buildings.length,
         grandstands: placedBounds.grandstands.length,
         trees: placedBounds.trees.length,
       },
+      passed:
+        buildingHits === 0 &&
+        grandstandHits === 0 &&
+        treeHits === 0 &&
+        garageHit === 0 &&
+        buildingGrandstandHits === 0 &&
+        buildingBuildingHits === 0,
     };
   }
 

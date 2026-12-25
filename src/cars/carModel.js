@@ -49,7 +49,74 @@ function getSharedSpokeBlurAssets() {
 }
 
 function createGlbFlatOled() {
-  const group = new THREE.Group();
+  const steerPivot = new THREE.Group();
+  steerPivot.name = 'cockpitSteerPivot';
+  steerPivot.position.set(0, 0.630, -0.466);
+  steerPivot.rotation.x = -0.38;
+  steerPivot.visible = false;
+
+  const wheelGroup = new THREE.Group();
+  wheelGroup.name = 'steeringWheelMeshGroup';
+  steerPivot.add(wheelGroup);
+
+  const ownedGeometries = [];
+  const ownedMaterials = [];
+  const ownedTextures = [];
+
+  // 1. Carbon butterfly steering wheel body (center + top/bottom wing shoulders)
+  const carbonMat = new THREE.MeshStandardMaterial({ color: 0x151821, roughness: 0.42, metalness: 0.28 });
+  const gripMat = new THREE.MeshStandardMaterial({ color: 0x1e222c, roughness: 0.88, metalness: 0.05 });
+  ownedMaterials.push(carbonMat, gripMat);
+
+  const centerPlateGeo = new THREE.BoxGeometry(0.228, 0.106, 0.020);
+  const topArchGeo = new THREE.BoxGeometry(0.156, 0.026, 0.020);
+  topArchGeo.translate(0, 0.058, 0);
+  const botWingLGeo = new THREE.BoxGeometry(0.058, 0.040, 0.020);
+  botWingLGeo.rotateZ(-0.22);
+  botWingLGeo.translate(-0.088, -0.052, 0);
+  const botWingRGeo = new THREE.BoxGeometry(0.058, 0.040, 0.020);
+  botWingRGeo.rotateZ(0.22);
+  botWingRGeo.translate(0.088, -0.052, 0);
+  const carbonGeo = mergeGeometries([centerPlateGeo, topArchGeo, botWingLGeo, botWingRGeo], false);
+  centerPlateGeo.dispose();
+  topArchGeo.dispose();
+  botWingLGeo.dispose();
+  botWingRGeo.dispose();
+  ownedGeometries.push(carbonGeo);
+  wheelGroup.add(new THREE.Mesh(carbonGeo, carbonMat));
+
+  // 2. Ergonomic black rubber side grips
+  const gripLGeo = new THREE.BoxGeometry(0.036, 0.134, 0.028);
+  gripLGeo.translate(-0.122, -0.004, 0.004);
+  const gripRGeo = new THREE.BoxGeometry(0.036, 0.134, 0.028);
+  gripRGeo.translate(0.122, -0.004, 0.004);
+  const gripsGeo = mergeGeometries([gripLGeo, gripRGeo], false);
+  gripLGeo.dispose();
+  gripRGeo.dispose();
+  ownedGeometries.push(gripsGeo);
+  wheelGroup.add(new THREE.Mesh(gripsGeo, gripMat));
+
+  // 3. F1 rotary knobs & push buttons (red, yellow, cyan, green)
+  const btnSpecs = [
+    { x: -0.082, y: 0.028, col: 0xef4444 },
+    { x: -0.082, y: -0.004, col: 0xfacc15 },
+    { x: 0.082, y: 0.028, col: 0x38bdf8 },
+    { x: 0.082, y: -0.004, col: 0x22c55e },
+    { x: -0.044, y: -0.044, col: 0xfacc15 },
+    { x: 0.044, y: -0.044, col: 0xef4444 },
+  ];
+  const btnGeo = new THREE.CylinderGeometry(0.0085, 0.0085, 0.010, 8);
+  btnGeo.rotateX(Math.PI / 2);
+  ownedGeometries.push(btnGeo);
+  for (const b of btnSpecs) {
+    const bMat = new THREE.MeshStandardMaterial({ color: b.col, roughness: 0.35, metalness: 0.18 });
+    ownedMaterials.push(bMat);
+    const btn = new THREE.Mesh(btnGeo, bMat);
+    btn.position.set(b.x, b.y, 0.013);
+    wheelGroup.add(btn);
+  }
+
+  // 4. Centered OLED telemetry screen mounted flush on wheel face
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 128;
@@ -57,7 +124,7 @@ function createGlbFlatOled() {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
 
-  const geo = new THREE.PlaneGeometry(0.136, 0.076);
+  const geo = new THREE.PlaneGeometry(0.124, 0.066);
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
     polygonOffset: true,
@@ -65,11 +132,11 @@ function createGlbFlatOled() {
     polygonOffsetUnits: -4,
   });
   const screen = new THREE.Mesh(geo, mat);
-  group.add(screen);
-  // Seated flush on decoded GLB cockpitDetailMesh steering wheel face (y: 0.579..0.667, z: -0.458..-0.502)
-  group.position.set(0, 0.629, -0.474);
-  group.rotation.x = -0.459;
-  group.visible = false;
+  screen.position.set(0, 0.008, 0.012);
+  wheelGroup.add(screen);
+  ownedTextures.push(tex);
+  ownedMaterials.push(mat);
+  ownedGeometries.push(geo);
 
   let lastUpdateMs = 0;
   function updateOled(car, nowMs) {
@@ -108,7 +175,15 @@ function createGlbFlatOled() {
     tex.needsUpdate = true;
   }
 
-  return { group, updateOled, tex, mat, geo, rotateWithSteer: false };
+  return {
+    group: steerPivot,
+    wheelGroup,
+    updateOled,
+    ownedTextures,
+    ownedMaterials,
+    ownedGeometries,
+    rotateWithSteer: true,
+  };
 }
 
 function createGlbMirrorOverlay(sideSign) {
@@ -905,9 +980,9 @@ function buildGlbF1Car(car, assets) {
 
     oled = createGlbFlatOled();
     cockpitExtrasGroup.add(oled.group);
-    ownedTextures.push(oled.tex);
-    ownedMaterials.push(oled.mat);
-    ownedGeometries.push(oled.geo);
+    ownedTextures.push(...oled.ownedTextures);
+    ownedMaterials.push(...oled.ownedMaterials);
+    ownedGeometries.push(...oled.ownedGeometries);
 
     mirrorL = createGlbMirrorOverlay(-1);
     mirrorR = createGlbMirrorOverlay(1);
@@ -1210,10 +1285,6 @@ export function attachCarVisuals(car, scene, assets) {
     rig.chassisPitchGroup.rotation.z = car.roadBank || 0;
     rig.bodyGroup.rotation.x = car.pitch;
     rig.bodyGroup.rotation.z = car.roll;
-    if (rig.cockpitExtrasGroup) {
-      rig.cockpitExtrasGroup.rotation.x = car.pitch;
-      rig.cockpitExtrasGroup.rotation.z = car.roll;
-    }
 
     if (rig._lod < 2) {
       const spinX = -car.wheelSpin * wheelRadiusRatio;
@@ -1267,8 +1338,10 @@ export function attachCarVisuals(car, scene, assets) {
       if (rig.oled) {
         rig.oled.group.visible = isCockpit;
         if (isCockpit) {
-          if (rig.oled.rotateWithSteer !== false) {
-            rig.oled.group.rotation.z = -car.steerAngle * 2.2;
+          if (rig.oled.wheelGroup) {
+            rig.oled.wheelGroup.rotation.z = -car.steerAngle * 2.4;
+          } else if (rig.oled.rotateWithSteer !== false) {
+            rig.oled.group.rotation.z = -car.steerAngle * 2.4;
           }
           rig.oled.updateOled(car, nowMs);
         }

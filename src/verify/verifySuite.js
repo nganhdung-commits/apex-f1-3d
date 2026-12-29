@@ -596,8 +596,9 @@ export function installVerifySuite({
       const badDecoded = ghostMgr.decodeGhostPayload('G1_BROKEN_TRUNCATED_123');
       const codecOk =
         typeof payload === 'string' &&
-        payload.startsWith('G1_') &&
-        payload.length <= 2800 &&
+        payload.startsWith('G2-') &&
+        !payload.includes('_') &&
+        payload.length <= 500 &&
         !!decoded &&
         decoded.trackId === track.id &&
         decoded.samples.length >= 10 &&
@@ -1371,6 +1372,233 @@ export function installVerifySuite({
         mainRaceSessionMode: raceState.sessionMode,
         mainRaceTotalLaps: raceState.totalLaps,
         mainRaceStartPos: localCar.pos,
+      };
+    },
+    auditStraightBraking290: () => {
+      const track = getTrack();
+      const prevPhase = raceState.phase;
+      const prevSession = settings.sessionMode;
+      const prevBot = settings.autoTestBot;
+      const localCar = raceMgr.getLocalCar();
+      const n = track.samples;
+
+      // Find the straightest high-speed sample point far from pit lane
+      let bestIdx = 0;
+      let bestCurv = 999;
+      for (let i = 0; i < n; i += 2) {
+        const s = i / n;
+        if (track.isInPitRange?.(s)) continue;
+        const a = track.tangents[(i - 2 + n) % n];
+        const b = track.tangents[(i + 6) % n];
+        const dot = Math.max(-1, Math.min(1, a.x * b.x + a.z * b.z));
+        const curv = Math.acos(dot);
+        if (curv < bestCurv) {
+          bestCurv = curv;
+          bestIdx = i;
+        }
+      }
+
+      const pt = track.points[bestIdx];
+      const tan = track.tangents[bestIdx];
+      const startHeading = Math.atan2(-tan.x, -tan.z);
+      const startSpd = 80.56; // 290 km/h
+
+      settings.sessionMode = 'race';
+      settings.autoTestBot = false;
+      raceState.phase = 'racing';
+      localCar.active = true;
+      localCar.inPitLane = false;
+      localCar.pitting = false;
+      localCar.finished = false;
+      localCar.punctured = false;
+      localCar.offTrack = false;
+      localCar.onCurb = false;
+      localCar.x = pt.x;
+      localCar.y = pt.y + 0.16;
+      localCar.z = pt.z;
+      localCar.heading = startHeading;
+      localCar.vx = tan.x * startSpd;
+      localCar.vz = tan.z * startSpd;
+      localCar.vLong = startSpd;
+      localCar.vLat = 0;
+      localCar.speed = startSpd;
+      localCar.yawRate = 0;
+      localCar.steerAngle = 0;
+      localCar.trackIdx = bestIdx;
+      localCar.sNorm = bestIdx / n;
+      localCar.lateral = 0;
+      localCar.gear = 7;
+      localCar.rpm = 13200;
+      localCar.tireWear = [100, 100, 100, 100];
+      localCar.tireTemp = [88, 88, 88, 88];
+      localCar.fuelKg = 10;
+
+      let steps = 0;
+      let maxDeltaH = 0;
+      while (steps < 600 && localCar.speed * 3.6 >= 80) {
+        snapshotPrevState(localCar);
+        localCar.inThrottle = 0;
+        localCar.inBrake = 1;
+        localCar.inSteer = 0;
+        stepCarPhysics(localCar, FIXED_DT, simCtx);
+        let dh = localCar.heading - startHeading;
+        while (dh > Math.PI) dh -= Math.PI * 2;
+        while (dh < -Math.PI) dh += Math.PI * 2;
+        if (Math.abs(dh) > maxDeltaH) maxDeltaH = Math.abs(dh);
+        steps++;
+      }
+
+      const endKmh = Math.round(localCar.speed * 3.6);
+      const passed = steps > 5 && endKmh <= 80 && maxDeltaH < 0.15;
+
+      settings.sessionMode = prevSession;
+      settings.autoTestBot = prevBot;
+      raceMgr.resetGrid(settings, null, saveStore.getTrackRecord(track.id));
+      raceState.phase = prevPhase;
+
+      return {
+        trackId: track.id,
+        startKmh: 290,
+        endKmh,
+        steps,
+        maxDeltaHeadingRad: Number(maxDeltaH.toFixed(4)),
+        passed,
+      };
+    },
+    auditGhostG2AndFade: () => {
+      const track = getTrack();
+      const prevGhost = ghostMgr.getActiveGhost();
+      const prevIsCh = ghostMgr.isChallenge();
+
+      // Build synthetic 120-sample ghost
+      const n = track.samples;
+      const samples = [];
+      const lapSec = 62.5;
+      for (let i = 0; i <= 120; i++) {
+        const sNorm = i / 120;
+        const idx = Math.floor(sNorm * n) % n;
+        const pt = track.points[idx];
+        const tan = track.tangents[idx];
+        const yaw = Math.atan2(-tan.x, -tan.z);
+        samples.push([
+          Math.round(sNorm * lapSec * 100),
+          Math.round(pt.x * 10),
+          Math.round((pt.y + 0.16) * 10),
+          Math.round(pt.z * 10),
+          Math.round(yaw * 100),
+          Math.round(sNorm * 1000),
+        ]);
+      }
+
+      const payload = ghostMgr.encodeGhostPayload({
+        trackId: track.id,
+        lapSec,
+        driverCode: 'TST',
+        teamId: 'apex',
+        samples,
+      });
+      const fullUrl = `https://nganhdung-commits.github.io/apex-f1-3d/?track=${track.id}&ghost=${payload}`;
+      const decoded = ghostMgr.decodeGhostPayload(payload);
+      const urlOk =
+        payload.startsWith('G2-') &&
+        !payload.includes('_') &&
+        fullUrl.length < 550 &&
+        !!decoded &&
+        decoded.trackId === track.id &&
+        Math.abs(decoded.lapSec - lapSec) < 0.05;
+
+      // Test Proximity Fade at 10m, 5.75m, and 2.5m
+      ghostMgr.setActiveGhost(decoded, { isChallenge: true });
+      const refPt = { x: decoded.samples[20][1] * 0.1, y: decoded.samples[20][2] * 0.1, z: decoded.samples[20][3] * 0.1 };
+      const tSec = decoded.samples[20][0] * 0.01;
+
+      ghostMgr.updatePlayback(tSec, true, { x: refPt.x + 10.0, y: refPt.y, z: refPt.z });
+      const d10 = ghostMgr.getDebugInfo();
+      ghostMgr.updatePlayback(tSec, true, { x: refPt.x + 5.75, y: refPt.y, z: refPt.z });
+      const d575 = ghostMgr.getDebugInfo();
+      ghostMgr.updatePlayback(tSec, true, { x: refPt.x + 2.5, y: refPt.y, z: refPt.z });
+      const d25 = ghostMgr.getDebugInfo();
+
+      const fadeOk =
+        d10.visible === true &&
+        Math.abs((d10.material?.opacity ?? 0) - 0.38) < 0.02 &&
+        d575.visible === true &&
+        (d575.material?.opacity ?? 1) > 0.12 &&
+        (d575.material?.opacity ?? 1) < 0.30 &&
+        d25.visible === false;
+
+      ghostMgr.setActiveGhost(prevGhost, { isChallenge: prevIsCh });
+      ghostMgr.updatePlayback(0, false, null);
+
+      return {
+        trackId: track.id,
+        payloadLen: payload.length,
+        fullUrlLen: fullUrl.length,
+        hasUnderscore: payload.includes('_'),
+        codec: decoded?.codec || null,
+        urlOk,
+        op10m: d10.material?.opacity,
+        op575m: Number((d575.material?.opacity ?? 0).toFixed(3)),
+        vis25m: d25.visible,
+        fadeOk,
+        passed: urlOk && fadeOk,
+      };
+    },
+    auditReplayCockpitSync: () => {
+      const track = getTrack();
+      const prevPhase = raceState.phase;
+      const prevBot = settings.autoTestBot;
+      const localCar = raceMgr.getLocalCar();
+
+      settings.autoTestBot = true;
+      raceMgr.resetGrid(settings, null, null);
+      raceState.phase = 'racing';
+      replayMgr.beginAutoRecord();
+
+      let maxGear = 1;
+      let maxSteerAbs = 0;
+      for (let i = 0; i < 600; i++) {
+        snapshotPrevState(localCar);
+        stepAiDriver(localCar, FIXED_DT, track, cars, raceState, settings);
+        stepCarPhysics(localCar, FIXED_DT, simCtx);
+        replayMgr.recordTick(FIXED_DT, i * FIXED_DT);
+        if (localCar.gear > maxGear) maxGear = localCar.gear;
+        if (Math.abs(localCar.steerAngle) > maxSteerAbs) maxSteerAbs = Math.abs(localCar.steerAngle);
+      }
+
+      const rep = replayMgr.finalizeRecording();
+      const recOk = !!rep && rep.floatsPerCar === 15 && rep.frameCount >= 40 && maxGear >= 4;
+
+      // Test playback frame sync in COCKPIT mode
+      let pbMaxGear = 1;
+      let pbMaxSteer = 0;
+      if (recOk) {
+        replayMgr.startPlaybackObject?.(rep, 'menu');
+        // Fallback direct verify on packed frame array
+        const stride = rep.carCount * rep.floatsPerCar;
+        for (let f = 0; f < rep.frameCount; f++) {
+          const g = Math.round(rep.frames[f * stride + 9]);
+          const st = Math.abs(rep.frames[f * stride + 4]);
+          if (g > pbMaxGear) pbMaxGear = g;
+          if (st > pbMaxSteer) pbMaxSteer = st;
+        }
+        replayMgr.stopPlayback?.();
+      }
+
+      settings.autoTestBot = prevBot;
+      raceMgr.resetGrid(settings, null, saveStore.getTrackRecord(track.id));
+      raceState.phase = prevPhase;
+
+      const syncOk = pbMaxGear >= 4 && pbMaxSteer > 0.01;
+      return {
+        floatsPerCar: rep?.floatsPerCar || 0,
+        frameCount: rep?.frameCount || 0,
+        maxGear,
+        pbMaxGear,
+        pbMaxSteer: Number(pbMaxSteer.toFixed(4)),
+        recOk,
+        syncOk,
+        passed: recOk && syncOk,
       };
     },
   };

@@ -2,12 +2,89 @@ import * as THREE from 'three';
 import { TRACKS, TEAMS } from '../config/constants.js';
 import { DELTA_BINS } from './raceRules.js';
 
-const GHOST_PREFIX = 'G1_';
+const GHOST_PREFIX_V2 = 'G2-';
+const GHOST_PREFIX_V1 = 'G1_';
 const SAMPLE_INTERVAL = 1 / 12; // 12 Hz recording
 const MAX_URL_LEN = 2800;
-const MAX_URL_KEYFRAMES = 140;
+const MAX_G2_KEYFRAMES = 68;
 const VALID_TRACKS = new Set(Object.keys(TRACKS));
+const TRACK_LIST = Object.keys(TRACKS);
 const VALID_TEAMS = new Set(TEAMS.map((t) => t.id));
+const TEAM_LIST = TEAMS.map((t) => t.id);
+
+const B62_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+const B62_MAP = new Int8Array(128).fill(-1);
+for (let i = 0; i < B62_CHARS.length; i++) B62_MAP[B62_CHARS.charCodeAt(i)] = i;
+
+function bytesToBase62(bytes) {
+  let digits = [0];
+  for (let i = 0; i < bytes.length; i++) {
+    let carry = bytes[i];
+    for (let j = 0; j < digits.length; j++) {
+      const val = digits[j] * 256 + carry;
+      digits[j] = val % 62;
+      carry = Math.floor(val / 62);
+    }
+    while (carry > 0) {
+      digits.push(carry % 62);
+      carry = Math.floor(carry / 62);
+    }
+  }
+  let out = '';
+  for (let i = 0; i < bytes.length && bytes[i] === 0; i++) out += '0';
+  for (let i = digits.length - 1; i >= 0; i--) out += B62_CHARS[digits[i]];
+  return out;
+}
+
+function base62ToBytes(str) {
+  if (!str || /[^0-9A-Za-z]/.test(str)) return null;
+  let bytes = [0];
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code >= 128) return null;
+    const digit = B62_MAP[code];
+    if (digit < 0) return null;
+    let carry = digit;
+    for (let j = 0; j < bytes.length; j++) {
+      const val = bytes[j] * 62 + carry;
+      bytes[j] = val & 255;
+      carry = val >> 8;
+    }
+    while (carry > 0) {
+      bytes.push(carry & 255);
+      carry >>= 8;
+    }
+  }
+  let leadingZeros = 0;
+  for (let i = 0; i < str.length && str[i] === '0'; i++) leadingZeros++;
+  const out = new Uint8Array(leadingZeros + bytes.length);
+  for (let i = 0; i < bytes.length; i++) out[leadingZeros + i] = bytes[bytes.length - 1 - i];
+  return out;
+}
+
+function writeVarIntZigZag(arr, n) {
+  let zz = (n << 1) ^ (n >> 31);
+  zz >>>= 0;
+  while (zz >= 0x80) {
+    arr.push((zz & 0x7f) | 0x80);
+    zz >>>= 7;
+  }
+  arr.push(zz);
+}
+
+function readVarIntZigZag(bytes, state) {
+  let result = 0;
+  let shift = 0;
+  while (state.off < bytes.length && shift <= 28) {
+    const b = bytes[state.off++];
+    result |= (b & 0x7f) << shift;
+    if ((b & 0x80) === 0) {
+      return (result >>> 1) ^ -(result & 1);
+    }
+    shift += 7;
+  }
+  return null;
+}
 
 function utf8ToBase64Url(str) {
   const bytes = new TextEncoder().encode(str);
@@ -72,27 +149,6 @@ function downsampleSamples(samples, maxCount) {
   return out;
 }
 
-function packSamplesDelta(samples) {
-  const flat = [];
-  let pt = 0, px = 0, py = 0, pz = 0, pyaw = 0, ps = 0;
-  for (let i = 0; i < samples.length; i++) {
-    const s = samples[i];
-    const t = Math.round(s[0]);
-    const x = Math.round(s[1]);
-    const y = Math.round(s[2]);
-    const z = Math.round(s[3]);
-    const yaw = Math.round(s[4]);
-    const sn = Math.round(s[5]);
-    if (i === 0) {
-      flat.push(t, x, y, z, yaw, sn);
-    } else {
-      flat.push(t - pt, x - px, y - py, z - pz, yaw - pyaw, sn - ps);
-    }
-    pt = t; px = x; py = y; pz = z; pyaw = yaw; ps = sn;
-  }
-  return flat;
-}
-
 function unpackSamplesDelta(flat) {
   if (!Array.isArray(flat) || flat.length < 60 || flat.length % 6 !== 0) return null;
   const count = flat.length / 6;
@@ -123,39 +179,120 @@ function unpackSamplesDelta(flat) {
   return out;
 }
 
+// Compact binary G2- encoder using pure Base62 [0-9A-Za-z] (ZERO underscores -> safe in Messenger/Zalo!)
+// Quantizes samples coarsely (1m XZ, 0.25m Y, ~0.04rad yaw, ~0.1s dt) so full URL stays < 550 chars!
 export function encodeGhostPayload(ghostData) {
   if (!ghostData || !Array.isArray(ghostData.samples) || ghostData.samples.length < 10) return '';
-  if (!VALID_TRACKS.has(ghostData.trackId)) return '';
+  const trackIdx = TRACK_LIST.indexOf(ghostData.trackId);
+  if (trackIdx < 0) return '';
   const lapSec = Number(ghostData.lapSec);
   if (!Number.isFinite(lapSec) || lapSec <= 10 || lapSec >= 3600) return '';
 
-  const driverCode = String(ghostData.driverCode || 'YOU').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3) || 'YOU';
-  const teamId = VALID_TEAMS.has(ghostData.teamId) ? ghostData.teamId : 'apex';
+  const teamIdx = Math.max(0, TEAM_LIST.indexOf(ghostData.teamId));
+  const lapMs = Math.round(lapSec * 1000);
+  const maxFullPayloadLen = 460; // Leaves ample room for https://.../apex-f1-3d/?track=apex_gp&ghost= < 550 chars!
 
-  let maxPts = Math.min(MAX_URL_KEYFRAMES, ghostData.samples.length);
-  while (maxPts >= 20) {
+  let maxPts = Math.min(MAX_G2_KEYFRAMES, ghostData.samples.length);
+  while (maxPts >= 18) {
     const compact = downsampleSamples(ghostData.samples, maxPts);
-    const payloadObj = {
-      v: 1,
-      tr: ghostData.trackId,
-      l: Math.round(lapSec * 1000) / 1000,
-      c: driverCode,
-      tm: teamId,
-      d: packSamplesDelta(compact),
-    };
-    const encoded = GHOST_PREFIX + utf8ToBase64Url(JSON.stringify(payloadObj));
-    if (encoded.length <= MAX_URL_LEN) return encoded;
+    const bytes = [
+      2, // version = 2
+      (trackIdx & 0x0f) | ((teamIdx & 0x0f) << 4),
+      (lapMs >>> 16) & 0xff,
+      (lapMs >>> 8) & 0xff,
+      lapMs & 0xff,
+      compact.length & 0xff,
+    ];
+    let pt = 0, px = 0, py = 0, pz = 0, pyaw = 0;
+    for (let i = 0; i < compact.length; i++) {
+      const s = compact[i];
+      // Quantize to compact integers to hit < 550 char full URL budget cleanly
+      const t = Math.round(s[0] * 0.1);        // 0.1s units
+      const x = Math.round(s[1] * 0.1);        // 1m units
+      const y = Math.round(s[2] * 0.2);        // 0.5m units
+      const z = Math.round(s[3] * 0.1);        // 1m units
+      const yaw = Math.round(s[4] * 0.16);     // ~0.06 rad units
+      if (i === 0) {
+        writeVarIntZigZag(bytes, t);
+        writeVarIntZigZag(bytes, x);
+        writeVarIntZigZag(bytes, y);
+        writeVarIntZigZag(bytes, z);
+        writeVarIntZigZag(bytes, yaw);
+      } else {
+        writeVarIntZigZag(bytes, t - pt);
+        writeVarIntZigZag(bytes, x - px);
+        writeVarIntZigZag(bytes, y - py);
+        writeVarIntZigZag(bytes, z - pz);
+        writeVarIntZigZag(bytes, yaw - pyaw);
+      }
+      pt = t; px = x; py = y; pz = z; pyaw = yaw;
+    }
+    const encoded = GHOST_PREFIX_V2 + bytesToBase62(new Uint8Array(bytes));
+    if (encoded.length <= maxFullPayloadLen) return encoded;
     maxPts = Math.floor(maxPts * 0.8);
   }
   return '';
+}
+
+function decodeG2(trimmed) {
+  const bytes = base62ToBytes(trimmed.slice(GHOST_PREFIX_V2.length));
+  if (!bytes || bytes.length < 16 || bytes[0] !== 2) return null;
+  const meta = bytes[1];
+  const trackId = TRACK_LIST[meta & 0x0f];
+  const teamId = TEAM_LIST[(meta >> 4) & 0x0f] || 'apex';
+  if (!trackId || !VALID_TRACKS.has(trackId)) return null;
+  const lapMs = (bytes[2] << 16) | (bytes[3] << 8) | bytes[4];
+  const lapSec = lapMs / 1000;
+  const count = bytes[5];
+  if (!Number.isFinite(lapSec) || lapSec <= 10 || lapSec >= 3600 || count < 10 || count > 200) return null;
+
+  const st = { off: 6 };
+  const samples = new Array(count);
+  let t = 0, x = 0, y = 0, z = 0, yaw = 0;
+  for (let i = 0; i < count; i++) {
+    const dt = readVarIntZigZag(bytes, st);
+    const dx = readVarIntZigZag(bytes, st);
+    const dy = readVarIntZigZag(bytes, st);
+    const dz = readVarIntZigZag(bytes, st);
+    const dyaw = readVarIntZigZag(bytes, st);
+    if (dt === null || dx === null || dy === null || dz === null || dyaw === null) return null;
+    if (i === 0) {
+      t = dt; x = dx; y = dy; z = dz; yaw = dyaw;
+    } else {
+      t += dt; x += dx; y += dy; z += dz; yaw += dyaw;
+    }
+    const sNorm = count > 1 ? i / (count - 1) : 0;
+    samples[i] = [
+      t * 10,                // back to 10ms units
+      x * 10,                // back to 0.1m units
+      y * 5,                 // back to 0.1m units
+      z * 10,                // back to 0.1m units
+      Math.round(yaw / 0.16), // back to 0.01 rad units
+      Math.round(Math.max(0, Math.min(1, sNorm)) * 1000),
+    ];
+  }
+  const splits = buildSplitsFromSamples(samples, lapSec);
+  return {
+    trackId,
+    lapSec: Math.round(lapSec * 1000) / 1000,
+    driverCode: 'GHT',
+    teamId,
+    samples,
+    splits: Array.from(splits),
+    codec: 'G2',
+  };
 }
 
 export function decodeGhostPayload(rawStr) {
   try {
     if (typeof rawStr !== 'string') return null;
     const trimmed = rawStr.trim();
-    if (!trimmed.startsWith(GHOST_PREFIX) || trimmed.length > 6000) return null;
-    const json = base64UrlToUtf8(trimmed.slice(GHOST_PREFIX.length));
+    if (trimmed.startsWith(GHOST_PREFIX_V2)) {
+      if (trimmed.length > 1500) return null;
+      return decodeG2(trimmed);
+    }
+    if (!trimmed.startsWith(GHOST_PREFIX_V1) || trimmed.length > 6000) return null;
+    const json = base64UrlToUtf8(trimmed.slice(GHOST_PREFIX_V1.length));
     const parsed = JSON.parse(json);
     if (!parsed || typeof parsed !== 'object' || parsed.v !== 1) return null;
     if (!VALID_TRACKS.has(parsed.tr)) return null;
@@ -175,6 +312,7 @@ export function decodeGhostPayload(rawStr) {
       teamId,
       samples,
       splits: Array.from(splits),
+      codec: 'G1',
     };
   } catch {
     return null;
@@ -367,7 +505,7 @@ export function createGhostManager({ scene, assets, saveStore }) {
     return activeSplits;
   }
 
-  function updatePlayback(lapTime, visible) {
+  function updatePlayback(lapTime, visible, playerCar = null) {
     if (!visible || !activeGhost || !activeGhost.samples || activeGhost.samples.length < 2 || lapTime < 0) {
       ghostRoot.visible = false;
       return false;
@@ -375,36 +513,58 @@ export function createGhostManager({ scene, assets, saveStore }) {
     const samples = activeGhost.samples;
     const tCs = lapTime * 100;
     const lastIdx = samples.length - 1;
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    let yaw = 0;
     if (tCs >= samples[lastIdx][0]) {
       const s = samples[lastIdx];
-      ghostRoot.position.set(s[1] * 0.1, s[2] * 0.1, s[3] * 0.1);
-      ghostRoot.rotation.set(0, s[4] * 0.01, 0);
-      ghostRoot.visible = true;
-      return true;
-    }
+      x = s[1] * 0.1;
+      y = s[2] * 0.1;
+      z = s[3] * 0.1;
+      yaw = s[4] * 0.01;
+    } else {
+      // Binary search for bracketing samples
+      let lo = 0;
+      let hi = lastIdx;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        if (samples[mid][0] <= tCs) lo = mid;
+        else hi = mid;
+      }
+      const a = samples[lo];
+      const b = samples[hi];
+      const span = Math.max(0.001, b[0] - a[0]);
+      const frac = Math.max(0, Math.min(1, (tCs - a[0]) / span));
 
-    // Binary search for bracketing samples
-    let lo = 0;
-    let hi = lastIdx;
-    while (lo + 1 < hi) {
-      const mid = (lo + hi) >> 1;
-      if (samples[mid][0] <= tCs) lo = mid;
-      else hi = mid;
+      x = (a[1] + (b[1] - a[1]) * frac) * 0.1;
+      y = (a[2] + (b[2] - a[2]) * frac) * 0.1;
+      z = (a[3] + (b[3] - a[3]) * frac) * 0.1;
+      const yawA = a[4] * 0.01;
+      const yawB = b[4] * 0.01;
+      yaw = yawA + normalizeAngleDelta(yawA, yawB) * frac;
     }
-    const a = samples[lo];
-    const b = samples[hi];
-    const span = Math.max(0.001, b[0] - a[0]);
-    const frac = Math.max(0, Math.min(1, (tCs - a[0]) / span));
-
-    const x = (a[1] + (b[1] - a[1]) * frac) * 0.1;
-    const y = (a[2] + (b[2] - a[2]) * frac) * 0.1;
-    const z = (a[3] + (b[3] - a[3]) * frac) * 0.1;
-    const yawA = a[4] * 0.01;
-    const yawB = b[4] * 0.01;
-    const yaw = yawA + normalizeAngleDelta(yawA, yawB) * frac;
 
     ghostRoot.position.set(x, y, z);
     ghostRoot.rotation.set(0, yaw, 0);
+
+    // Proximity Fade so Ghost never obscures player view in T-CAM/COCKPIT
+    if (playerCar && Number.isFinite(playerCar.x) && Number.isFinite(playerCar.z)) {
+      const dx = x - playerCar.x;
+      const dy = y - (playerCar.y || 0);
+      const dz = z - playerCar.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < 3.5) {
+        ghostMat.opacity = 0;
+        ghostRoot.visible = false;
+        return false;
+      } else if (dist < 8.0) {
+        ghostMat.opacity = 0.06 + ((dist - 3.5) / 4.5) * 0.32;
+        ghostRoot.visible = true;
+        return true;
+      }
+    }
+    ghostMat.opacity = 0.38;
     ghostRoot.visible = true;
     return true;
   }

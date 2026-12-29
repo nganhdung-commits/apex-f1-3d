@@ -3128,3 +3128,29 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
 }
 
 
+
+.mfd-bb-btn {
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.8);
+  color: #e2e8f0;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.mfd-bb-btn:active {
+  background: rgba(56, 189, 248, 0.35);
+  border-color: #38bdf8;
+}
+.mfd-bb-val {
+  font-size: 10px;
+  font-weight: 800;
+  color: #38bdf8;
+  font-variant-numeric: tabular-nums;
+  padding: 0 2px;
+}
+#mfd-box.mfd-collapsed .mfd-bb-btn,
+#mfd-box.mfd-collapsed .mfd-bb-val {
+  display: none;
+}

@@ -3305,6 +3305,22 @@ export function buildScenery(scene, track, assets, env) {
         s.yaw = yaw;
       }
     },
+    spawnDebris(x, y, z, vx, vz, count = 4) {
+      const nCount = Math.min(8, Math.max(1, count | 0));
+      for (let i = 0; i < nCount; i++) {
+        const s = sparks[sparkCursor];
+        sparkCursor = (sparkCursor + 1) % sparkMax;
+        s.life = 0.55;
+        s.maxLife = 0.55;
+        s.x = x;
+        s.y = y + 0.1;
+        s.z = z;
+        s.vx = vx * 0.4 + (Math.random() - 0.5) * 8.5;
+        s.vy = 2.2 + Math.random() * 3.6;
+        s.vz = vz * 0.4 + (Math.random() - 0.5) * 8.5;
+        s.yaw = Math.random() * Math.PI * 2;
+      }
+    },
     spawnSmoke(x, y, z, vx, vz) {
       spawnBillboard(x, y, z, vx, vz, smokeColors.smoke, 0.55, 1.0, 1.0);
     },

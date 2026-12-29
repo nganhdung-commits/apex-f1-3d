@@ -32,7 +32,7 @@ export function updateCarDrs(car, brake, speed, allCars, track, raceState, setti
       if (Math.min(normDiff(car.sNorm, detS), normDiff(detS, car.sNorm)) < detectWin) {
         const gap = computeGapAheadSeconds(car, allCars, track);
         car.drsGapAhead = gap;
-        car.drsDetected[i] = gap <= 1.5;
+        car.drsDetected[i] = gap <= 1.0;
       }
     }
   } else if (car.lap < 2) {
@@ -54,7 +54,7 @@ export function updateCarDrs(car, brake, speed, allCars, track, raceState, setti
     } else if (car.lap >= 2) {
       if (!car.drsDetected[activeZoneIdx]) {
         const liveGap = computeGapAheadSeconds(car, allCars, track);
-        if (liveGap <= 1.5) car.drsDetected[activeZoneIdx] = true;
+        if (liveGap <= 1.0) car.drsDetected[activeZoneIdx] = true;
       }
       avail = !!car.drsDetected[activeZoneIdx];
     }
@@ -218,7 +218,10 @@ export function updateLapAndProgress(car, dt, raceState, onBanner, onRaceFinish,
       car.lapTime = 0;
       car.lap++;
       car.nextCheckpoint = 0;
-      if (raceState.sessionMode === 'timetrial') car.ers = 100;
+      if (raceState.sessionMode === 'timetrial') {
+        car.ers = 100;
+        car.frontWing = 100;
+      }
       if (!car.inPitLane) car.pitServicedThisLap = false;
       car.pitSpeedPenalized = false;
 

@@ -2,7 +2,7 @@ const REPLAY_DB_NAME = 'apex_f1_replays_v1';
 const REPLAY_STORE = 'replays';
 const MAX_SAVED_REPLAYS = 15;
 const RECORD_STEP_SEC = 0.05;
-const FLOATS_PER_CAR = 9;
+const FLOATS_PER_CAR = 15;
 const MAX_RECORD_FRAMES = 20 * 600;
 const COMPOUND_LIST = ['soft', 'medium', 'hard', 'inter', 'wet'];
 
@@ -101,7 +101,8 @@ function packCarFlags(car) {
   const pit = car.inPitLane || car.pitting ? 1 : 0;
   const lap = Math.min(31, Math.max(1, car.lap || 1)) & 31;
   const pos = Math.min(15, Math.max(1, car.pos || 1)) & 15;
-  return drs | (brk << 1) | (comp << 2) | (pit << 5) | (lap << 6) | (pos << 11);
+  const curb = car.onCurb ? 1 : 0;
+  return drs | (brk << 1) | (comp << 2) | (pit << 5) | (lap << 6) | (pos << 11) | (curb << 15);
 }
 
 function unpackCarFlags(packed) {
@@ -113,6 +114,7 @@ function unpackCarFlags(packed) {
     inPitLane: ((v >> 5) & 1) !== 0,
     lap: (v >> 6) & 31,
     pos: (v >> 11) & 15,
+    onCurb: ((v >> 15) & 1) !== 0,
   };
 }
 
@@ -157,7 +159,7 @@ export function createReplayManager(callbacks) {
   let videoTimer = null;
   let recStream = null;
 
-  const camLabels = ['T-CAM', 'COCKPIT', 'CHASE', 'TV CAM'];
+  const camLabels = ['T-CAM', 'COCKPIT', 'CHASE', 'TV CAM', 'HELI CAM'];
 
   function beginAutoRecord() {
     if (playing) return;
@@ -205,6 +207,12 @@ export function createReplayManager(callbacks) {
       frame[off + 6] = c.speed || 0;
       frame[off + 7] = c.rpm || 5500;
       frame[off + 8] = packCarFlags(c);
+      frame[off + 9] = c.gear || 1;
+      frame[off + 10] = c.inThrottle || 0;
+      frame[off + 11] = c.inBrake || 0;
+      frame[off + 12] = c.ers ?? 100;
+      frame[off + 13] = c.pitch || 0;
+      frame[off + 14] = c.roll || 0;
     }
     recTimes.push(elapsed);
     recFrames.push(frame);
@@ -236,6 +244,7 @@ export function createReplayManager(callbacks) {
       theme: recMeta.theme,
       totalLaps: recMeta.totalLaps,
       carCount: recCarCount,
+      floatsPerCar: FLOATS_PER_CAR,
       carsMeta: recMeta.carsMeta,
       durationSec: Math.max(0.1, dur),
       frameCount,
@@ -268,6 +277,7 @@ export function createReplayManager(callbacks) {
     if (!activeReplay) return null;
     const { times, frames, frameCount, carCount } = activeReplay;
     if (!frameCount || frameCount < 1) return null;
+    const fpc = activeReplay.floatsPerCar || 9;
 
     const t0 = times[0];
     const tEnd = times[frameCount - 1];
@@ -287,7 +297,7 @@ export function createReplayManager(callbacks) {
     const alpha = f0 === f1 ? 0 : Math.min(1, Math.max(0, (targetT - times[f0]) / span));
 
     const cars = callbacks.getCars();
-    const stride = carCount * FLOATS_PER_CAR;
+    const stride = carCount * fpc;
     const base0 = f0 * stride;
     const base1 = f1 * stride;
 
@@ -301,8 +311,8 @@ export function createReplayManager(callbacks) {
       c.active = true;
       if (c.mesh) c.mesh.visible = true;
 
-      const o0 = base0 + i * FLOATS_PER_CAR;
-      const o1 = base1 + i * FLOATS_PER_CAR;
+      const o0 = base0 + i * fpc;
+      const o1 = base1 + i * fpc;
       const x = frames[o0] + (frames[o1] - frames[o0]) * alpha;
       const y = frames[o0 + 1] + (frames[o1 + 1] - frames[o0 + 1]) * alpha;
       const z = frames[o0 + 2] + (frames[o1 + 2] - frames[o0 + 2]) * alpha;
@@ -318,14 +328,30 @@ export function createReplayManager(callbacks) {
       c.z = c.prevZ = c.renderZ = z;
       c.heading = c.prevHeading = c.renderHeading = h;
       c.steerAngle = steer;
+      c.inSteer = 0; // Drive cockpit steering wheel cleanly from recorded steerAngle
+      c.inReverse = false;
       c.wheelSpin = spin;
       c.speed = spd;
       c.rpm = rpm;
       c.drsActive = flags.drsActive;
-      c.inBrake = flags.braking ? 0.8 : 0;
+      c.onCurb = flags.onCurb;
       c.inPitLane = flags.inPitLane;
       c.lap = flags.lap;
       c.pos = flags.pos;
+
+      if (fpc >= 15) {
+        c.gear = Math.max(1, Math.min(8, Math.round(frames[o0 + 9])));
+        c.inThrottle = frames[o0 + 10] + (frames[o1 + 10] - frames[o0 + 10]) * alpha;
+        c.inBrake = frames[o0 + 11] + (frames[o1 + 11] - frames[o0 + 11]) * alpha;
+        c.ers = frames[o0 + 12] + (frames[o1 + 12] - frames[o0 + 12]) * alpha;
+        c.pitch = frames[o0 + 13] + (frames[o1 + 13] - frames[o0 + 13]) * alpha;
+        c.roll = frames[o0 + 14] + (frames[o1 + 14] - frames[o0 + 14]) * alpha;
+      } else {
+        c.inBrake = flags.braking ? 0.8 : 0;
+        const estG = Math.max(1, Math.min(8, Math.floor((spd * 3.6) / 42) + 1));
+        c.gear = estG;
+      }
+
       if (c.compound !== flags.compound) {
         c.compound = flags.compound;
         c.setCompoundVisual?.(flags.compound);
@@ -335,7 +361,23 @@ export function createReplayManager(callbacks) {
   }
 
   function updateReplayCamera(camera, car, dt) {
-    if (!car || camMode !== 3) return false;
+    if (!car) return false;
+    if (camMode === 4) {
+      // HELI CAM: sweeping aerial broadcast tracking shot
+      const angle = playTime * 0.22;
+      const hx = car.renderX + Math.cos(angle) * 26;
+      const hz = car.renderZ + Math.sin(angle) * 26;
+      const hy = car.renderY + 18;
+      camera.position.set(hx, hy, hz);
+      camera.lookAt(car.renderX, car.renderY + 0.6, car.renderZ);
+      const fov = 50;
+      if (Math.abs(camera.fov - fov) > 0.1) {
+        camera.fov += (fov - camera.fov) * (1 - Math.exp(-6 * dt));
+        camera.updateProjectionMatrix();
+      }
+      return true;
+    }
+    if (camMode !== 3) return false;
     const dx = car.renderX - tvAnchor.x;
     const dz = car.renderZ - tvAnchor.z;
     if (!tvAnchor.valid || dx * dx + dz * dz > 75 * 75 || Math.abs(playTime - tvAnchor.lastAnchorT) > 4.2) {
@@ -357,7 +399,7 @@ export function createReplayManager(callbacks) {
     const dist = Math.sqrt(Math.max(1, (car.renderX - tvAnchor.x) ** 2 + (car.renderZ - tvAnchor.z) ** 2));
     const fov = Math.max(24, Math.min(54, 52 - dist * 0.36));
     if (Math.abs(camera.fov - fov) > 0.08) {
-      camera.fov += (fov - camera.fov) * Math.min(1, dt * 6);
+      camera.fov += (fov - camera.fov) * (1 - Math.exp(-6 * dt));
       camera.updateProjectionMatrix();
     }
     return true;

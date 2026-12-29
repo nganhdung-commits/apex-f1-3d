@@ -316,12 +316,12 @@ export function createEnvironment(scene, renderer, assets) {
       scene.background = assets.hdriNight ? assets.hdriNight.background : new THREE.Color(0x030612);
       skyMesh.visible = !assets.hdriNight;
       sunLight.color.setHex(0x93c5fd);
-      sunLight.intensity = quality === 'low' ? 1.05 : 0.85;
-      hemiLight.color.setHex(0x334b7d);
-      hemiLight.groundColor.setHex(0x070a12);
-      hemiLight.intensity = quality === 'low' ? 0.52 : 0.34;
-      fillLight.intensity = quality === 'low' ? 0.34 : 0.22;
-      renderer.toneMappingExposure = 1.04;
+      sunLight.intensity = quality === 'low' ? 1.45 : 1.28;
+      hemiLight.color.setHex(0x47669e);
+      hemiLight.groundColor.setHex(0x111827);
+      hemiLight.intensity = quality === 'low' ? 0.72 : 0.56;
+      fillLight.intensity = quality === 'low' ? 0.48 : 0.36;
+      renderer.toneMappingExposure = 1.18;
     } else if (isRain) {
       uniforms.uSunDir.value.set(-0.35, 0.45, -0.52).normalize();
       uniforms.uLowCol.value.setRGB(0.38, 0.45, 0.54);

@@ -397,9 +397,43 @@ export function createInputManager(callbacks) {
     };
   }
 
+  let gpDeadzone = 0.08;
+  let gpSensitivity = 1.0;
+  let lastGamepad = null;
+
+  function setGamepadConfig({ deadzone, sensitivity } = {}) {
+    if (Number.isFinite(Number(deadzone))) gpDeadzone = Math.max(0.02, Math.min(0.3, Number(deadzone)));
+    if (Number.isFinite(Number(sensitivity))) gpSensitivity = Math.max(0.5, Math.min(1.6, Number(sensitivity)));
+  }
+
+  function rumbleGamepad(weakMag = 0.25, strongMag = 0.45, durationMs = 90) {
+    const act = lastGamepad?.vibrationActuator;
+    if (!act || typeof act.playEffect !== 'function') return;
+    try {
+      act.playEffect('dual-rumble', {
+        startDelay: 0,
+        duration: Math.max(20, Math.min(400, durationMs)),
+        weakMagnitude: Math.max(0, Math.min(1, weakMag)),
+        strongMagnitude: Math.max(0, Math.min(1, strongMag)),
+      }).catch(() => {});
+    } catch {
+      // Ignore unsupported vibration actuator
+    }
+  }
+
+  function applySteerCurve(x) {
+    const clamped = Math.max(-1, Math.min(1, x));
+    return Math.sign(clamped) * Math.pow(Math.abs(clamped), 1.6);
+  }
+
+  const gpOut = { gpSteer: 0, gpThr: 0, gpBrk: 0, gpLookBack: false };
+
   function pollGamepad() {
     const gps = navigator.getGamepads?.();
-    if (!gps) return null;
+    if (!gps) {
+      lastGamepad = null;
+      return null;
+    }
     let gp = null;
     for (let i = 0; i < gps.length; i++) {
       if (gps[i] && gps[i].connected) {
@@ -407,10 +441,13 @@ export function createInputManager(callbacks) {
         break;
       }
     }
+    lastGamepad = gp;
     if (!gp) return null;
 
     const rawAxis = gp.axes[0] || 0;
-    const gpSteer = Math.abs(rawAxis) < 0.12 ? 0 : (rawAxis - Math.sign(rawAxis) * 0.12) / 0.88;
+    const absA = Math.abs(rawAxis);
+    const normAxis = absA < gpDeadzone ? 0 : (rawAxis - Math.sign(rawAxis) * gpDeadzone) / Math.max(0.1, 1 - gpDeadzone);
+    const gpSteer = applySteerCurve(normAxis * gpSensitivity);
     const gpThr = gp.buttons[7]?.value || (gp.buttons[0]?.pressed ? 1 : 0);
     const gpBrk = gp.buttons[6]?.value || 0;
     const gpLookBack = !!(gp.buttons[10]?.pressed || gp.buttons[11]?.pressed);
@@ -427,30 +464,41 @@ export function createInputManager(callbacks) {
     if (edge(1)) callbacks.onToggleErs?.();
     if (edge(2)) callbacks.onToggleDrs?.();
     if (edge(3)) callbacks.onCycleCamera?.();
+    if (edge(9)) callbacks.onMenu?.();
 
-    return { gpSteer, gpThr, gpBrk, gpLookBack };
+    gpOut.gpSteer = gpSteer;
+    gpOut.gpThr = gpThr;
+    gpOut.gpBrk = gpBrk;
+    gpOut.gpLookBack = gpLookBack;
+    return gpOut;
   }
 
   let keyThrSmooth = 0;
   let keyBrkSmooth = 0;
   let keySteerSmooth = 0;
+  let btnSteerSmooth = 0;
 
-  function sample() {
+  function sample(dt = 1 / 120) {
+    const safeDt = Math.max(0.001, Math.min(0.05, dt || 1 / 120));
     const kThrTarget = keys.KeyW || keys.ArrowUp ? 1 : 0;
     const kBrkTarget = keys.KeyS || keys.ArrowDown || keys.Space ? 1 : 0;
     const kSteerTarget = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
 
-    // Progressive ramp for PC keyboard (~100ms ramp at 120Hz)
-    keyThrSmooth += (kThrTarget - keyThrSmooth) * (kThrTarget > keyThrSmooth ? 0.14 : 0.25);
-    keyBrkSmooth += (kBrkTarget - keyBrkSmooth) * (kBrkTarget > keyBrkSmooth ? 0.16 : 0.28);
-    keySteerSmooth += (kSteerTarget - keySteerSmooth) * (kSteerTarget !== 0 ? 0.12 : 0.22);
+    // FPS-independent progressive ramps for PC keyboard & touch buttons
+    keyThrSmooth += (kThrTarget - keyThrSmooth) * (1 - Math.exp(-(kThrTarget > keyThrSmooth ? 18 : 34) * safeDt));
+    keyBrkSmooth += (kBrkTarget - keyBrkSmooth) * (1 - Math.exp(-(kBrkTarget > keyBrkSmooth ? 21 : 38) * safeDt));
+    keySteerSmooth += (kSteerTarget - keySteerSmooth) * (1 - Math.exp(-(kSteerTarget !== 0 ? 15 : 30) * safeDt));
     if (Math.abs(keyThrSmooth) < 0.01) keyThrSmooth = 0;
     if (Math.abs(keyBrkSmooth) < 0.01) keyBrkSmooth = 0;
     if (Math.abs(keySteerSmooth) < 0.01) keySteerSmooth = 0;
 
+    const btnTarget = (state.btnSteerR ? 1 : 0) - (state.btnSteerL ? 1 : 0);
+    btnSteerSmooth += (btnTarget - btnSteerSmooth) * (1 - Math.exp(-(btnTarget !== 0 ? 14 : 28) * safeDt));
+    if (Math.abs(btnSteerSmooth) < 0.01) btnSteerSmooth = 0;
+
     let touchSteer = 0;
     if (state.controlMode === 'slider') touchSteer = state.touchSteer;
-    else if (state.controlMode === 'buttons') touchSteer = (state.btnSteerR ? 1 : 0) - (state.btnSteerL ? 1 : 0);
+    else if (state.controlMode === 'buttons') touchSteer = applySteerCurve(btnSteerSmooth);
     else if (state.controlMode === 'gyro') touchSteer = state.gyroSteer;
 
     const gp = pollGamepad();
@@ -458,9 +506,10 @@ export function createInputManager(callbacks) {
     const gpBrk = gp ? gp.gpBrk : 0;
     const gpSteer = gp ? gp.gpSteer : 0;
 
+    const keyCurved = applySteerCurve(keySteerSmooth);
     state.throttle = Math.max(keyThrSmooth, state.touchThrottle, gpThr);
     state.brake = Math.max(keyBrkSmooth, state.touchBrake, gpBrk);
-    state.steer = kSteerTarget !== 0 || Math.abs(keySteerSmooth) > 0.02 ? keySteerSmooth : gpSteer !== 0 ? gpSteer : touchSteer;
+    state.steer = kSteerTarget !== 0 || Math.abs(keySteerSmooth) > 0.02 ? keyCurved : gpSteer !== 0 ? gpSteer : touchSteer;
     state.lookBack = !!(keys.KeyB || state.touchLookBack || (gp && gp.gpLookBack));
     return state;
   }
@@ -469,6 +518,8 @@ export function createInputManager(callbacks) {
     state,
     sample,
     setControlMode,
+    setGamepadConfig,
+    rumbleGamepad,
     requestGyroPermission,
     hasGyroPermission,
     calibrateGyro,

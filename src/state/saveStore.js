@@ -458,6 +458,19 @@ export function createSaveStore() {
     }
   }
 
+  function clearTrackRecordAndGhost(trackId) {
+    if (!VALID_TRACKS.has(trackId)) return false;
+    delete state.records[trackId];
+    save();
+    const map = loadGhosts();
+    delete map[trackId];
+    try {
+      return safeWriteStorage(GHOSTS_KEY, JSON.stringify(map));
+    } catch {
+      return false;
+    }
+  }
+
   load();
 
   return {
@@ -471,6 +484,7 @@ export function createSaveStore() {
     getTrackRecord,
     getTrackGhost,
     saveTrackGhost,
+    clearTrackRecordAndGhost,
     recordLap,
     recordRaceStart,
     recordRaceFinish,

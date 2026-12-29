@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { TRACKS, TEAMS } from '../config/constants.js';
 import { DELTA_BINS } from './raceRules.js';
 
-const GHOST_PREFIX_V2 = 'G2-';
+const GHOST_PREFIX_V2 = 'G2';
+const GHOST_PREFIX_V2_LEGACY = 'G2-';
 const GHOST_PREFIX_V1 = 'G1_';
 const SAMPLE_INTERVAL = 1 / 12; // 12 Hz recording
 const MAX_URL_LEN = 2800;
-const MAX_G2_KEYFRAMES = 68;
+const MAX_G2_KEYFRAMES = 150;
 const VALID_TRACKS = new Set(Object.keys(TRACKS));
 const TRACK_LIST = Object.keys(TRACKS);
 const VALID_TEAMS = new Set(TEAMS.map((t) => t.id));
@@ -141,12 +142,43 @@ function buildSplitsFromSamples(samples, lapSec) {
 
 function downsampleSamples(samples, maxCount) {
   if (!Array.isArray(samples) || samples.length <= maxCount) return samples;
-  const out = [];
-  const step = (samples.length - 1) / (maxCount - 1);
-  for (let i = 0; i < maxCount; i++) {
-    out.push(samples[Math.round(i * step)]);
+  const n = samples.length;
+  if (maxCount <= 2) return [samples[0], samples[n - 1]];
+
+  // Always keep endpoints; score interior points by yaw/lateral/heading curvature change so corners stay crisp
+  const scores = new Float32Array(n);
+  scores[0] = Infinity;
+  scores[n - 1] = Infinity;
+  for (let i = 1; i < n - 1; i++) {
+    const prev = samples[i - 1];
+    const curr = samples[i];
+    const next = samples[i + 1];
+    const dYaw = Math.abs(normalizeAngleDelta((prev[4] || 0) * 0.01, (next[4] || 0) * 0.01));
+    const latPrev = prev.length >= 7 ? prev[6] * 0.1 : 0;
+    const latCurr = curr.length >= 7 ? curr[6] * 0.1 : 0;
+    const latNext = next.length >= 7 ? next[6] * 0.1 : 0;
+    const dLat = Math.abs(latCurr - 0.5 * (latPrev + latNext));
+    const tSpan = Math.max(0.05, ((next[0] || 0) - (prev[0] || 0)) * 0.01);
+    // Base weight ensures straights never collapse into huge time gaps
+    scores[i] = 0.08 + dYaw * 14 + dLat * 3.5 + tSpan * 0.25;
   }
-  return out;
+
+  // Distribute quota via cumulative importance sampling (deterministic, O(N), zero wall-clip drift)
+  const cum = new Float32Array(n);
+  cum[0] = 0;
+  for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + scores[i];
+  const total = cum[n - 1];
+  const chosen = [0];
+  let cursor = 1;
+  for (let k = 1; k < maxCount - 1; k++) {
+    const target = (total * k) / (maxCount - 1);
+    while (cursor < n - 2 && cum[cursor] < target) cursor++;
+    const last = chosen[chosen.length - 1];
+    const pick = cursor <= last ? Math.min(n - 2, last + 1) : cursor;
+    chosen.push(pick);
+  }
+  chosen.push(n - 1);
+  return chosen.map((idx) => samples[idx]);
 }
 
 function unpackSamplesDelta(flat) {
@@ -179,8 +211,8 @@ function unpackSamplesDelta(flat) {
   return out;
 }
 
-// Compact binary G2- encoder using pure Base62 [0-9A-Za-z] (ZERO underscores -> safe in Messenger/Zalo!)
-// Quantizes samples coarsely (1m XZ, 0.25m Y, ~0.04rad yaw, ~0.1s dt) so full URL stays < 550 chars!
+// Compact binary G2 encoder (payload version 3: track-relative t, sNorm, lateral) using pure Base62 [0-9A-Za-z]
+// Zero hyphens or underscores -> safe in Messenger/Zalo; full URL stays well under 500 chars!
 export function encodeGhostPayload(ghostData) {
   if (!ghostData || !Array.isArray(ghostData.samples) || ghostData.samples.length < 10) return '';
   const trackIdx = TRACK_LIST.indexOf(ghostData.trackId);
@@ -190,42 +222,37 @@ export function encodeGhostPayload(ghostData) {
 
   const teamIdx = Math.max(0, TEAM_LIST.indexOf(ghostData.teamId));
   const lapMs = Math.round(lapSec * 1000);
-  const maxFullPayloadLen = 460; // Leaves ample room for https://.../apex-f1-3d/?track=apex_gp&ghost= < 550 chars!
+  const maxFullPayloadLen = 460;
 
   let maxPts = Math.min(MAX_G2_KEYFRAMES, ghostData.samples.length);
   while (maxPts >= 18) {
     const compact = downsampleSamples(ghostData.samples, maxPts);
     const bytes = [
-      2, // version = 2
+      3, // version = 3 (track-relative: t, sNorm, lateral)
       (trackIdx & 0x0f) | ((teamIdx & 0x0f) << 4),
       (lapMs >>> 16) & 0xff,
       (lapMs >>> 8) & 0xff,
       lapMs & 0xff,
       compact.length & 0xff,
     ];
-    let pt = 0, px = 0, py = 0, pz = 0, pyaw = 0;
+    let pt = 0, psn = 0, plat = 0;
     for (let i = 0; i < compact.length; i++) {
       const s = compact[i];
-      // Quantize to compact integers to hit < 550 char full URL budget cleanly
-      const t = Math.round(s[0] * 0.1);        // 0.1s units
-      const x = Math.round(s[1] * 0.1);        // 1m units
-      const y = Math.round(s[2] * 0.2);        // 0.5m units
-      const z = Math.round(s[3] * 0.1);        // 1m units
-      const yaw = Math.round(s[4] * 0.16);     // ~0.06 rad units
+      const t = Math.round((s[0] || 0) * 0.1); // 0.1s units
+      const snNorm = Math.max(0, Math.min(1, (s[5] || 0) * 0.001));
+      const sn = Math.round(snNorm * 10000); // 0..10000
+      const latMeters = s.length >= 7 && Number.isFinite(s[6]) ? s[6] * 0.1 : 0;
+      const lat = Math.round(latMeters * 5); // 0.2m units
       if (i === 0) {
         writeVarIntZigZag(bytes, t);
-        writeVarIntZigZag(bytes, x);
-        writeVarIntZigZag(bytes, y);
-        writeVarIntZigZag(bytes, z);
-        writeVarIntZigZag(bytes, yaw);
+        writeVarIntZigZag(bytes, sn);
+        writeVarIntZigZag(bytes, lat);
       } else {
         writeVarIntZigZag(bytes, t - pt);
-        writeVarIntZigZag(bytes, x - px);
-        writeVarIntZigZag(bytes, y - py);
-        writeVarIntZigZag(bytes, z - pz);
-        writeVarIntZigZag(bytes, yaw - pyaw);
+        writeVarIntZigZag(bytes, sn - psn);
+        writeVarIntZigZag(bytes, lat - plat);
       }
-      pt = t; px = x; py = y; pz = z; pyaw = yaw;
+      pt = t; psn = sn; plat = lat;
     }
     const encoded = GHOST_PREFIX_V2 + bytesToBase62(new Uint8Array(bytes));
     if (encoded.length <= maxFullPayloadLen) return encoded;
@@ -234,9 +261,11 @@ export function encodeGhostPayload(ghostData) {
   return '';
 }
 
-function decodeG2(trimmed) {
-  const bytes = base62ToBytes(trimmed.slice(GHOST_PREFIX_V2.length));
-  if (!bytes || bytes.length < 16 || bytes[0] !== 2) return null;
+function decodeG2(trimmed, prefixLen = GHOST_PREFIX_V2.length) {
+  const bytes = base62ToBytes(trimmed.slice(prefixLen));
+  if (!bytes || bytes.length < 16) return null;
+  const ver = bytes[0];
+  if (ver !== 2 && ver !== 3) return null;
   const meta = bytes[1];
   const trackId = TRACK_LIST[meta & 0x0f];
   const teamId = TEAM_LIST[(meta >> 4) & 0x0f] || 'apex';
@@ -248,6 +277,40 @@ function decodeG2(trimmed) {
 
   const st = { off: 6 };
   const samples = new Array(count);
+
+  if (ver === 3) {
+    let t = 0, sn = 0, lat = 0;
+    for (let i = 0; i < count; i++) {
+      const dt = readVarIntZigZag(bytes, st);
+      const dsn = readVarIntZigZag(bytes, st);
+      const dlat = readVarIntZigZag(bytes, st);
+      if (dt === null || dsn === null || dlat === null) return null;
+      if (i === 0) {
+        t = dt; sn = dsn; lat = dlat;
+      } else {
+        t += dt; sn += dsn; lat += dlat;
+      }
+      const clampedSn = Math.max(0, Math.min(10000, sn));
+      samples[i] = [
+        t * 10,             // back to 10ms units
+        0, 0, 0, 0,         // derived from track spline during playback
+        clampedSn * 0.1,    // 0..1000 scale (0.0001 precision)
+        lat * 2,            // 0.2m units -> 0.1m units
+      ];
+    }
+    const splits = buildSplitsFromSamples(samples, lapSec);
+    return {
+      trackId,
+      lapSec: Math.round(lapSec * 1000) / 1000,
+      driverCode: 'GHT',
+      teamId,
+      samples,
+      splits: Array.from(splits),
+      codec: 'G3',
+    };
+  }
+
+  // Legacy v2 XYZ payload
   let t = 0, x = 0, y = 0, z = 0, yaw = 0;
   for (let i = 0; i < count; i++) {
     const dt = readVarIntZigZag(bytes, st);
@@ -287,9 +350,13 @@ export function decodeGhostPayload(rawStr) {
   try {
     if (typeof rawStr !== 'string') return null;
     const trimmed = rawStr.trim();
+    if (trimmed.startsWith(GHOST_PREFIX_V2_LEGACY)) {
+      if (trimmed.length > 1500) return null;
+      return decodeG2(trimmed, GHOST_PREFIX_V2_LEGACY.length);
+    }
     if (trimmed.startsWith(GHOST_PREFIX_V2)) {
       if (trimmed.length > 1500) return null;
-      return decodeG2(trimmed);
+      return decodeG2(trimmed, GHOST_PREFIX_V2.length);
     }
     if (!trimmed.startsWith(GHOST_PREFIX_V1) || trimmed.length > 6000) return null;
     const json = base64UrlToUtf8(trimmed.slice(GHOST_PREFIX_V1.length));
@@ -366,6 +433,11 @@ export function createGhostManager({ scene, assets, saveStore }) {
   let activeGhost = null;
   let activeSplits = null;
   let isChallengeGhost = false;
+  let lastValidLocalGhost = null;
+
+  // Reused scratch objects (zero allocation inside requestAnimationFrame)
+  const tmpTrackPt = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
+  const tmpProj = { idx: 0, sNorm: 0, lateral: 0, dist: 0 };
 
   // Recording state
   let recTrackId = '';
@@ -391,7 +463,13 @@ export function createGhostManager({ scene, assets, saveStore }) {
   }
 
   function recordSample(car, dt) {
-    if (!car || car.inPitLane) return;
+    if (!car) return;
+    const inPitShortcut = !!(car.inPitLane || car.pitSpeedZone || car.pitSpeedPenalized || (car.pitState && car.pitState !== 'none'));
+    if (inPitShortcut) {
+      if (car.lap >= 1) recInvalid = true;
+      if ((car.sNorm || 0) > 0.88 || (car.sNorm || 0) < 0.12) nextLapInvalid = true;
+      return;
+    }
     const inFinalSection = (car.sNorm || 0) > 0.88;
     const checkCut = car.lap >= 1 || inFinalSection;
     if (checkCut) {
@@ -425,6 +503,7 @@ export function createGhostManager({ scene, assets, saveStore }) {
       Math.round(car.z * 10),
       Math.round(car.heading * 100), // 0.01 rad
       Math.round(Math.max(0, Math.min(1, car.sNorm)) * 1000),
+      Math.round((car.lateral || 0) * 10), // 0.1m lateral offset
     ]);
   }
 
@@ -442,7 +521,7 @@ export function createGhostManager({ scene, assets, saveStore }) {
     const last = savedSamples[savedSamples.length - 1];
     const lapCs = Math.round(lapTime * 100);
     if (last[0] < lapCs) {
-      savedSamples.push([lapCs, last[1], last[2], last[3], last[4], 1000]);
+      savedSamples.push([lapCs, last[1], last[2], last[3], last[4], 1000, last.length >= 7 ? last[6] : 0]);
     }
 
     const ghostData = {
@@ -453,6 +532,8 @@ export function createGhostManager({ scene, assets, saveStore }) {
       samples: savedSamples,
       splits: splits ? Array.from(splits) : Array.from(buildSplitsFromSamples(savedSamples, lapTime)),
     };
+
+    lastValidLocalGhost = ghostData;
 
     const existing = saveStore?.getTrackGhost?.(trackId);
     const isNewPb = !existing || existing.lapSec <= 0 || ghostData.lapSec < existing.lapSec;
@@ -490,11 +571,20 @@ export function createGhostManager({ scene, assets, saveStore }) {
   }
 
   function clearGhost() {
+    lastValidLocalGhost = null;
     setActiveGhost(null);
   }
 
   function getActiveGhost() {
     return activeGhost;
+  }
+
+  function getShareableGhost(trackId) {
+    const saved = saveStore?.getTrackGhost?.(trackId);
+    if (saved) return saved;
+    if (lastValidLocalGhost && lastValidLocalGhost.trackId === trackId) return lastValidLocalGhost;
+    if (activeGhost && !isChallengeGhost && activeGhost.trackId === trackId) return activeGhost;
+    return null;
   }
 
   function isChallenge() {
@@ -505,7 +595,7 @@ export function createGhostManager({ scene, assets, saveStore }) {
     return activeSplits;
   }
 
-  function updatePlayback(lapTime, visible, playerCar = null) {
+  function updatePlayback(lapTime, visible, playerCar = null, track = null) {
     if (!visible || !activeGhost || !activeGhost.samples || activeGhost.samples.length < 2 || lapTime < 0) {
       ghostRoot.visible = false;
       return false;
@@ -513,36 +603,69 @@ export function createGhostManager({ scene, assets, saveStore }) {
     const samples = activeGhost.samples;
     const tCs = lapTime * 100;
     const lastIdx = samples.length - 1;
-    let x = 0;
-    let y = 0;
-    let z = 0;
-    let yaw = 0;
-    if (tCs >= samples[lastIdx][0]) {
-      const s = samples[lastIdx];
-      x = s[1] * 0.1;
-      y = s[2] * 0.1;
-      z = s[3] * 0.1;
-      yaw = s[4] * 0.01;
-    } else {
+    let lo = lastIdx;
+    let hi = lastIdx;
+    let frac = 0;
+
+    if (tCs < samples[lastIdx][0]) {
       // Binary search for bracketing samples
-      let lo = 0;
-      let hi = lastIdx;
+      lo = 0;
+      hi = lastIdx;
       while (lo + 1 < hi) {
         const mid = (lo + hi) >> 1;
         if (samples[mid][0] <= tCs) lo = mid;
         else hi = mid;
       }
-      const a = samples[lo];
-      const b = samples[hi];
-      const span = Math.max(0.001, b[0] - a[0]);
-      const frac = Math.max(0, Math.min(1, (tCs - a[0]) / span));
+      const span = Math.max(0.001, samples[hi][0] - samples[lo][0]);
+      frac = Math.max(0, Math.min(1, (tCs - samples[lo][0]) / span));
+    }
 
+    const a = samples[lo];
+    const b = samples[hi];
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    let yaw = 0;
+
+    const hasTrackCoords = activeGhost.codec === 'G3' || (a && a.length >= 7);
+    if (hasTrackCoords && track && typeof track.getPointAtNorm === 'function') {
+      const snA = Math.max(0, Math.min(1, (a[5] || 0) * 0.001));
+      const snB = Math.max(0, Math.min(1, (b[5] || 0) * 0.001));
+      let ds = snB - snA;
+      if (ds > 0.5) ds -= 1;
+      else if (ds < -0.5) ds += 1;
+      const sNorm = ((snA + ds * frac) % 1 + 1) % 1;
+      const latA = a.length >= 7 ? a[6] * 0.1 : 0;
+      const latB = b.length >= 7 ? b[6] * 0.1 : 0;
+      const lat = latA + (latB - latA) * frac;
+      const hw = typeof track.getTrackHalfWidth === 'function' ? track.getTrackHalfWidth(sNorm) : 6.0;
+      const maxLat = Math.max(0.5, hw - 1.0);
+      const clampedLat = Math.max(-maxLat, Math.min(maxLat, lat));
+      track.getPointAtNorm(sNorm, clampedLat, tmpTrackPt);
+      x = tmpTrackPt.x;
+      y = tmpTrackPt.y + 0.15;
+      z = tmpTrackPt.z;
+      yaw = Math.atan2(-tmpTrackPt.tx, -tmpTrackPt.tz);
+    } else {
       x = (a[1] + (b[1] - a[1]) * frac) * 0.1;
       y = (a[2] + (b[2] - a[2]) * frac) * 0.1;
       z = (a[3] + (b[3] - a[3]) * frac) * 0.1;
       const yawA = a[4] * 0.01;
       const yawB = b[4] * 0.01;
       yaw = yawA + normalizeAngleDelta(yawA, yawB) * frac;
+
+      if (track && typeof track.projectToTrack === 'function' && typeof track.getPointAtNorm === 'function') {
+        track.projectToTrack(x, z, -1, tmpProj);
+        const hw = typeof track.getTrackHalfWidth === 'function' ? track.getTrackHalfWidth(tmpProj.sNorm) : 6.0;
+        const limit = Math.max(0.5, hw - 0.9);
+        if (Math.abs(tmpProj.lateral) > limit) {
+          const clampedLat = Math.max(-limit, Math.min(limit, tmpProj.lateral));
+          track.getPointAtNorm(tmpProj.sNorm, clampedLat, tmpTrackPt);
+          x = tmpTrackPt.x;
+          y = tmpTrackPt.y + 0.15;
+          z = tmpTrackPt.z;
+        }
+      }
     }
 
     ghostRoot.position.set(x, y, z);
@@ -588,7 +711,7 @@ export function createGhostManager({ scene, assets, saveStore }) {
   }
 
   function buildChallengeUrl(trackId) {
-    const src = (activeGhost && activeGhost.trackId === trackId ? activeGhost : null) || saveStore?.getTrackGhost?.(trackId);
+    const src = getShareableGhost(trackId);
     if (!src) return '';
     const payload = encodeGhostPayload(src);
     if (!payload) return '';
@@ -649,6 +772,7 @@ export function createGhostManager({ scene, assets, saveStore }) {
     loadTrackGhost,
     clearGhost,
     getActiveGhost,
+    getShareableGhost,
     getActiveSplits,
     isChallenge,
     updatePlayback,

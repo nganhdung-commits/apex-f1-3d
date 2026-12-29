@@ -141,7 +141,10 @@ async function bootstrap() {
       hud.showBanner('HÃY HOÀN THÀNH 1 VÒNG HỢP LỆ TRƯỚC KHI CHIA SẺ GHOST!', 2.4, '#ff9f0a');
       return;
     }
-    const okMsg = 'ĐÃ COPY LINK THÁCH ĐẤU GHOST (?ghost=) — GỬI CHO BẠN BÈ NGAY!';
+    const shareGhost = ghostMgr.getShareableGhost?.(track.id) || saveStore.getTrackGhost(track.id);
+    const okMsg = shareGhost
+      ? `ĐÃ COPY LINK GHOST ${formatGhostTime(shareGhost.lapSec)}`
+      : 'ĐÃ COPY LINK GHOST';
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard
         .writeText(url)
@@ -181,11 +184,14 @@ async function bootstrap() {
     if (settings.isOnlineRace || settings.autoTestBot || replayMgr.isPlaying()) return;
     if (raceState.sessionMode === 'timetrial') {
       const gRes = ghostMgr.finishLap({ trackId: track.id, lapTime, splits, car });
+      if (gRes.invalid) {
+        hud.showBanner('VÒNG KHÔNG HỢP LỆ (CẮT CUA / ĐI PIT) — KHÔNG TÍNH KỶ LỤC', 2.8, '#ff9f0a');
+        syncShowroomPanel();
+        return;
+      }
       if (gRes.isNewPb) {
         applyActiveGhostToCar(car);
         hud.showBanner(`GHOST PB MỚI: ${formatGhostTime(lapTime)} — SẴN SÀNG CHIA SẺ!`, 3.0, '#00e5ff');
-      } else if (gRes.invalid) {
-        hud.showBanner('VÒNG KHÔNG HỢP LỆ (CẮT CUA) — KHÔNG LƯU GHOST', 2.4, '#ff9f0a');
       }
     }
     const res = saveStore.recordLap(track.id, lapTime, sectorTimes, splits, car?.team?.id || saveStore.getProfile().teamId);
@@ -849,6 +855,36 @@ async function bootstrap() {
   });
   document.getElementById('btn-tt-share')?.addEventListener('click', copyGhostChallengeLink);
   document.getElementById('btn-copy-ghost-link')?.addEventListener('click', copyGhostChallengeLink);
+  const clearPbBtn = document.getElementById('btn-tt-clear-pb');
+  let clearPbTimer = null;
+  let clearPbArmed = false;
+  clearPbBtn?.addEventListener('click', () => {
+    if (!clearPbArmed) {
+      clearPbArmed = true;
+      clearPbBtn.textContent = 'Xác nhận xóa?';
+      if (clearPbTimer) clearTimeout(clearPbTimer);
+      clearPbTimer = setTimeout(() => {
+        clearPbArmed = false;
+        clearPbBtn.textContent = '🗑 Xóa PB';
+      }, 3000);
+      return;
+    }
+    if (clearPbTimer) {
+      clearTimeout(clearPbTimer);
+      clearPbTimer = null;
+    }
+    clearPbArmed = false;
+    clearPbBtn.textContent = '🗑 Xóa PB';
+    saveStore.clearTrackRecordAndGhost(track.id);
+    ghostMgr.clearGhost();
+    const localCar = raceMgr.getLocalCar();
+    if (localCar) {
+      localCar.refBestLap = 0;
+      localCar.bestLap = Infinity;
+    }
+    syncShowroomPanel();
+    hud.showBanner('ĐÃ XÓA KỶ LỤC & GHOST CŨ!', 2.6, '#ff9f0a');
+  });
   syncGhostShareBtn();
 
   // Handle ?track=<id>&ghost=<payload> challenge links safely (never crashes on malformed/truncated URL)
@@ -1148,7 +1184,8 @@ async function bootstrap() {
     ghostMgr.updatePlayback(
       localCar.lapTime,
       raceState.sessionMode === 'timetrial' && raceState.phase === 'racing' && localCar.lap >= 1,
-      localCar
+      localCar,
+      track
     );
     scenery.updateDynamicLights?.(localCar, (settings.theme === 'night' || settings.theme === 'rain') && settings.quality !== 'low');
     env.update(localCar, clampedDt);

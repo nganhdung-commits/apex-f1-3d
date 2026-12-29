@@ -596,7 +596,8 @@ export function installVerifySuite({
       const badDecoded = ghostMgr.decodeGhostPayload('G1_BROKEN_TRUNCATED_123');
       const codecOk =
         typeof payload === 'string' &&
-        payload.startsWith('G2-') &&
+        payload.startsWith('G2') &&
+        !payload.includes('-') &&
         !payload.includes('_') &&
         payload.length <= 500 &&
         !!decoded &&
@@ -1500,7 +1501,8 @@ export function installVerifySuite({
       const fullUrl = `https://nganhdung-commits.github.io/apex-f1-3d/?track=${track.id}&ghost=${payload}`;
       const decoded = ghostMgr.decodeGhostPayload(payload);
       const urlOk =
-        payload.startsWith('G2-') &&
+        payload.startsWith('G2') &&
+        !payload.includes('-') &&
         !payload.includes('_') &&
         fullUrl.length < 550 &&
         !!decoded &&

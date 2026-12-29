@@ -115,23 +115,23 @@ function createRacingLineTexture() {
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, 64, 128);
-  // Soft feathered ribbon core
-  const grad = ctx.createLinearGradient(0, 0, 64, 0);
-  grad.addColorStop(0.0, 'rgba(255,255,255,0.0)');
-  grad.addColorStop(0.22, 'rgba(255,255,255,0.35)');
-  grad.addColorStop(0.5, 'rgba(255,255,255,0.92)');
-  grad.addColorStop(0.78, 'rgba(255,255,255,0.35)');
-  grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 64, 128);
-  // Subtle directional tick marks
-  ctx.fillStyle = 'rgba(255,255,255,0.65)';
-  ctx.fillRect(28, 12, 8, 28);
-  ctx.fillRect(28, 76, 8, 28);
+  ctx.strokeStyle = 'rgba(255,255,255,0.96)';
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'square';
+  ctx.lineJoin = 'miter';
+  // Two crisp forward-pointing chevrons (^) on transparent background
+  for (const baseY of [50, 114]) {
+    ctx.beginPath();
+    ctx.moveTo(10, baseY);
+    ctx.lineTo(32, baseY - 34);
+    ctx.lineTo(54, baseY);
+    ctx.stroke();
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 320);
+  tex.repeat.set(1, 240);
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -1316,12 +1316,12 @@ export function buildTrack(scene, assets, env, config) {
     const cz = p.z + r.z * off;
     const cy = p.y + 0.152;
     const pBase = i * 6;
-    rlPos[pBase] = cx - r.x * 0.42;
+    rlPos[pBase] = cx - r.x * 0.26;
     rlPos[pBase + 1] = cy;
-    rlPos[pBase + 2] = cz - r.z * 0.42;
-    rlPos[pBase + 3] = cx + r.x * 0.42;
+    rlPos[pBase + 2] = cz - r.z * 0.26;
+    rlPos[pBase + 3] = cx + r.x * 0.26;
     rlPos[pBase + 4] = cy;
-    rlPos[pBase + 5] = cz + r.z * 0.42;
+    rlPos[pBase + 5] = cz + r.z * 0.26;
 
     const uBase = i * 4;
     rlUv[uBase] = 0;

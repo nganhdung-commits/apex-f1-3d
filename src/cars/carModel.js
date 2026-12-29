@@ -116,30 +116,6 @@ function createGlbFlatOled() {
     wheelGroup.add(btn);
   }
 
-  // 3b. Low-poly gloved hands + forearms gripping left/right wheel handles (rotate synchronously with steerAngle)
-  const gloveGeoParts = [];
-  for (const s of [-1, 1]) {
-    const palm = new THREE.BoxGeometry(0.036, 0.068, 0.032);
-    palm.translate(s * 0.118, -0.008, 0.006);
-    gloveGeoParts.push(palm);
-    const thumb = new THREE.BoxGeometry(0.022, 0.020, 0.018);
-    thumb.translate(s * 0.098, 0.010, 0.016);
-    gloveGeoParts.push(thumb);
-    const arm = new THREE.CylinderGeometry(0.020, 0.026, 0.17, 8);
-    arm.rotateX(Math.PI * 0.56);
-    arm.rotateZ(s * 0.34);
-    arm.translate(s * 0.165, -0.095, 0.095);
-    gloveGeoParts.push(arm);
-  }
-  const glovesGeo = mergeGeometries(gloveGeoParts, false);
-  gloveGeoParts.forEach((g) => g.dispose());
-  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.08 });
-  const glovesMesh = new THREE.Mesh(glovesGeo, gloveMat);
-  glovesMesh.name = 'driverGlovedHands';
-  wheelGroup.add(glovesMesh);
-  ownedGeometries.push(glovesGeo);
-  ownedMaterials.push(gloveMat);
-
   // 4. Centered 512x256 LCD telemetry screen mounted flush on wheel face
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -151,7 +127,7 @@ function createGlbFlatOled() {
   tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = 4;
 
-  const geo = new THREE.PlaneGeometry(0.128, 0.068);
+  const geo = new THREE.PlaneGeometry(0.148, 0.078);
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
     polygonOffset: true,
@@ -187,16 +163,16 @@ function createGlbFlatOled() {
       const thresh = 0.56 + i * 0.029;
       const isOn = rpmPct >= thresh && flashOn;
       ctx.fillStyle = isOn ? (i < 5 ? '#00e676' : i < 10 ? '#ff3b30' : '#38bdf8') : '#182235';
-      ctx.fillRect(22 + i * 31.5, 16, 24, 24);
+      ctx.fillRect(19 + i * 32, 12, 26, 34);
     }
 
     // Divider line
     ctx.fillStyle = '#1e293b';
-    ctx.fillRect(16, 52, 480, 3);
+    ctx.fillRect(16, 54, 480, 3);
 
     // Center Gear (>= 45% height)
     ctx.fillStyle = car.inReverse ? '#ff5252' : '#ffffff';
-    ctx.font = '900 132px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.font = '900 126px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(gearStr, 256, 134);
@@ -206,20 +182,20 @@ function createGlbFlatOled() {
     ctx.fillStyle = '#94a3b8';
     ctx.font = 'bold 22px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText('KM/H', 28, 90);
+    ctx.fillText('KM/H', 24, 90);
     ctx.fillStyle = '#f8fafc';
-    ctx.font = '900 46px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(kmhStr.trim(), 28, 144);
+    ctx.font = '900 74px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(kmhStr.trim(), 24, 138);
 
     // Right: ERS % & DRS
     const ersPct = Math.round(Math.max(0, Math.min(100, car.ers || 0)));
     ctx.fillStyle = '#94a3b8';
-    ctx.font = 'bold 22px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.font = 'bold 38px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textAlign = 'right';
-    ctx.fillText(`ERS ${ersPct}%`, 484, 90);
+    ctx.fillText(`${ersPct}%`, 488, 92);
     ctx.fillStyle = car.drsActive ? '#00e676' : car.drsAvail ? '#ffd600' : '#475569';
-    ctx.font = '900 38px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(car.drsActive ? 'DRS ON' : 'DRS', 484, 144);
+    ctx.font = '900 44px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(car.drsActive ? 'DRS+' : 'DRS', 488, 148);
 
     // Bottom ERS battery bar
     ctx.fillStyle = '#182235';
@@ -269,14 +245,15 @@ function createGlbMirrorOverlay(sideSign) {
   let usingLiveTex = false;
   function setLiveTexture(liveTex) {
     if (liveTex && !usingLiveTex) {
+      liveTex.wrapS = THREE.RepeatWrapping;
+      liveTex.repeat.x = -1;
+      liveTex.offset.x = 1;
       mat.map = liveTex;
       mat.needsUpdate = true;
-      face.scale.x = -1; // True mirror horizontal flip
       usingLiveTex = true;
     } else if (!liveTex && usingLiveTex) {
       mat.map = radarTex;
       mat.needsUpdate = true;
-      face.scale.x = 1;
       usingLiveTex = false;
     }
   }

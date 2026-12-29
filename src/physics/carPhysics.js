@@ -513,9 +513,9 @@ export function stepCarPhysics(car, dt, ctx) {
   );
   const aero = computeAero(car, cars, fwdX, fwdZ, rightX, rightZ, speed, aeroOut);
   const totalDownLoad = mass * 9.81 + aero.downforce;
-  const longTransfer = Math.max(-4600, Math.min(4600, car.ax * mass * 0.12));
-  const frontLoad = Math.max(1500, totalDownLoad * 0.46 * aero.wingAero - longTransfer);
-  const rearLoad = Math.max(1500, totalDownLoad * 0.54 + longTransfer);
+  const longTransfer = Math.max(-2200, Math.min(2200, car.ax * mass * 0.083));
+  const frontLoad = Math.max(1500, totalDownLoad * 0.45 * aero.wingAero - longTransfer);
+  const rearLoad = Math.max(1500, totalDownLoad * 0.55 + longTransfer);
 
   const latTransfer = Math.max(-totalDownLoad * 0.28, Math.min(totalDownLoad * 0.28, (mass * car.ay * CAR_SPEC.cgHeight) / (CAR_SPEC.halfTrackWidth * 2)));
   const frontInnerLoad = Math.max(400, frontLoad * 0.5 - Math.abs(latTransfer) * 0.48);
@@ -591,19 +591,19 @@ export function stepCarPhysics(car, dt, ctx) {
     }
 
     // 4-wheel Friction Circle combined slip capacity
-    const frontLongUtil = Math.min(0.88, actualF / Math.max(1, mu * frontLoad * 1.22));
-    const rearBrkUtil = Math.min(0.88, actualR / Math.max(1, mu * rearLoad * 1.38));
+    const frontLongUtil = Math.min(0.95, actualF / Math.max(1, mu * frontLoad * 1.22));
+    const rearBrkUtil = Math.min(0.86, actualR / Math.max(1, mu * rearLoad * 1.38));
     const rearThrUtil = Math.min(0.75, throttle * 0.55 * (tcOn ? 0.65 : 1));
-    const frontCircleScale = Math.sqrt(Math.max(0.24, 1 - frontLongUtil * frontLongUtil * 0.65));
+    const frontCircleScale = Math.sqrt(Math.max(0.14, 1 - frontLongUtil * frontLongUtil * 0.92));
     const rearLongUtil = Math.max(rearBrkUtil, rearThrUtil);
-    const rearCircleScale = Math.sqrt(Math.max(0.24, 1 - rearLongUtil * rearLongUtil * 0.62));
+    const rearCircleScale = Math.sqrt(Math.max(0.35, 1 - rearLongUtil * rearLongUtil * 0.58));
 
-    const lockGrip = 1 - frontLockRatio * 0.38;
-    const peakF = mu * frontLoad * 1.22 * offTrackGrip * latSensitivity * lockGrip * frontCircleScale;
-    const peakR = mu * rearLoad * 1.38 * (avgTemp > 118 ? 0.93 : 1) * latSensitivity * kerbSpinGrip * rearCircleScale;
+    const lockGrip = 1 - frontLockRatio * 0.45;
+    const peakF = mu * frontLoad * 1.16 * offTrackGrip * latSensitivity * lockGrip * frontCircleScale;
+    const peakR = mu * rearLoad * 1.44 * (avgTemp > 118 ? 0.93 : 1) * latSensitivity * kerbSpinGrip * rearCircleScale;
 
     latForceF = -peakF * Math.sin(1.42 * Math.atan(4.4 * alphaF));
-    latForceR = -peakR * Math.sin(1.42 * Math.atan(4.9 * alphaR));
+    latForceR = -peakR * Math.sin(1.42 * Math.atan(5.2 * alphaR));
     car.slipRatio = Math.max(Math.abs(alphaF), Math.abs(alphaR));
     car.slipDeg = car.slipRatio * 57.2958;
   } else {
@@ -723,7 +723,7 @@ export function stepCarPhysics(car, dt, ctx) {
 
   const totalLatForce = latForceF * Math.cos(car.steerAngle) + latForceR;
   const izz = 1950;
-  const tcYawDamp = tcOn && !car.offTrack && speed >= 8 ? -car.yawRate * (car.onCurb ? 620 : 1320) : 0;
+  const tcYawDamp = tcOn && !car.offTrack && speed >= 8 ? -car.yawRate * (car.onCurb ? 720 : 1650) : 0;
   let kerbTorque = 0;
   if (car.onCurb && speed > 10) {
     if (brake > 0.55) {
@@ -769,7 +769,7 @@ export function stepCarPhysics(car, dt, ctx) {
   if (fuelEmpty && vLong > 33.33) vLong = 33.33;
   if (car.punctured && vLong > 34.5) vLong = 34.5;
 
-  const yawDampRate = car.offTrack || speed < 10 ? 1.8 : 3.4;
+  const yawDampRate = car.offTrack || speed < 10 ? 1.8 : 3.6;
   car.yawRate += (totalYawTorque / izz) * dt;
   car.yawRate *= Math.exp(-dt * yawDampRate);
   if (Math.abs(vLong) < 0.35) car.yawRate = 0;

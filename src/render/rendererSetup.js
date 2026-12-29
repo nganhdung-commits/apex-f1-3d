@@ -42,11 +42,11 @@ export function createRendererAndViewport(canvas, stageEl) {
   let highFpsAccum = 0;
   let lastDynAdjustMs = 0;
 
-  // Dual lightweight rear-view mirror RenderTargets (128x64, rendered alternately at ~20Hz in COCKPIT on Med/High)
-  const mirrorRtL = new THREE.WebGLRenderTarget(128, 64, { depthBuffer: true, stencilBuffer: false });
-  const mirrorRtR = new THREE.WebGLRenderTarget(128, 64, { depthBuffer: true, stencilBuffer: false });
-  const mirrorCamL = new THREE.PerspectiveCamera(58, 2.0, 0.25, 220);
-  const mirrorCamR = new THREE.PerspectiveCamera(58, 2.0, 0.25, 220);
+  // Dual lightweight rear-view mirror RenderTargets (192x64, rendered alternately at ~20Hz in COCKPIT on Med/High)
+  const mirrorRtL = new THREE.WebGLRenderTarget(192, 64, { depthBuffer: true, stencilBuffer: false });
+  const mirrorRtR = new THREE.WebGLRenderTarget(192, 64, { depthBuffer: true, stencilBuffer: false });
+  const mirrorCamL = new THREE.PerspectiveCamera(52, 0.118 / 0.032, 0.85, 220);
+  const mirrorCamR = new THREE.PerspectiveCamera(52, 0.118 / 0.032, 0.85, 220);
   let mirrorToggle = false;
   let lastMirrorMs = 0;
 
@@ -118,9 +118,9 @@ export function createRendererAndViewport(canvas, stageEl) {
     const rt = side < 0 ? mirrorRtL : mirrorRtR;
 
     cam.position.set(
-      localCar.renderX + rightX * (side * 0.52) + fwdX * 0.35,
-      localCar.renderY + 0.72,
-      localCar.renderZ + rightZ * (side * 0.52) + fwdZ * 0.35
+      localCar.renderX + rightX * (side * 0.78) - fwdX * 0.15,
+      localCar.renderY + 0.78,
+      localCar.renderZ + rightZ * (side * 0.78) - fwdZ * 0.15
     );
     cam.lookAt(
       cam.position.x - fwdX * 18 + rightX * (side * 1.4),
@@ -130,10 +130,13 @@ export function createRendererAndViewport(canvas, stageEl) {
 
     const prevTarget = renderer.getRenderTarget();
     const prevAutoUpdate = renderer.shadowMap.autoUpdate;
+    const prevRootVis = rig.root ? rig.root.visible : true;
     renderer.shadowMap.autoUpdate = false;
+    if (rig.root) rig.root.visible = false;
     renderer.setRenderTarget(rt);
     renderer.clear();
     renderer.render(scene, cam);
+    if (rig.root) rig.root.visible = prevRootVis;
     renderer.setRenderTarget(prevTarget);
     renderer.shadowMap.autoUpdate = prevAutoUpdate;
   }

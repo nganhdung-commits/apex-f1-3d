@@ -219,6 +219,13 @@ export function createEnvironment(scene, renderer, assets) {
 
   let currentTheme = 'sunset';
   let shadowsEnabled = false;
+  let baseSunIntensity = 2.85;
+  let baseHemiIntensity = 1.05;
+  let baseRainVisible = false;
+  let tunnelBlend = 0;
+  let tunnelExitGlare = 0;
+  let prevInTunnel = false;
+  let tunnelModActive = false;
   const nightObjects = [];
   let racingLineMat = null;
   const pmremCache = Object.create(null);
@@ -401,6 +408,10 @@ export function createEnvironment(scene, renderer, assets) {
         obj.visible = showLights;
       }
     }
+
+    baseSunIntensity = sunLight.intensity;
+    baseHemiIntensity = hemiLight.intensity;
+    baseRainVisible = isRain;
   }
 
   function setQuality(quality) {
@@ -410,7 +421,7 @@ export function createEnvironment(scene, renderer, assets) {
     applyTheme(currentTheme, quality);
   }
 
-  function update(car, dt = 0.016) {
+  function update(car, dt = 0.016, inTunnel = false) {
     if (!car) return;
     skyMesh.position.set(car.renderX, 0, car.renderZ);
     rain.updateRain(car.renderX, car.renderY, car.renderZ, dt, car.vx || 0, car.vz || 0);
@@ -422,6 +433,35 @@ export function createEnvironment(scene, renderer, assets) {
       sunLight.position.set(sx - 42, sy + 46, sz - 48);
       sunLight.target.position.set(sx, sy, sz);
       sunLight.target.updateMatrixWorld();
+    }
+
+    const nowInTunnel = !!inTunnel;
+    if (prevInTunnel && !nowInTunnel && (currentTheme === 'day' || currentTheme === 'sunset')) {
+      tunnelExitGlare = 1.0;
+    }
+    prevInTunnel = nowInTunnel;
+
+    const targetTunnel = nowInTunnel ? 1 : 0;
+    if (tunnelBlend !== targetTunnel) {
+      tunnelBlend += (targetTunnel - tunnelBlend) * Math.min(1, dt * 6);
+      if (Math.abs(tunnelBlend - targetTunnel) < 0.001) tunnelBlend = targetTunnel;
+    }
+    if (tunnelExitGlare > 0) {
+      tunnelExitGlare = Math.max(0, tunnelExitGlare - dt / 0.38);
+    }
+
+    if (tunnelBlend > 0.001 || tunnelExitGlare > 0.001) {
+      const sunFactor = (1 - tunnelBlend * 0.82) * (1 + 0.35 * tunnelExitGlare);
+      const hemiFactor = 1 - tunnelBlend * 0.55;
+      sunLight.intensity = baseSunIntensity * sunFactor;
+      hemiLight.intensity = baseHemiIntensity * hemiFactor;
+      if (currentTheme === 'rain') rain.mesh.visible = tunnelBlend < 0.35;
+      tunnelModActive = true;
+    } else if (tunnelModActive) {
+      sunLight.intensity = baseSunIntensity;
+      hemiLight.intensity = baseHemiIntensity;
+      rain.mesh.visible = baseRainVisible;
+      tunnelModActive = false;
     }
   }
 

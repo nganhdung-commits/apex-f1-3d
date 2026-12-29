@@ -229,9 +229,134 @@ export const HANOI_TRACK = {
   ]),
 };
 
+export const MONACO_TRACK = {
+  id: 'monaco',
+  name: 'Circuit de Monaco',
+  shortName: 'MONACO (3.3 km)',
+  country: 'Monaco',
+  type: 'street',
+  curbStyle: 'monaco',
+  trackWidth: 11.8,
+  runoffLeft: 1.8,
+  runoffRight: 1.8,
+  runoffWidth: 15.4,
+  totalLaps: 5,
+  defaultTheme: 'day',
+  pitRange: {
+    startS: 0.965,
+    endS: 0.145,
+    boxS: 0.055,
+    lateralOffset: 15.5,
+    pitSide: 1,
+    width: 10.4,
+  },
+  tunnels: [
+    { startS: 0.595, endS: 0.699, height: 6.4, name: 'Fairmont Tunnel' },
+  ],
+  drsZones: [
+    { detectS: 0.915, startS: 0.968, endS: 0.118 },
+  ],
+  controlPoints: [
+    [0, 0.0, 95],        // s=0.000 Start/Finish (Boulevard Albert 1er)
+    [0, 0.0, -115],      // Mid straight
+    [4, 0.3, -345],      // Braking Sainte Devote
+    [42, 2.0, -458],     // s=0.173 Sainte Devote
+    [102, 7.5, -525],    // Beau Rivage uphill
+    [178, 14.5, -605],   // Beau Rivage mid climb
+    [262, 20.5, -638],   // Massenet entry
+    [330, 22.8, -604],   // Massenet apex
+    [410, 23.0, -562],   // s=0.316 Casino Square
+    [452, 20.5, -488],   // Downhill from Casino
+    [455, 17.5, -376],   // Mirabeau Haute
+    [508, 15.0, -324],
+    [588, 13.0, -335],   // Approach Fairmont Hairpin
+    [632, 11.2, -296],
+    [620, 9.6, -234],    // s=0.465 Fairmont (Grand Hotel) Hairpin
+    [554, 8.2, -220],
+    [495, 6.8, -182],    // Mirabeau Bas
+    [526, 5.2, -120],    // Portier
+    [582, 4.0, -64],
+    [574, 3.2, 62],      // s=0.595 Fairmont Tunnel START
+    [516, 2.2, 220],     // Fairmont Tunnel MID
+    [432, 1.2, 366],     // s=0.699 Fairmont Tunnel END
+    [332, 0.7, 458],     // Braking Nouvelle Chicane
+    [275, 0.5, 444],     // s=0.761 Nouvelle Chicane
+    [244, 0.4, 492],     // Port Hercule straight
+    [160, 0.3, 550],
+    [104, 0.3, 502],     // s=0.834 Tabac
+    [95, 0.2, 415],      // Louis Chiron
+    [122, 0.2, 348],     // s=0.884 Swimming Pool S-curve
+    [106, 0.2, 274],
+    [118, 0.1, 202],     // Approach La Rascasse
+    [92, 0.1, 148],      // s=0.949 La Rascasse
+    [44, 0.0, 178],      // Anthony Noghes
+    [8, 0.0, 155],       // Exit onto Boulevard Albert 1er
+  ],
+};
+
+export const INTERLAGOS_TRACK = {
+  id: 'interlagos',
+  name: 'Interlagos (São Paulo)',
+  shortName: 'INTERLAGOS (4.3 km)',
+  country: 'Brazil',
+  type: 'circuit',
+  curbStyle: 'interlagos',
+  trackWidth: 14.8,
+  runoffLeft: 12.0,
+  runoffRight: 12.0,
+  runoffWidth: 38.8,
+  totalLaps: 5,
+  defaultTheme: 'sunset',
+  pitRange: {
+    startS: 0.955,
+    endS: 0.155,
+    boxS: 0.055,
+    lateralOffset: -17.5,
+    pitSide: -1,
+    width: 12.5,
+  },
+  tunnels: [],
+  drsZones: [
+    { detectS: 0.895, startS: 0.945, endS: 0.125 },
+    { detectS: 0.255, startS: 0.305, endS: 0.445 },
+  ],
+  controlPoints: [
+    [0, 18.0, 260],      // s=0.000 Start/Finish (Reta dos Boxes)
+    [0, 18.5, -140],     // Mid main straight
+    [-16, 17.8, -405],   // Braking Senna S
+    [-82, 13.0, -512],   // s=0.184 Senna S Turn 1 (đổ dốc mạnh)
+    [-165, 9.0, -478],   // Senna S Turn 2
+    [-255, 7.0, -502],   // Curva do Sol entry
+    [-382, 5.8, -455],   // s=0.258 Curva do Sol
+    [-482, 5.0, -330],   // Exit onto Reta Oposta
+    [-584, 4.0, -78],    // s=0.359 Reta Oposta mid (DRS 2)
+    [-670, 2.8, 200],    // Reta Oposta end
+    [-698, 2.0, 418],    // s=0.477 Descida do Lago Turn 4
+    [-604, 1.8, 522],    // Descida do Lago Turn 5
+    [-462, 3.8, 498],    // Uphill to Ferradura
+    [-358, 6.8, 408],
+    [-292, 9.0, 282],    // s=0.610 Ferradura
+    [-328, 9.6, 158],    // Laranjinha
+    [-432, 8.6, 78],
+    [-448, 7.0, -34],    // s=0.698 Pinheirinho
+    [-335, 6.5, -92],
+    [-192, 6.0, -25],
+    [-148, 5.2, 86],     // s=0.793 Bico de Pato
+    [-212, 3.8, 178],
+    [-238, 2.5, 296],    // Mergulho
+    [-218, 1.6, 420],
+    [-154, 2.0, 524],    // s=0.905 Juncao
+    [-68, 5.8, 554],     // Subida dos Boxes start
+    [-14, 11.8, 484],    // s=0.948 Subida dos Boxes mid climb
+    [-2, 16.0, 378],     // Arquibancadas cresting onto straight
+  ],
+};
+
 export const TRACKS = {
   apex_gp: APEX_GP_TRACK,
   hanoi: HANOI_TRACK,
+  monaco: MONACO_TRACK,
+  interlagos: INTERLAGOS_TRACK,
 };
 
 export function getTrackConfig(id) {

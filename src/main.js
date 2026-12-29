@@ -1101,7 +1101,7 @@ async function bootstrap() {
       scenery.updateAmbient?.(nowMs * 0.001, localCar);
       scenery.updateDynamicLights?.(localCar, (settings.theme === 'night' || settings.theme === 'rain') && settings.quality !== 'low');
       ghostMgr.updatePlayback(0, false, null);
-      env.update(localCar, menuDt);
+      env.update(localCar, menuDt, false);
       camRig.updateShowroom(localCar, menuDt);
       audio.update(5500, 0, 0, 0, 0, false);
       vp.renderFrame(scene, camRig.camera, settings.quality);
@@ -1113,13 +1113,15 @@ async function bootstrap() {
 
     if (replayMgr.isPlaying()) {
       const followCar = replayMgr.stepPlayback(clampedDt) || raceMgr.getLocalCar();
+      const inTunnel = !!track.isInTunnel?.(followCar.sNorm);
       const isWetOrNight = settings.theme === 'night' || settings.theme === 'rain';
       const camMode = replayMgr.getCamMode();
       updateCarLodAndShadows(followCar);
       for (let i = 0; i < cars.length; i++) {
         if (cars[i].active) cars[i].updateVisuals(camMode < 3 ? camMode : 2, nowMs, cars, isWetOrNight);
       }
-      env.update(followCar, clampedDt);
+      scenery.updateDynamicLights?.(followCar, (isWetOrNight && settings.quality !== 'low') || inTunnel, inTunnel);
+      env.update(followCar, clampedDt, inTunnel);
       if (!replayMgr.updateReplayCamera(camRig.camera, followCar, clampedDt)) camRig.update(followCar, clampedDt, false);
       vp.updateMirrors(scene, followCar, settings.quality, camMode, nowMs);
       const rSpd = replayMgr.getPlaySpeed?.() || 1;
@@ -1135,6 +1137,7 @@ async function bootstrap() {
           offTrack: followCar.offTrack,
           isRain: settings.theme === 'rain',
           ersActive: followCar.ersActive,
+          inTunnel,
         }
       );
       audio.updateSpatialAi(followCar, cars);
@@ -1159,6 +1162,7 @@ async function bootstrap() {
     }
 
     const localCar = raceMgr.getLocalCar();
+    const inTunnel = !!track.isInTunnel?.(localCar.sNorm);
     const isWetOrNight = settings.theme === 'night' || settings.theme === 'rain';
     const camMode = camRig.getMode();
     if (stageEl) stageEl.classList.toggle('cockpit-mode', camMode === 1 && raceState.phase !== 'menu');
@@ -1168,7 +1172,7 @@ async function bootstrap() {
     }
 
     if (!raceState.paused) {
-      if (simActive && settings.theme === 'rain' && localCar.speed > 18 && Math.random() < 0.45) {
+      if (simActive && settings.theme === 'rain' && !inTunnel && localCar.speed > 18 && Math.random() < 0.45) {
         const fwdX = -Math.sin(localCar.heading);
         const fwdZ = -Math.cos(localCar.heading);
         scenery.particles.spawnRainSpray(
@@ -1194,8 +1198,8 @@ async function bootstrap() {
       localCar,
       track
     );
-    scenery.updateDynamicLights?.(localCar, (settings.theme === 'night' || settings.theme === 'rain') && settings.quality !== 'low');
-    env.update(localCar, clampedDt);
+    scenery.updateDynamicLights?.(localCar, ((settings.theme === 'night' || settings.theme === 'rain') && settings.quality !== 'low') || inTunnel, inTunnel);
+    env.update(localCar, clampedDt, inTunnel);
     if (raceState.phase === 'countdown') {
       raceState._cdSweepSec = (raceState._cdSweepSec || 0) + clampedDt;
     } else {
@@ -1216,6 +1220,7 @@ async function bootstrap() {
         offTrack: localCar.offTrack,
         isRain: settings.theme === 'rain',
         ersActive: localCar.ersActive,
+        inTunnel,
       });
       audio.updateSpatialAi(localCar, cars);
       hud.update(localCar, raceState, raceMgr.sortedStandings, track, clampedDt, nowMs, cars, () => audio.beep(980, 0.08));

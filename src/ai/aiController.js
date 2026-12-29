@@ -345,7 +345,8 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
 
     if (wantPit && distToPitStart < 140) {
       const blend = 1 - distToPitStart / 140;
-      const pitSideLat = -(targetHw - 2.6);
+      const pitSide = track.pitSide ?? -1;
+      const pitSideLat = pitSide * (targetHw - 2.6);
       desiredLat = desiredLat + (pitSideLat - desiredLat) * blend;
       desiredLat = Math.max(-maxOffset, Math.min(maxOffset, desiredLat));
     }

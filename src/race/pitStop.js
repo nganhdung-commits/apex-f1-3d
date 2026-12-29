@@ -63,7 +63,8 @@ export function createPitStopSystem() {
       const pHalfW = (track.pitRange?.width || 11) * 0.5;
       return pProj.dist <= pHalfW + 1.5 && pProj.pitFrac >= 0.04 && pProj.pitFrac <= 0.96;
     }
-    return track.isInPitRange(proj.sNorm) && proj.lateral < -(hw + 2.4);
+    const pitSide = track.pitSide ?? -1;
+    return track.isInPitRange(proj.sNorm) && proj.lateral * pitSide > hw + 2.4;
   }
 
   function handleCarPitState(car, dt, proj, ctx) {

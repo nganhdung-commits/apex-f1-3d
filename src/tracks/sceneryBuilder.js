@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { metersToSamples, metersToNorm } from '../config/constants.js';
+import { buildMonacoScenery, isMonacoWaterPoint } from './monacoScenery.js';
+import { buildInterlagosScenery, isInterlagosLakePoint } from './interlagosScenery.js';
 
 function createSignTexture(text, bg = '#f8fafc', fg = '#0f172a', border = '#e10600', fontSize = 42) {
   const canvas = document.createElement('canvas');
@@ -806,6 +808,8 @@ export function buildScenery(scene, track, assets, env) {
   const baseHalfW = track.getTrackHalfWidth(0);
   const isStreet = track.type === 'street';
   const hasCustomPit = !!track.hasCustomPitSpline;
+  const pitSide = track.pitSide ?? -1;
+  const tunnelLights = [];
   const dummy = new THREE.Object3D();
   const detailObjects = [];
   const buildingNightMats = [];
@@ -827,16 +831,20 @@ export function buildScenery(scene, track, assets, env) {
   const spanX = Math.max(2400, track.bounds.maxX - track.bounds.minX + 1200);
   const spanZ = Math.max(2400, track.bounds.maxZ - track.bounds.minZ + 1200);
   const terrainSize = Math.max(spanX, spanZ);
-  const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, 64, 64);
+  const isMonaco = track.id === 'monaco';
+  const isInterlagos = track.id === 'interlagos';
+  const terrainSegs = isMonaco || isInterlagos ? 80 : 64;
+  const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, terrainSegs, terrainSegs);
   terrainGeo.rotateX(-Math.PI / 2);
 
   const posAttr = terrainGeo.attributes.position;
   const vColors = new Float32Array(posAttr.count * 3);
-  const colA = new THREE.Color(isStreet ? 0x262c36 : 0x4b5f38);
-  const colB = new THREE.Color(isStreet ? 0x333b4a : 0x5b6e42);
-  const colMid = new THREE.Color(0x2d3d25);
-  const colRock = new THREE.Color(0x6b5f4c);
-  const colPeak = new THREE.Color(0x757168);
+  const colA = new THREE.Color(isMonaco ? 0x475569 : isStreet ? 0x262c36 : isInterlagos ? 0x3a5a2c : 0x4b5f38);
+  const colB = new THREE.Color(isMonaco ? 0x526071 : isStreet ? 0x333b4a : isInterlagos ? 0x476b35 : 0x5b6e42);
+  const colMid = new THREE.Color(isInterlagos ? 0x7c4328 : 0x2d3d25);
+  const colRock = new THREE.Color(isMonaco ? 0x948c7e : isInterlagos ? 0x8c4a2f : 0x6b5f4c);
+  const colPeak = new THREE.Color(isMonaco ? 0x5c6b4b : 0x757168);
+  const colWaterBed = new THREE.Color(isMonaco ? 0x1e3a4c : 0x1c353d);
   const tmpCol = new THREE.Color();
   const step = Math.max(4, Math.floor(n / 180));
 
@@ -860,25 +868,61 @@ export function buildScenery(scene, track, assets, env) {
     }
     const dist = Math.sqrt(bestD2);
     let vy = nearestY - 0.52;
-    if (!isStreet && dist >= 55) {
-      const noise = Math.sin(vx * 0.006) * Math.cos(vz * 0.005) * 0.5 + 0.5;
-      const hill = Math.min(1, (dist - 55) / 300);
-      vy = nearestY - 0.5 + hill * hill * (18 + noise * 44);
-    }
-    posAttr.setY(i, vy);
 
-    if (isStreet) {
-      tmpCol.copy(colA).lerp(colB, (Math.sin(vx * 0.02 + vz * 0.02) * 0.5 + 0.5) * 0.45);
-    } else if (vy < 8) {
-      tmpCol.copy(colA).lerp(colB, (Math.sin(vx * 0.03 + vz * 0.025) * 0.5 + 0.5) * 0.4);
-    } else if (vy < 22) {
-      tmpCol.copy(colB).lerp(colMid, (vy - 8) / 14);
-    } else if (vy < 42) {
-      tmpCol.copy(colMid).lerp(colRock, (vy - 22) / 20);
+    if (isMonaco) {
+      if (isMonacoWaterPoint(vx, vz)) {
+        vy = -3.0;
+        tmpCol.copy(colWaterBed);
+      } else if ((vz < -420 || (vx < -35 && vz < 170)) && dist > 26) {
+        const slopeT = Math.min(1, (dist - 26) / 140);
+        const ridge = Math.max(0, (-420 - vz) * 0.06) + Math.max(0, (-35 - vx) * 0.09);
+        vy = nearestY - 0.4 + slopeT * Math.min(54, 10 + ridge);
+        tmpCol.copy(colRock).lerp(colPeak, Math.min(1, Math.max(0, (vy - 20) / 30)));
+      } else if (vx < 55 && vz > 185 && dist > 22) {
+        const cliffT = Math.min(1, (dist - 22) / 90);
+        vy = nearestY - 0.4 + cliffT * 32;
+        tmpCol.copy(colRock).lerp(colA, 0.25);
+      } else {
+        tmpCol.copy(colA).lerp(colB, (Math.sin(vx * 0.02 + vz * 0.02) * 0.5 + 0.5) * 0.45);
+      }
+    } else if (isInterlagos) {
+      if (isInterlagosLakePoint(vx, vz)) {
+        vy = -3.0;
+        tmpCol.copy(colWaterBed);
+      } else {
+        const inSlopeZone = vz < -300 || (vz > 300 && vx > -180);
+        if (dist >= 48) {
+          const noise = Math.sin(vx * 0.0055) * Math.cos(vz * 0.005) * 0.5 + 0.5;
+          const bowl = Math.min(1, (dist - 48) / 320);
+          vy = nearestY - 0.5 + bowl * (10 + noise * 22);
+        }
+        const clayMix =
+          inSlopeZone && dist > 18 && dist < 120
+            ? Math.min(0.85, (dist - 18) / 48)
+            : Math.max(0, Math.min(0.55, (Math.abs(vy - nearestY) - 1.5) / 14));
+        tmpCol.copy(colA).lerp(colB, (Math.sin(vx * 0.025 + vz * 0.02) * 0.5 + 0.5) * 0.4);
+        if (clayMix > 0.02) tmpCol.lerp(colRock, clayMix * 0.72);
+      }
     } else {
-      tmpCol.copy(colRock).lerp(colPeak, Math.min(1, (vy - 42) / 30));
+      if (!isStreet && dist >= 55) {
+        const noise = Math.sin(vx * 0.006) * Math.cos(vz * 0.005) * 0.5 + 0.5;
+        const hill = Math.min(1, (dist - 55) / 300);
+        vy = nearestY - 0.5 + hill * hill * (18 + noise * 44);
+      }
+      if (isStreet) {
+        tmpCol.copy(colA).lerp(colB, (Math.sin(vx * 0.02 + vz * 0.02) * 0.5 + 0.5) * 0.45);
+      } else if (vy < 8) {
+        tmpCol.copy(colA).lerp(colB, (Math.sin(vx * 0.03 + vz * 0.025) * 0.5 + 0.5) * 0.4);
+      } else if (vy < 22) {
+        tmpCol.copy(colB).lerp(colMid, (vy - 8) / 14);
+      } else if (vy < 42) {
+        tmpCol.copy(colMid).lerp(colRock, (vy - 22) / 20);
+      } else {
+        tmpCol.copy(colRock).lerp(colPeak, Math.min(1, (vy - 42) / 30));
+      }
     }
 
+    posAttr.setY(i, vy);
     vColors[i * 3] = tmpCol.r;
     vColors[i * 3 + 1] = tmpCol.g;
     vColors[i * 3 + 2] = tmpCol.b;
@@ -973,21 +1017,25 @@ export function buildScenery(scene, track, assets, env) {
       if (track.isPitDividerActive(s)) {
         const p = track.points[idx];
         const r = track.rights[idx];
-        const lat = Math.abs(track.getDividerLat(s));
-        divPts.push({ x: p.x - r.x * lat, y: p.y, z: p.z - r.z * lat });
+        const lat = track.getDividerLat(s);
+        divPts.push({ x: p.x + r.x * lat, y: p.y, z: p.z + r.z * lat });
       } else if (divPts.length > 0) {
         break;
       }
     }
     if (divPts.length >= 2) {
-      const dStrip = computeBarrierStrip(divPts, -1, 0.52, false, true, -0.26);
+      const dStrip = computeBarrierStrip(divPts, pitSide, 0.52, false, true, -0.26);
       const dGeo = extrudeBarrier(dStrip, 0, 0.96, false);
       if (dGeo) group.add(new THREE.Mesh(dGeo, wallMat));
     }
   }
 
   // Grandstands — Approved 1:1 F1 78m (or 60m) Living Grandstands with 3D Multi-Layer Spectators
-  const gsNorms = [0.028, 0.16, 0.34, 0.54, 0.76];
+  const gsNorms = isMonaco
+    ? [0.03, 0.17, 0.86]
+    : isInterlagos
+      ? [0.38, 0.62, 0.85]
+      : [0.028, 0.16, 0.34, 0.54, 0.76];
   const gsTiers = 10;
   const gsStepH = 0.52;
   const gsStepD = 0.86;
@@ -999,11 +1047,13 @@ export function buildScenery(scene, track, assets, env) {
   const gsHalfD = gsTotalD * 0.5;
   const grandstands = [];
 
+  const rcSide = -pitSide;
   const p0Rc = track.points[0];
   const r0Rc = track.rights[0];
+  const rcWall0 = rcSide > 0 ? track.getRightWallBound(0) : track.getLeftWallBound(0);
   const rcObbGs = makeObb(
-    p0Rc.x + r0Rc.x * (track.getRightWallBound(0) + 12),
-    p0Rc.z + r0Rc.z * (track.getRightWallBound(0) + 12),
+    p0Rc.x + r0Rc.x * rcSide * (rcWall0 + 12),
+    p0Rc.z + r0Rc.z * rcSide * (rcWall0 + 12),
     8.5,
     8.5,
     0
@@ -1016,6 +1066,7 @@ export function buildScenery(scene, track, assets, env) {
 
     for (const sShift of [0, 0.03, -0.03, 0.06, -0.06]) {
       const s = (baseS + sShift + 1) % 1;
+      if (track.isInTunnel?.(s)) continue;
       const idx = Math.floor(s * n) % n;
       const p = track.points[idx];
       const r = track.rights[idx];
@@ -1030,6 +1081,8 @@ export function buildScenery(scene, track, assets, env) {
             const off = bound + gsHalfD + 3.8 + stepIdx * 4.5;
             const gx = p.x + r.x * off * side;
             const gz = p.z + r.z * off * side;
+            if (isMonaco && isMonacoWaterPoint(gx, gz)) continue;
+            if (isInterlagos && isInterlagosLakePoint(gx, gz)) continue;
             const obb = makeObb(gx, gz, gsHalfD + 0.6, L * 0.5 + 0.6, faceYaw);
             if (obbOverlapsTrack(obb, track, 3.0)) continue;
             if (!isObbClearOfList(obb, placedBounds.grandstands, 3.0)) continue;
@@ -1393,6 +1446,7 @@ export function buildScenery(scene, track, assets, env) {
     for (let i = 0; i < 24; i++) {
       const idx = Math.floor((i / 24) * n);
       const s = idx / n;
+      if (track.isInTunnel?.(s)) continue;
       const side = i % 2 === 0 ? 1 : -1;
       if (side < 0 && track.isLeftWallCutAtIndex(idx)) continue;
       const p = track.points[idx];
@@ -1423,8 +1477,8 @@ export function buildScenery(scene, track, assets, env) {
   let blimpGroup = null;
   let blimpCenter = { x: centerX, z: centerZ };
 
-  // City buildings + My Dinh Stadium (street) or Horizon Mountains + Blimp + Trees (circuit)
-  if (isStreet) {
+  // City buildings + My Dinh Stadium (hanoi only) or Horizon Mountains + Blimp + Trees (apex_gp only)
+  if (track.id === 'hanoi') {
     // Iconic My Dinh National Stadium landmark placed safely outside the street track
     const stRad = 52;
     let stPlaced = null;
@@ -1683,18 +1737,21 @@ export function buildScenery(scene, track, assets, env) {
         group.add(ledBandMesh);
       }
     }
+  }
 
-    // Continuous street catch-fence mesh along outer barriers (1 InstancedMesh draw call)
+  // Continuous street catch-fence mesh along outer barriers (1 InstancedMesh draw call)
+  if (isStreet) {
     const fenceTex = createCatchFenceTexture();
     const fenceSegs = [];
     for (let i = 0; i < n; i++) {
       const nextIdx = (i + 1) % n;
       const s = i / n;
+      const sNext = nextIdx / n;
+      if (track.isInTunnel?.(s) || track.isInTunnel?.(sNext)) continue;
       const p = track.points[i];
       const pNext = track.points[nextIdx];
       const r = track.rights[i];
       const rNext = track.rights[nextIdx];
-      const sNext = nextIdx / n;
       if (!track.isLeftWallCutAtIndex(i) && !track.isLeftWallCutAtIndex(nextIdx)) {
         const lA = track.getLeftWallBound(s) + 0.3;
         const lB = track.getLeftWallBound(sNext) + 0.3;
@@ -1755,7 +1812,9 @@ export function buildScenery(scene, track, assets, env) {
       catchFenceMesh.instanceMatrix.needsUpdate = true;
       group.add(catchFenceMesh);
     }
-  } else {
+  }
+
+  if (track.id === 'apex_gp') {
     // Sculpted undulating horizon hill ridges (2 draw calls, replaces flat cones)
     const hillConfigs = [
       { rad: Math.max(spanX, spanZ) * 0.44, baseH: 72, amp: 28, phase: 0.2, rough: 0.96, baseY: -4 },
@@ -2259,12 +2318,13 @@ export function buildScenery(scene, track, assets, env) {
     brkZones.forEach((zIdx) => {
       const idx = (zIdx - offSamples + n) % n;
       const s = idx / n;
+      if (track.isInTunnel?.(s)) return;
       const p = track.points[idx];
       const r = track.rights[idx];
       const t = track.tangents[idx];
       let side = track.curvatures[zIdx] > 0 ? -1 : 1;
       const nearPit = track.isInPitRange(s) || track.isInPitRange((s + pitCheckNorm) % 1) || track.isInPitRange((s - pitCheckNorm + 1) % 1);
-      if (side < 0 && nearPit) side = 1;
+      if (side === pitSide && nearPit) side = -pitSide;
       const lat = track.getTrackHalfWidth(s) + (isStreet ? 1.8 : 3);
       items.push({ x: p.x + r.x * side * lat, y: p.y + 1.4, z: p.z + r.z * side * lat, yaw: Math.atan2(-t.x, -t.z) });
     });
@@ -2320,10 +2380,16 @@ export function buildScenery(scene, track, assets, env) {
     new THREE.MeshStandardMaterial({ color: 0xe10600, roughness: 0.35 })
   );
   redStrip.position.set(0, 7.98, 0);
+  const gantryTitleMap = {
+    hanoi: 'HÀ NỘI',
+    monaco: 'MONACO',
+    interlagos: 'INTERLAGOS',
+    apex_gp: 'APEX GP',
+  };
   const gantryLed = new THREE.Mesh(
     new THREE.PlaneGeometry(6.4, 1.55),
     new THREE.MeshBasicMaterial({
-      map: createSignTexture(`${track.id === 'hanoi' ? 'HÀ NỘI' : 'APEX GP'} • START`, '#070b14', '#f8fafc', '#e10600', 28),
+      map: createSignTexture(`${gantryTitleMap[track.id] || 'APEX GP'} • START`, '#070b14', '#f8fafc', '#e10600', 28),
       side: THREE.DoubleSide,
     })
   );
@@ -2415,19 +2481,21 @@ export function buildScenery(scene, track, assets, env) {
       }
       if (curvHere > 0.0055 && i % 8 === 0) {
         const s = i / n;
-        const p = track.points[i];
-        const r = track.rights[i];
-        const t = track.tangents[i];
-        const side = track.curvatures[i] > 0 ? -1 : 1;
-        if (!(side < 0 && track.isLeftWallCutAtIndex(i))) {
-          const bound = (side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + 0.55;
-          tecProPts.push({
-            x: p.x + r.x * side * bound,
-            y: p.y + 0.6,
-            z: p.z + r.z * side * bound,
-            yaw: Math.atan2(-t.x, -t.z),
-            red: (tecProPts.length % 2) === 0,
-          });
+        if (!track.isInTunnel?.(s)) {
+          const p = track.points[i];
+          const r = track.rights[i];
+          const t = track.tangents[i];
+          const side = track.curvatures[i] > 0 ? -1 : 1;
+          if (!(side === pitSide && track.isLeftWallCutAtIndex(i))) {
+            const bound = (side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + 0.55;
+            tecProPts.push({
+              x: p.x + r.x * side * bound,
+              y: p.y + 0.6,
+              z: p.z + r.z * side * bound,
+              yaw: Math.atan2(-t.x, -t.z),
+              red: (tecProPts.length % 2) === 0,
+            });
+          }
         }
       }
     }
@@ -2530,16 +2598,20 @@ export function buildScenery(scene, track, assets, env) {
   rcTower.add(rcBodyMesh, rcGlassMesh, rcSign);
 
   const rcRadius = 7.2;
-  let rcOffset = track.getRightWallBound(0) + rcRadius + 5;
+  let rcOffset = (rcSide > 0 ? track.getRightWallBound(0) : track.getLeftWallBound(0)) + rcRadius + 5;
   for (let i = 0; i < 6; i++) {
-    const cx = track.points[0].x + track.rights[0].x * (rcOffset + i * 8);
-    const cz = track.points[0].z + track.rights[0].z * (rcOffset + i * 8);
+    const cx = track.points[0].x + track.rights[0].x * rcSide * (rcOffset + i * 8);
+    const cz = track.points[0].z + track.rights[0].z * rcSide * (rcOffset + i * 8);
     if (isClearOfTrack(cx, cz, rcRadius, track, 4)) {
       rcOffset += i * 8;
       break;
     }
   }
-  rcTower.position.set(track.points[0].x + track.rights[0].x * rcOffset, track.points[0].y, track.points[0].z + track.rights[0].z * rcOffset);
+  rcTower.position.set(
+    track.points[0].x + track.rights[0].x * rcSide * rcOffset,
+    track.points[0].y,
+    track.points[0].z + track.rights[0].z * rcSide * rcOffset
+  );
   rcTower.rotation.y = Math.atan2(-track.tangents[0].x, -track.tangents[0].z);
   group.add(rcTower);
 
@@ -2580,9 +2652,10 @@ export function buildScenery(scene, track, assets, env) {
     pilL.translate(-(garageW * 0.5 + 0.22), -1.5, pz);
     gStructParts.push(paintGeoVertexColor(pilL, 0x475569, rcTmpCol));
   }
-  // Roof Paddock Club sign support frame
+  // Roof Paddock Club sign support frame (facing the track)
+  const signBackX = -pitSide * (garageW * 0.5 + 0.85);
   const signBack = new THREE.BoxGeometry(0.45, 2.5, 22);
-  signBack.translate(garageW * 0.5 + 0.85, garageH * 0.5 + 1.55, 0);
+  signBack.translate(signBackX, garageH * 0.5 + 1.55, 0);
   gStructParts.push(paintGeoVertexColor(signBack, 0x0f172a, rcTmpCol));
 
   const garageStructGeo = mergeGeometries(gStructParts, false);
@@ -2613,8 +2686,14 @@ export function buildScenery(scene, track, assets, env) {
   const gLedStrip = new THREE.Mesh(gLedGeo, new THREE.MeshBasicMaterial({ vertexColors: true }));
 
   // Crisp Paddock Club & Pit Lane roof signboard
+  const paddockTitleMap = {
+    hanoi: 'HANOI PADDOCK CLUB • PIT LANE',
+    monaco: 'MONACO PADDOCK CLUB • PIT LANE',
+    interlagos: 'INTERLAGOS PADDOCK CLUB • PIT LANE',
+    apex_gp: 'APEX GP PADDOCK CLUB • PIT LANE',
+  };
   const paddockSignTex = createSignTexture(
-    isStreet ? 'HANOI PADDOCK CLUB • PIT LANE' : 'APEX GP PADDOCK CLUB • PIT LANE',
+    paddockTitleMap[track.id] || 'APEX GP PADDOCK CLUB • PIT LANE',
     '#0b1220',
     '#f8fafc',
     '#e10600',
@@ -2622,10 +2701,10 @@ export function buildScenery(scene, track, assets, env) {
   );
   const pSignR = new THREE.PlaneGeometry(21.4, 2.2);
   pSignR.rotateY(Math.PI / 2);
-  pSignR.translate(garageW * 0.5 + 1.1, garageH * 0.5 + 1.55, 0);
+  pSignR.translate(signBackX + 0.25, garageH * 0.5 + 1.55, 0);
   const pSignL = new THREE.PlaneGeometry(21.4, 2.2);
   pSignL.rotateY(-Math.PI / 2);
-  pSignL.translate(garageW * 0.5 + 0.6, garageH * 0.5 + 1.55, 0);
+  pSignL.translate(signBackX - 0.25, garageH * 0.5 + 1.55, 0);
   const pSignGeo = mergeGeometries([pSignR, pSignL], false);
   pSignR.dispose();
   pSignL.dispose();
@@ -2643,15 +2722,15 @@ export function buildScenery(scene, track, assets, env) {
     let off = (track.pitRange.width || 11) * 0.5 + garageW * 0.5 + 3.5;
     for (let i = 0; i < 8; i++) {
       const candOff = off + i * 4;
-      const cx = pb.x - rx * candOff;
-      const cz = pb.z - rz * candOff;
+      const cx = pb.x + rx * pitSide * candOff;
+      const cz = pb.z + rz * pitSide * candOff;
       if (!overlapsTrack(cx, cz, garageRad, track)) {
         off = candOff;
         break;
       }
     }
-    gx = pb.x - rx * off;
-    gz = pb.z - rz * off;
+    gx = pb.x + rx * pitSide * off;
+    gz = pb.z + rz * pitSide * off;
     gy = pb.y;
   } else {
     const pb = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
@@ -2660,15 +2739,15 @@ export function buildScenery(scene, track, assets, env) {
     let off = Math.abs(track.pitRange.lateralOffset) + track.pitRange.width * 0.5 + garageW * 0.5 + 3.2;
     for (let i = 0; i < 6; i++) {
       const candOff = off + i * 4;
-      const cx = pb.x - right.x * candOff;
-      const cz = pb.z - right.z * candOff;
+      const cx = pb.x + right.x * pitSide * candOff;
+      const cz = pb.z + right.z * pitSide * candOff;
       if (!overlapsTrack(cx, cz, garageRad, track)) {
         off = candOff;
         break;
       }
     }
-    gx = pb.x - right.x * off;
-    gz = pb.z - right.z * off;
+    gx = pb.x + right.x * pitSide * off;
+    gz = pb.z + right.z * pitSide * off;
     gy = pb.y;
   }
   const garageCenterY = gy + garageH * 0.5;
@@ -2683,24 +2762,46 @@ export function buildScenery(scene, track, assets, env) {
   group.add(garageMesh, garageFacadeMesh, gLedStrip, paddockSignMesh);
   placedBounds.garage = makeObb(gx, gz, garageW * 0.5, garageL * 0.5, track.pitBoxPt.yaw);
 
+  // Track-specific signature scenery modules (placed after garage OBB for 0 overlap)
+  if (isMonaco || isInterlagos) {
+    const sceneryHelpers = {
+      makeObb,
+      obbIntersectsObb,
+      obbOverlapsTrack,
+      isObbClearOfList,
+      isClearOfTrack,
+      isGrandstandBackClear,
+      paintGeoVertexColor,
+      createSignTexture,
+      detailObjects,
+      tunnelLights,
+    };
+    if (isMonaco) {
+      buildMonacoScenery(group, track, placedBounds, sceneryHelpers);
+    } else if (isInterlagos) {
+      buildInterlagosScenery(group, track, placedBounds, sceneryHelpers);
+    }
+  }
+
   // Pit entry signs & gantry
+  const pitArrowChar = pitSide > 0 ? '▶' : '◀';
   const pitEntryS = track.pitEntryGantryS;
   [
-    { meters: -150, label: 'PIT 150m ◀', bg: '#0b1220', fg: '#ffd600' },
-    { meters: -100, label: 'PIT 100m ◀', bg: '#0b1220', fg: '#00e5ff' },
-    { meters: -45, label: 'PIT IN ◀', bg: '#00e5ff', fg: '#070b12' },
+    { meters: -150, label: `PIT 150m ${pitArrowChar}`, bg: '#0b1220', fg: '#ffd600' },
+    { meters: -100, label: `PIT 100m ${pitArrowChar}`, bg: '#0b1220', fg: '#00e5ff' },
+    { meters: -45, label: `PIT IN ${pitArrowChar}`, bg: '#00e5ff', fg: '#070b12' },
   ].forEach((cfg) => {
     const s = (pitEntryS + metersToNorm(cfg.meters, track) + 1) % 1;
     const idx = Math.floor(s * n) % n;
     const p = track.points[idx];
     const r = track.rights[idx];
     const t = track.tangents[idx];
-    const lat = track.getLeftWallBound(s) - 0.5;
+    const lat = (pitSide > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) - 0.5;
     const sign = new THREE.Mesh(
       new THREE.BoxGeometry(3.8, 1.65, 0.24),
       new THREE.MeshBasicMaterial({ map: createSignTexture(cfg.label, cfg.bg, cfg.fg, '#00e5ff', 34) })
     );
-    sign.position.set(p.x - r.x * lat, p.y + 2.1, p.z - r.z * lat);
+    sign.position.set(p.x + r.x * pitSide * lat, p.y + 2.1, p.z + r.z * pitSide * lat);
     sign.rotation.y = Math.atan2(-t.x, -t.z);
     group.add(sign);
   });
@@ -2725,12 +2826,12 @@ export function buildScenery(scene, track, assets, env) {
     const r = track.rights[idx];
     const t = track.tangents[idx];
     const hw = track.getTrackHalfWidth(pitEntryS);
-    const bound = track.getLeftWallBound(pitEntryS);
+    const bound = pitSide > 0 ? track.getRightWallBound(pitEntryS) : track.getLeftWallBound(pitEntryS);
     pgWidth = Math.max(7, bound - hw);
     const lat = hw + pgWidth * 0.5;
-    pgX = p.x - r.x * lat;
+    pgX = p.x + r.x * pitSide * lat;
     pgY = p.y;
-    pgZ = p.z - r.z * lat;
+    pgZ = p.z + r.z * pitSide * lat;
     pgYaw = Math.atan2(-t.x, -t.z);
   }
   const pgPostLGeo = new THREE.BoxGeometry(0.65, 5.8, 0.65);
@@ -2743,7 +2844,7 @@ export function buildScenery(scene, track, assets, env) {
   const pgPosts = new THREE.Mesh(pgPostsGeo, gantryMat);
   const pgBeam = new THREE.Mesh(
     new THREE.BoxGeometry(pgWidth + 1.2, 1.85, 0.4),
-    new THREE.MeshBasicMaterial({ map: createSignTexture('◀ PIT ENTRY ◀', '#041222', '#00e5ff', '#ffd600', 40) })
+    new THREE.MeshBasicMaterial({ map: createSignTexture(`${pitArrowChar} PIT ENTRY ${pitArrowChar}`, '#041222', '#00e5ff', '#ffd600', 40) })
   );
   pgBeam.position.set(0, 5.5, 0);
   pitGantry.add(pgPosts, pgBeam);
@@ -2771,9 +2872,9 @@ export function buildScenery(scene, track, assets, env) {
     const p = track.points[idx];
     const r = track.rights[idx];
     const t = track.tangents[idx];
-    const lat = -(track.getTrackHalfWidth(s) - 1.9 + Math.max(0, i - 3) * 1.1);
+    const lat = pitSide * (track.getTrackHalfWidth(s) - 1.9 + Math.max(0, i - 3) * 1.1);
     dummy.position.set(p.x + r.x * lat, p.y + 0.1535, p.z + r.z * lat);
-    dummy.rotation.set(0, Math.atan2(-t.x, -t.z) + 0.14, 0);
+    dummy.rotation.set(0, Math.atan2(-t.x, -t.z) - pitSide * 0.14, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     pitArrowInst.setMatrixAt(i, dummy.matrix);
@@ -3043,6 +3144,7 @@ export function buildScenery(scene, track, assets, env) {
   for (let i = 0; i < lightCount; i++) {
     const idx = Math.floor((i / lightCount) * n);
     const s = idx / n;
+    if (track.isInTunnel?.(s)) continue;
     const p = track.points[idx];
     const r = track.rights[idx];
     const side = i % 2 === 0 ? 1 : -1;
@@ -3168,12 +3270,54 @@ export function buildScenery(scene, track, assets, env) {
   ];
   group.add(dynLights[0], dynLights[1]);
 
-  function updateDynamicLights(car, active) {
-    if (!active || !car || lightPosts.length === 0) {
+  function updateDynamicLights(car, active, inTunnel = false) {
+    if (!car) {
       dynLights[0].intensity = 0;
       dynLights[1].intensity = 0;
       return;
     }
+    if (inTunnel && tunnelLights.length > 0) {
+      dynLights[0].color.setHex(0xffe8a3);
+      dynLights[1].color.setHex(0xffe8a3);
+      let b1 = -1;
+      let d1 = Infinity;
+      let b2 = -1;
+      let d2 = Infinity;
+      for (let i = 0; i < tunnelLights.length; i++) {
+        const tl = tunnelLights[i];
+        const dx = tl.x - car.renderX;
+        const dz = tl.z - car.renderZ;
+        const dist2 = dx * dx + dz * dz;
+        if (dist2 < d1) {
+          d2 = d1;
+          b2 = b1;
+          d1 = dist2;
+          b1 = i;
+        } else if (dist2 < d2) {
+          d2 = dist2;
+          b2 = i;
+        }
+      }
+      if (b1 >= 0) {
+        const tl1 = tunnelLights[b1];
+        dynLights[0].position.set(tl1.x, tl1.y, tl1.z);
+        dynLights[0].intensity = 28;
+      }
+      if (b2 >= 0) {
+        const tl2 = tunnelLights[b2];
+        dynLights[1].position.set(tl2.x, tl2.y, tl2.z);
+        dynLights[1].intensity = 22;
+      }
+      return;
+    }
+    if (!active || lightPosts.length === 0) {
+      dynLights[0].intensity = 0;
+      dynLights[1].intensity = 0;
+      return;
+    }
+    const baseHex = isStreet ? 0xffe4ad : 0xdbeafe;
+    dynLights[0].color.setHex(baseHex);
+    dynLights[1].color.setHex(baseHex);
     let b1 = -1;
     let d1 = Infinity;
     let b2 = -1;
@@ -3597,7 +3741,7 @@ export function buildScenery(scene, track, assets, env) {
   for (let i = 0; i < flagPanelCount; i++) {
     const idx = Math.floor((i / flagPanelCount) * n);
     const s = idx / n;
-    if (track.isInPitRange(s)) continue;
+    if (track.isInPitRange(s) || track.isInTunnel?.(s)) continue;
     const p = track.points[idx];
     const r = track.rights[idx];
     const t = track.tangents[idx];
@@ -3656,8 +3800,9 @@ export function buildScenery(scene, track, assets, env) {
   for (let i = 0; i < n; i += 6) {
     if (Math.abs(track.curvatures[i]) > 0.0068) {
       const s = i / n;
+      if (track.isInTunnel?.(s)) continue;
       const side = track.curvatures[i] > 0 ? -1 : 1;
-      if (side < 0 && track.isLeftWallCutAtIndex(i)) continue;
+      if (side === pitSide && track.isLeftWallCutAtIndex(i)) continue;
       const p = track.points[i];
       const r = track.rights[i];
       const bound = (side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + 0.65;
@@ -3699,7 +3844,7 @@ export function buildScenery(scene, track, assets, env) {
   const spBoards = [];
   for (let i = 0; i < n; i += 22) {
     const s = i / n;
-    if (track.isInPitRange(s)) continue;
+    if (track.isInPitRange(s) || track.isInTunnel?.(s)) continue;
     const p = track.points[i];
     const r = track.rights[i];
     const t = track.tangents[i];

@@ -252,6 +252,40 @@ function createCurbTexture() {
   return tex;
 }
 
+function createBrazilCurbTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d');
+  // 3 equal repeating Brazilian stripes: Green, White, Yellow
+  ctx.fillStyle = '#009739';
+  ctx.fillRect(0, 0, 64, 64);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 64, 64, 64);
+  ctx.fillStyle = '#fedd00';
+  ctx.fillRect(0, 128, 64, 64);
+  // Subtle bevel edges and seam lines
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.fillRect(0, 0, 6, 192);
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fillRect(58, 0, 6, 192);
+  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  ctx.fillRect(0, 62, 64, 4);
+  ctx.fillRect(0, 126, 64, 4);
+  ctx.fillRect(0, 188, 64, 4);
+  // Light rubber tire scuff noise
+  ctx.fillStyle = 'rgba(14,16,20,0.40)';
+  for (let i = 0; i < 300; i++) {
+    ctx.fillRect((Math.random() * 58) | 0, (Math.random() * 188) | 0, 2 + ((Math.random() * 5) | 0), 6 + ((Math.random() * 8) | 0));
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 200);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function createGravelTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -535,6 +569,12 @@ export async function loadGameAssets(renderer) {
     }),
     curb: new THREE.MeshStandardMaterial({
       map: createCurbTexture(),
+      roughness: 0.86,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    }),
+    curbBrazil: new THREE.MeshStandardMaterial({
+      map: createBrazilCurbTexture(),
       roughness: 0.86,
       metalness: 0.02,
       side: THREE.DoubleSide,

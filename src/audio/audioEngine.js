@@ -23,6 +23,10 @@ export function createAudioEngine() {
   let kerbOsc = null;
   let kerbFilter = null;
   let kerbGain = null;
+  let tunnelDelay = null;
+  let tunnelFilter = null;
+  let tunnelFeedback = null;
+  let tunnelWetGain = null;
   let noiseBuf = null;
   let aiVoices = [];
   let muted = false;
@@ -238,6 +242,27 @@ export function createAudioEngine() {
       oscWhine.connect(whineGain);
       whineGain.connect(compressor);
 
+      if (typeof ctx.createDelay === 'function') {
+        tunnelDelay = ctx.createDelay(0.2);
+        tunnelDelay.delayTime.value = 0.045;
+        tunnelFilter = ctx.createBiquadFilter();
+        tunnelFilter.type = 'bandpass';
+        tunnelFilter.frequency.value = 900;
+        tunnelFilter.Q.value = 0.85;
+        tunnelFeedback = ctx.createGain();
+        tunnelFeedback.gain.value = 0.28;
+        tunnelWetGain = ctx.createGain();
+        tunnelWetGain.gain.value = 0;
+
+        engGain.connect(tunnelDelay);
+        whineGain.connect(tunnelDelay);
+        tunnelDelay.connect(tunnelFilter);
+        tunnelFilter.connect(tunnelFeedback);
+        tunnelFeedback.connect(tunnelDelay);
+        tunnelFilter.connect(tunnelWetGain);
+        tunnelWetGain.connect(compressor);
+      }
+
       osc1.start();
       osc2.start();
       osc3.start();
@@ -382,6 +407,7 @@ export function createAudioEngine() {
         if (kerbGain) setTarget(kerbGain.gain, 0, now, 0.05);
         if (windGain) setTarget(windGain.gain, 0, now, 0.05);
         if (gravelGain) setTarget(gravelGain.gain, 0, now, 0.05);
+        if (tunnelWetGain) setTarget(tunnelWetGain.gain, 0, now, 0.05);
         return;
       }
 
@@ -441,6 +467,11 @@ export function createAudioEngine() {
       }
       const kerbVol = kDepth > 0.02 && safeSpd > 5 ? Math.min(0.30, (0.06 + safeSpd * 0.004) * kDepth) : 0;
       if (kerbGain) setTarget(kerbGain.gain, kerbVol, now, 0.02);
+
+      if (tunnelWetGain) {
+        const inTun = !!extra.inTunnel;
+        setTarget(tunnelWetGain.gain, inTun ? 0.26 : 0, now, inTun ? 0.05 : 0.067);
+      }
     } catch {
       // Never let a Web Audio edge case abort the render/HUD loop
     }

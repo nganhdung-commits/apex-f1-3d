@@ -315,6 +315,21 @@ export function buildTrack(scene, assets, env, config) {
   }
 
   const pitRange = config.pitRange;
+  const pitSide = pitRange.pitSide ?? (pitRange.lateralOffset >= 0 ? 1 : -1);
+  const tunnels = Array.isArray(config.tunnels) ? config.tunnels : [];
+  function isInTunnel(sNorm) {
+    if (!tunnels.length) return false;
+    const s = wrapNorm(sNorm);
+    for (let i = 0; i < tunnels.length; i++) {
+      const t = tunnels[i];
+      if (t.startS > t.endS) {
+        if (s >= t.startS || s <= t.endS) return true;
+      } else if (s >= t.startS && s <= t.endS) {
+        return true;
+      }
+    }
+    return false;
+  }
   const drsZones = config.drsZones || [];
   const pitNormSpan = normDiff(pitRange.endS, pitRange.startS);
   const pitSpanMeters = pitNormSpan * totalLength;
@@ -355,7 +370,7 @@ export function buildTrack(scene, assets, env, config) {
     return normDiff(pitRange.endS, s) < 0.08 || normDiff(s, pitRange.endS) < 0.03;
   }
 
-  const pitMaxLeftOffset = Math.abs(pitRange.lateralOffset) + pitRange.width * 0.5 + 0.65;
+  const pitMaxOffset = Math.abs(pitRange.lateralOffset) + pitRange.width * 0.5 + 0.65;
   const entryLenM = Math.min(82, Math.max(66, pitSpanMeters * 0.16));
   const exitLenM = Math.min(72, Math.max(55, pitSpanMeters * 0.14));
   const entryNorm = entryLenM / totalLength;
@@ -363,8 +378,7 @@ export function buildTrack(scene, assets, env, config) {
   const gantryOffsetM = hasCustomPitSpline ? 0 : Math.min(entryLenM * 0.85, 68);
   const pitEntryGantryS = wrapNorm(pitRange.startS + gantryOffsetM / totalLength);
 
-  function getLeftWallBound(sNorm) {
-    const base = getTrackHalfWidth(sNorm) + runoffLeft + getStreetExtraRunoff(sNorm);
+  function getPitWallExpansion(sNorm, base) {
     if (hasCustomPitSpline || !isInPitRange(sNorm)) return base;
     const fIn = normDiff(sNorm, pitRange.startS);
     const fOut = normDiff(pitRange.endS, sNorm);
@@ -373,16 +387,22 @@ export function buildTrack(scene, assets, env, config) {
     const easeIn = Math.pow(tIn, 0.68);
     const easeOut = tOut * tOut * (3 - 2 * tOut);
     const blend = Math.min(easeIn, easeOut);
-    return Math.max(base, base + (pitMaxLeftOffset - base) * blend);
+    return Math.max(base, base + (pitMaxOffset - base) * blend);
+  }
+
+  function getLeftWallBound(sNorm) {
+    const base = getTrackHalfWidth(sNorm) + runoffLeft + getStreetExtraRunoff(sNorm);
+    return pitSide < 0 ? getPitWallExpansion(sNorm, base) : base;
   }
 
   function getRightWallBound(sNorm = 0) {
-    return getTrackHalfWidth(sNorm) + runoffRight + getStreetExtraRunoff(sNorm);
+    const base = getTrackHalfWidth(sNorm) + runoffRight + getStreetExtraRunoff(sNorm);
+    return pitSide > 0 ? getPitWallExpansion(sNorm, base) : base;
   }
 
-  const dividerOffsetLat = -(baseHalfW + 1.9);
+  const dividerOffsetLat = pitSide * (baseHalfW + 1.9);
   function getDividerLat(sNorm) {
-    return -(getTrackHalfWidth(sNorm) + 1.85);
+    return pitSide * (getTrackHalfWidth(sNorm) + 1.85);
   }
 
   const divStartNorm = (gantryOffsetM + 10) / totalLength;
@@ -398,7 +418,7 @@ export function buildTrack(scene, assets, env, config) {
 
   function getPitEntryWidth() {
     if (hasCustomPitSpline) return Number(pitRange.width.toFixed(2));
-    const wall = getLeftWallBound(pitEntryGantryS);
+    const wall = pitSide > 0 ? getRightWallBound(pitEntryGantryS) : getLeftWallBound(pitEntryGantryS);
     const hw = getTrackHalfWidth(pitEntryGantryS);
     return Number(Math.max(0, wall - hw).toFixed(2));
   }
@@ -505,9 +525,11 @@ export function buildTrack(scene, assets, env, config) {
       const tOut = Math.min(1, Math.max(0, fOut / Math.max(0.004, exitNorm)));
       const outerBlend = Math.min(Math.pow(tIn, 0.68), tOut * tOut * (3 - 2 * tOut));
       const innerBlend = Math.min(tIn * tIn, tOut * tOut);
-      const rightLat = -(hw + (innerLatAbs - hw) * innerBlend);
-      const leftLat = -(hw + (outerLatAbs - hw) * outerBlend);
-      const midLat = 0.5 * (rightLat + leftLat);
+      const innerLat = pitSide * (hw + (innerLatAbs - hw) * innerBlend);
+      const outerLat = pitSide * (hw + (outerLatAbs - hw) * outerBlend);
+      const leftLat = Math.min(innerLat, outerLat);
+      const rightLat = Math.max(innerLat, outerLat);
+      const midLat = 0.5 * (leftLat + rightLat);
 
       const midOut = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
       const leftOut = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
@@ -950,11 +972,19 @@ export function buildTrack(scene, assets, env, config) {
   }
 
   const skipLeftCurbFn = (idx) => {
+    if (pitSide > 0) return false;
     const s0 = idx / samples;
     const s1 = ((idx + 1) % samples) / samples;
     return hasCustomPitSpline
       ? isInPitEntryGate(s0) || isInPitEntryGate(s1) || isInPitExitGate(s0) || isInPitExitGate(s1)
       : isInPitRange(s0) || isInPitRange(s1);
+  };
+
+  const skipRightCurbFn = (idx) => {
+    if (pitSide <= 0 || hasCustomPitSpline) return false;
+    const s0 = idx / samples;
+    const s1 = ((idx + 1) % samples) / samples;
+    return isInPitRange(s0) || isInPitRange(s1);
   };
 
   let pitEntryGantryIdx = 3;
@@ -977,8 +1007,8 @@ export function buildTrack(scene, assets, env, config) {
       : (() => {
           const out = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
           const hw = getTrackHalfWidth(pitEntryGantryS);
-          const wall = getLeftWallBound(pitEntryGantryS);
-          getPointAtNorm(pitEntryGantryS, -(hw + Math.max(3.5, (wall - hw) * 0.5)), out);
+          const wall = pitSide > 0 ? getRightWallBound(pitEntryGantryS) : getLeftWallBound(pitEntryGantryS);
+          getPointAtNorm(pitEntryGantryS, pitSide * (hw + Math.max(3.5, (wall - hw) * 0.5)), out);
           return { x: out.x, z: out.z };
         })();
 
@@ -1025,7 +1055,7 @@ export function buildTrack(scene, assets, env, config) {
       },
       0.08,
       1,
-      null,
+      skipRightCurbFn,
       true
     );
     const grassBorderMesh = new THREE.Mesh(
@@ -1114,7 +1144,7 @@ export function buildTrack(scene, assets, env, config) {
     const t = i / entrySegs;
     const s = wrapNorm(entryStartS + t * entryNormLen);
     const hw = getTrackHalfWidth(s);
-    const lat = hasCustomPitSpline ? -(hw - 2 + t * t * 3.8) : -(hw - 1.8 + t * t * 5.2);
+    const lat = pitSide * (hasCustomPitSpline ? (hw - 2 + t * t * 3.8) : (hw - 1.8 + t * t * 5.2));
     const lPt = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
     const rPt = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
     getPointAtNorm(s, lat - 1.45, lPt);
@@ -1163,10 +1193,11 @@ export function buildTrack(scene, assets, env, config) {
     },
     0.195,
     1,
-    null,
+    skipRightCurbFn,
     true
   );
-  const curbMesh = new THREE.Mesh(mergeGeometries([curbL, curbR]), assets.materials.curb);
+  const curbMat = config.curbStyle === 'interlagos' && assets.materials.curbBrazil ? assets.materials.curbBrazil : assets.materials.curb;
+  const curbMesh = new THREE.Mesh(mergeGeometries([curbL, curbR]), curbMat);
   curbL.dispose();
   curbR.dispose();
   curbMesh.receiveShadow = true;
@@ -1466,6 +1497,10 @@ export function buildTrack(scene, assets, env, config) {
     isLeftWallCutAtIndex,
     auditWallContinuity,
     pitRange,
+    pitSide,
+    tunnels,
+    isInTunnel,
+    curbStyle: config.curbStyle || 'default',
     pitPoints,
     pitTotalLength,
     pitBoxDistAlong,

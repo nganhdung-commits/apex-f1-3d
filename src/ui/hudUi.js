@@ -206,9 +206,10 @@ export function createHudUi() {
         const urgent = car.punctured || avgWear < 35 || car.frontWing < 70 || totalPenalty > 0;
         els.pitEntryBadge.style.display = 'block';
         els.pitEntryBadge.classList.toggle('urgent', urgent);
+        const pitArrow = (track.pitSide ?? -1) > 0 ? '▶' : '◀';
         els.pitEntryBadge.textContent = urgent
-          ? `◀ BOX NOW! PIT ENTRY (${Math.round(distM)}m)`
-          : `◀ PIT ENTRY (${Math.round(distM)}m)`;
+          ? `${pitArrow} BOX NOW! PIT ENTRY (${Math.round(distM)}m)`
+          : `${pitArrow} PIT ENTRY (${Math.round(distM)}m)`;
       } else {
         els.pitEntryBadge.style.display = 'none';
       }

@@ -338,7 +338,7 @@ export function createEnvironment(scene, renderer, assets) {
       fillLight.intensity = 0.38;
       renderer.toneMappingExposure = 1.04;
     } else if (isDay) {
-      uniforms.uSunDir.value.set(-0.35, 0.78, -0.52).normalize();
+      uniforms.uSunDir.value.set(-0.42, 0.33, -0.84).normalize();
       uniforms.uLowCol.value.setRGB(0.82, 0.93, 1.0);
       uniforms.uMidCol.value.setRGB(0.48, 0.76, 0.98);
       uniforms.uZenCol.value.setRGB(0.16, 0.46, 0.88);

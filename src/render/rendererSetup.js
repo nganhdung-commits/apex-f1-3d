@@ -1,7 +1,4 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 export function createRendererAndViewport(canvas, stageEl) {
   const renderer = new THREE.WebGLRenderer({
@@ -33,9 +30,6 @@ export function createRendererAndViewport(canvas, stageEl) {
   let lastDpr = -1;
   let lastQuality = '';
 
-  let composer = null;
-  let bloomPass = null;
-  let renderPass = null;
   let dynamicDpr = Math.min(window.devicePixelRatio || 1, 1.5);
   let lowFpsAccum = 0;
   let criticalFpsAccum = 0;
@@ -50,44 +44,7 @@ export function createRendererAndViewport(canvas, stageEl) {
   let mirrorToggle = false;
   let lastMirrorMs = 0;
 
-  function ensureComposer(scene, camera) {
-    if (composer) {
-      if (renderPass) {
-        renderPass.scene = scene;
-        renderPass.camera = camera;
-      }
-      return composer;
-    }
-    try {
-      composer = new EffectComposer(renderer);
-      renderPass = new RenderPass(scene, camera);
-      bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(Math.max(1, state.width), Math.max(1, state.height)),
-        0.34,
-        0.35,
-        0.93
-      );
-      composer.addPass(renderPass);
-      composer.addPass(bloomPass);
-      composer.setPixelRatio(dynamicDpr);
-      composer.setSize(state.width, state.height);
-    } catch {
-      composer = null;
-      bloomPass = null;
-      renderPass = null;
-    }
-    return composer;
-  }
-
-  function renderFrame(scene, camera, quality = activeQuality) {
-    const useBloom = quality === 'high' && !state.bloomAutoDisabled;
-    if (useBloom) {
-      const comp = ensureComposer(scene, camera);
-      if (comp) {
-        comp.render();
-        return;
-      }
-    }
+  function renderFrame(scene, camera) {
     renderer.render(scene, camera);
   }
 
@@ -237,10 +194,6 @@ export function createRendererAndViewport(canvas, stageEl) {
 
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
-    if (composer) {
-      composer.setPixelRatio(dpr);
-      composer.setSize(w, h);
-    }
 
     if (camera) {
       camera.aspect = Math.max(0.4, w / Math.max(1, h));
@@ -257,14 +210,11 @@ export function createRendererAndViewport(canvas, stageEl) {
       if (criticalFpsAccum >= 5.0) {
         criticalFpsAccum = 0;
         let changed = false;
-        if (!state.bloomAutoDisabled && quality === 'high') {
-          state.bloomAutoDisabled = true;
-          changed = true;
-        } else if (!state.mirrorsAutoDisabled && quality !== 'low') {
+        if (!state.mirrorsAutoDisabled && quality !== 'low') {
           state.mirrorsAutoDisabled = true;
           changed = true;
         }
-        if (changed) onAutoDowngrade?.('FPS < 35 quá 5s: tự động tắt Bloom/Gương để giữ mượt');
+        if (changed) onAutoDowngrade?.('FPS < 35 quá 5s: tự động tắt Gương để giữ mượt');
       }
     } else {
       criticalFpsAccum = Math.max(0, criticalFpsAccum - dtSec * 0.5);
@@ -273,7 +223,7 @@ export function createRendererAndViewport(canvas, stageEl) {
     if (nowMs - lastDynAdjustMs < 2500) return;
     const maxCap = quality === 'low' ? 1 : quality === 'high' ? 2 : 1.5;
     const maxDpr = Math.min(window.devicePixelRatio || 1, maxCap);
-    const minDpr = 0.75;
+    const minDpr = Math.min(maxDpr, 1.2);
 
     if (fps < 46) {
       highFpsAccum = 0;
@@ -284,7 +234,6 @@ export function createRendererAndViewport(canvas, stageEl) {
         lastDynAdjustMs = nowMs;
         renderer.setPixelRatio(dynamicDpr);
         renderer.setSize(state.width, state.height, false);
-        if (composer) composer.setPixelRatio(dynamicDpr);
       }
     } else if (fps > 57) {
       lowFpsAccum = 0;
@@ -295,7 +244,6 @@ export function createRendererAndViewport(canvas, stageEl) {
         lastDynAdjustMs = nowMs;
         renderer.setPixelRatio(dynamicDpr);
         renderer.setSize(state.width, state.height, false);
-        if (composer) composer.setPixelRatio(dynamicDpr);
       }
     } else {
       lowFpsAccum = Math.max(0, lowFpsAccum - dtSec * 0.5);

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-const GUARAPIRANGA_LAKE = { cx: -830, cz: 180, rx: 122, rz: 148 };
-const BILLINGS_LAKE = { cx: -330, cz: 675, rx: 160, rz: 122 };
+// 1:1 FIA Interlagos reservoirs (X: -290..770, Z: -90..580)
+const GUARAPIRANGA_LAKE = { cx: -430, cz: 560, rx: 215, rz: 215 };
+const BILLINGS_LAKE = { cx: 920, cz: 540, rx: 215, rz: 215 };
 
 export function isInterlagosLakePoint(x, z) {
   const gdx = (x - GUARAPIRANGA_LAKE.cx) / GUARAPIRANGA_LAKE.rx;
@@ -53,7 +54,6 @@ function createSaoPauloFacadeTexture() {
       const x = 14 + c * 62;
       ctx.fillStyle = '#3c3631';
       ctx.fillRect(x, y + 6, 38, 17);
-      // Warm balcony parapet strip
       ctx.fillStyle = 'rgba(245, 238, 224, 0.72)';
       ctx.fillRect(x - 3, y + 19, 44, 6);
     }
@@ -74,6 +74,7 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
     isGrandstandBackClear,
     paintGeoVertexColor,
     detailObjects,
+    rcObbGs,
   } = helpers;
 
   const n = track.samples;
@@ -85,7 +86,7 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
   const scl = new THREE.Vector3(1, 1, 1);
   const yAxis = new THREE.Vector3(0, 1, 0);
 
-  // 1. Two Reservoirs: Guarapiranga (West) & Billings (SE) at y = -1.5m (1 draw call)
+  // 1. Two Reservoirs: Guarapiranga (SW) & Billings (SE) at y = -1.5m (1 draw call)
   const lakeParts = [];
   for (const lk of [GUARAPIRANGA_LAKE, BILLINGS_LAKE]) {
     const cGeo = new THREE.CircleGeometry(1, 32);
@@ -110,7 +111,7 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
   lakesMesh.name = 'interlagos_reservoirs';
   group.add(lakesMesh);
 
-  // 2. Iconic White Tensile-Roof Interlagos Grandstands (Main Straight right + Senna S hill)
+  // 2. Iconic White Tensile-Roof Interlagos Grandstands (Sector A / Arquibancadas & Main Straight outer North side)
   const gsTiers = 9;
   const gsStepH = 0.54;
   const gsStepD = 0.88;
@@ -121,11 +122,11 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
   const gsRoofY = gsTopY + 3.6;
 
   const targetStands = [
-    { baseS: 0.965, prefSide: 1 },
+    { baseS: 0.895, prefSide: 1 },
+    { baseS: 0.932, prefSide: 1 },
+    { baseS: 0.968, prefSide: 1 },
     { baseS: 0.025, prefSide: 1 },
-    { baseS: 0.085, prefSide: 1 },
-    { baseS: 0.175, prefSide: 1 },
-    { baseS: 0.225, prefSide: 1 },
+    { baseS: 0.052, prefSide: 1 },
   ];
   const tensileStands = [];
 
@@ -143,13 +144,14 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
         const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
         const faceYaw = side > 0 ? yaw : yaw + Math.PI;
         for (let stepIdx = 0; stepIdx <= 5; stepIdx++) {
-          const off = bound + gsHalfD + 5.2 + stepIdx * 4.8;
+          const off = Math.max(28, bound + gsHalfD + 5.5) + stepIdx * 4.8;
           const gx = p.x + r.x * side * off;
           const gz = p.z + r.z * side * off;
           if (isInterlagosLakePoint(gx, gz)) continue;
           const obb = makeObb(gx, gz, gsHalfD + 0.6, L * 0.5 + 0.6, faceYaw);
           if (obbOverlapsTrack(obb, track, 3.0)) continue;
           if (placedBounds.garage && helpers.obbIntersectsObb(obb, placedBounds.garage, 3.5)) continue;
+          if (rcObbGs && helpers.obbIntersectsObb(obb, rcObbGs, 3.5)) continue;
           if (!isObbClearOfList(obb, placedBounds.grandstands, 3.5)) continue;
           if (!isGrandstandBackClear(gx, gz, faceYaw, gsHalfD, L, track, 26)) continue;
           const toX = p.x - gx;
@@ -191,14 +193,12 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
       quat.setFromAxisAngle(yAxis, gs.faceYaw);
       mat4.compose(pos, quat, scl);
 
-      // Base concrete plinth
       const base = new THREE.BoxGeometry(gsTotalD, gsBaseH, gs.L);
       base.translate(0, gsBaseH * 0.5, 0);
       base.applyMatrix4(mat4);
       concreteParts.push(paintGeoVertexColor(base, 0x64748b, tmpCol));
       base.dispose();
 
-      // Stepped seating tiers facing local +X
       for (let tier = 0; tier < gsTiers; tier++) {
         const tierD = gsTotalD - tier * gsStepD;
         const step = new THREE.BoxGeometry(tierD, gsStepH, gs.L);
@@ -207,7 +207,6 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
         concreteParts.push(paintGeoVertexColor(step, tier % 2 === 0 ? 0x475569 : 0x3f4c5d, tmpCol));
         step.dispose();
 
-        // Populate Brazilian fan dots across tiers (every 2.1m)
         const seatX = gsHalfD - (tier + 0.5) * gsStepD;
         const seatY = gsBaseH + (tier + 1) * gsStepH + 0.35;
         for (let z = -gs.L * 0.44; z <= gs.L * 0.44; z += 2.2) {
@@ -218,14 +217,12 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
         }
       }
 
-      // Rear wall + side walls
       const rear = new THREE.BoxGeometry(0.55, gsTopY + 1.4, gs.L);
       rear.translate(-gsHalfD + 0.25, (gsTopY + 1.4) * 0.5, 0);
       rear.applyMatrix4(mat4);
       concreteParts.push(paintGeoVertexColor(rear, 0xcbd5e1, tmpCol));
       rear.dispose();
 
-      // White triangular steel A-frame trusses + scalloped tensile canopy roof
       const bays = Math.max(4, Math.round(gs.L / 14));
       for (let b = 0; b <= bays; b++) {
         const bz = -gs.L * 0.48 + (b / bays) * (gs.L * 0.96);
@@ -242,7 +239,6 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
         concreteParts.push(paintGeoVertexColor(diag, 0xf1f5f9, tmpCol));
         diag.dispose();
 
-        // Scalloped white tensioned-fabric roof peak bay
         if (b < bays) {
           const segL = (gs.L * 0.96) / bays;
           const roofBay = new THREE.BoxGeometry(gsTotalD + 2.4, 0.36, segL + 0.25);
@@ -254,7 +250,6 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
         }
       }
 
-      // Brazilian green-yellow-blue front fascia banner
       const ban = new THREE.PlaneGeometry(gs.L - 0.4, 1.3);
       ban.rotateY(Math.PI / 2);
       ban.translate(gsHalfD + 0.08, gsBaseH * 0.52, 0);
@@ -305,6 +300,7 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
         new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }),
         fanMatrices.length
       );
+      fanInst.frustumCulled = false;
       fanMatrices.forEach((fm, i) => {
         dummy.position.set(fm.x, fm.y, fm.z);
         dummy.rotation.set(0, fm.yaw, 0);
@@ -323,15 +319,14 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
 
   // 3. Tropical Infield Palms & outer grassy hills (2 InstancedMesh draw calls)
   const palms = [];
-  for (let i = 0; i < 190 && palms.length < 100; i++) {
-    // Deterministic pseudo-random distribution across infield bowl and perimeter
+  for (let i = 0; i < 200 && palms.length < 100; i++) {
     const h1 = Math.sin(i * 12.9898) * 43758.5453;
     const h2 = Math.sin(i * 78.233 + 1.4) * 24634.6345;
     const u = h1 - Math.floor(h1);
     const v = h2 - Math.floor(h2);
     const isInfield = i < 120;
-    const tx = isInfield ? -560 + u * 450 : -920 + u * 1160;
-    const tz = isInfield ? -380 + v * 820 : -680 + v * 1380;
+    const tx = isInfield ? -220 + u * 900 : -580 + u * 1650;
+    const tz = isInfield ? -30 + v * 540 : -240 + v * 980;
     if (isInterlagosLakePoint(tx, tz)) continue;
     const rad = 3.2;
     const tObb = makeObb(tx, tz, rad, rad, 0);
@@ -339,11 +334,11 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
       !isClearOfTrack(tx, tz, rad, track, 8) ||
       !isObbClearOfList(tObb, placedBounds.grandstands, 3.0) ||
       !isObbClearOfList(tObb, placedBounds.landmarks, 3.0) ||
-      (placedBounds.garage && helpers.obbIntersectsObb(tObb, placedBounds.garage, 4.0))
+      (placedBounds.garage && helpers.obbIntersectsObb(tObb, placedBounds.garage, 4.0)) ||
+      (rcObbGs && helpers.obbIntersectsObb(tObb, rcObbGs, 4.0))
     ) {
       continue;
     }
-    // Sample nearest track elevation so palms rest on terrain cleanly
     let bestY = 6;
     let bestD2 = Infinity;
     for (let k = 0; k < n; k += 12) {
@@ -376,11 +371,13 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
       new THREE.MeshStandardMaterial({ color: 0x5c4632, roughness: 0.92 }),
       palms.length
     );
+    trunkInst.frustumCulled = false;
     const frondInst = new THREE.InstancedMesh(
       frondGeo,
       new THREE.MeshStandardMaterial({ color: 0x2f6b2e, roughness: 0.86, side: THREE.DoubleSide }),
       palms.length
     );
+    frondInst.frustumCulled = false;
     palms.forEach((pm, i) => {
       dummy.position.set(pm.tx, pm.y + 3.6 * pm.sc, pm.tz);
       dummy.rotation.set(0, i * 0.9, 0);
@@ -398,19 +395,18 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
     detailObjects.push(trunkInst, frondInst);
   }
 
-  // 4. Distant São Paulo Residential Apartment Skyline (>130m outside North/East, beige/terracotta — NO blue glass)
+  // 4. Distant São Paulo Residential Apartment Skyline (North arc Z < -260, X: -400..950, beige/terracotta)
   const spBldgs = [];
-  for (let i = 0; i < 85 && spBldgs.length < 52; i++) {
-    const north = i % 2 === 0;
+  for (let i = 0; i < 95 && spBldgs.length < 52; i++) {
     const u = ((i * 37) % 100) / 100;
-    const bx = north ? -640 + u * 860 : 175 + ((i * 19) % 210);
-    const bz = north ? -720 - ((i * 13) % 160) : -600 + u * 1080;
+    const bx = -400 + u * 1350;
+    const bz = -275 - ((i * 19) % 190);
     if (isInterlagosLakePoint(bx, bz)) continue;
     const bw = 20 + (i % 4) * 5;
     const bd = 18 + ((i * 3) % 4) * 4;
     const bh = 28 + (i % 6) * 9.5;
     const obb = makeObb(bx, bz, bw * 0.5, bd * 0.5, 0);
-    if (obbOverlapsTrack(obb, track, 120)) continue;
+    if (obbOverlapsTrack(obb, track, 110)) continue;
     if (!isObbClearOfList(obb, placedBounds.grandstands, 12)) continue;
     if (!isObbClearOfList(obb, placedBounds.buildings, 5.0)) continue;
     spBldgs.push({ bx, bz, bw, bd, bh, obb });
@@ -423,14 +419,16 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
       new THREE.MeshStandardMaterial({ map: spTex, roughness: 0.86, metalness: 0.02 }),
       spBldgs.length
     );
+    bInst.frustumCulled = false;
     const capInst = new THREE.InstancedMesh(
       new THREE.BoxGeometry(0.45, 3.2, 0.45),
       new THREE.MeshStandardMaterial({ color: 0xa89b8b, roughness: 0.9 }),
       spBldgs.length
     );
+    capInst.frustumCulled = false;
     const spPalette = [0xd6c7b2, 0xc9b59c, 0xb5654d, 0xe0d5c1];
     spBldgs.forEach((b, i) => {
-      dummy.position.set(b.bx, b.bh * 0.5 + 8, b.bz);
+      dummy.position.set(b.bx, 16 + b.bh * 0.5, b.bz);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(b.bw, b.bh, b.bd);
       dummy.updateMatrix();
@@ -438,7 +436,7 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
       tmpCol.setHex(spPalette[i % spPalette.length]);
       bInst.setColorAt(i, tmpCol);
 
-      dummy.position.set(b.bx, b.bh + 9.4, b.bz);
+      dummy.position.set(b.bx, 17.4 + b.bh, b.bz);
       dummy.scale.set(b.bw * 0.42, 1, b.bd * 0.42);
       dummy.updateMatrix();
       capInst.setMatrixAt(i, dummy.matrix);
@@ -450,7 +448,7 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
   }
 
   // 5. Soft Distant Rolling Horizon Rim outside both reservoirs (1 draw call)
-  const rimRad = 1150;
+  const rimRad = 1280;
   const hGeo = new THREE.CylinderGeometry(rimRad * 0.96, rimRad * 1.15, 62, 48, 2, true);
   const posAttr = hGeo.attributes.position;
   const cols = new Float32Array(posAttr.count * 3);
@@ -462,7 +460,6 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
     const yNorm = Math.max(0, Math.min(1, (vy + 31) / 62));
     const wave = Math.sin(ang * 5 + 0.4) * 14 + Math.cos(ang * 8 - 1.1) * 8;
     posAttr.setXYZ(i, vx, yNorm * (62 + wave) - 4, vz);
-    // Green tropical hills blending softly to Brazilian red earth crests
     tmpCol.setRGB(0.24 + yNorm * 0.16, 0.36 + yNorm * 0.04, 0.19 + yNorm * 0.04);
     cols[i * 3] = tmpCol.r;
     cols[i * 3 + 1] = tmpCol.g;
@@ -474,6 +471,6 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
     hGeo,
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0.02, side: THREE.DoubleSide })
   );
-  rimMesh.position.set(-340, 0, 20);
+  rimMesh.position.set(240, 0, 245);
   group.add(rimMesh);
 }

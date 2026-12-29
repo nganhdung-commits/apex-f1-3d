@@ -449,10 +449,11 @@ export function stepCarPhysics(car, dt, ctx) {
 
   const hw = track.getTrackHalfWidth(projCenter.sNorm);
   const absLat = Math.abs(projCenter.lateral);
+  const pitSide = track.pitSide ?? -1;
   const inPitArea =
-    (!track.hasCustomPitSpline && track.isInPitRange(projCenter.sNorm) && projCenter.lateral < 0) ||
+    (!track.hasCustomPitSpline && track.isInPitRange(projCenter.sNorm) && projCenter.lateral * pitSide > 0) ||
     (track.hasCustomPitSpline &&
-      (car.inPitLane || ((track.isInPitEntryGate(projCenter.sNorm) || track.isInPitExitGate(projCenter.sNorm)) && projCenter.lateral < -hw + 0.5)));
+      (car.inPitLane || ((track.isInPitEntryGate(projCenter.sNorm) || track.isInPitExitGate(projCenter.sNorm)) && projCenter.lateral * pitSide > hw - 0.5)));
 
   car.onCurb = !car.inPitLane && !inPitArea && absLat > hw - 0.18 && absLat < hw + 1.38;
   car.offTrack = !car.inPitLane && !inPitArea && absLat > hw + 1.4;
@@ -814,7 +815,7 @@ export function stepCarPhysics(car, dt, ctx) {
     const inGate = track.isInPitEntryGate(projCenter.sNorm) || track.isInPitExitGate(projCenter.sNorm);
     const checkPit = car.inPitLane || inGate || (track.isNearPitBounds ? track.isNearPitBounds(car.x, car.z) : true);
     const pitP = checkPit ? track.projectToPitSpline(car.x, car.z, projPit) : null;
-    if (pitP && (car.inPitLane || (inGate && pitP.dist <= pHalfW + 3 && projCenter.lateral < -hw + 0.5))) {
+    if (pitP && (car.inPitLane || (inGate && pitP.dist <= pHalfW + 3 && projCenter.lateral * pitSide > hw - 0.5))) {
       car.y = pitP.y + 0.155;
       const bound = pHalfW - 0.95;
       if (Math.abs(pitP.lateral) > bound) {
@@ -849,13 +850,13 @@ export function stepCarPhysics(car, dt, ctx) {
         car.x += projCenter.rx * push;
         car.z += projCenter.rz * push;
         car.lateral = divLat + margin + 0.35;
-        resolveWallImpact(car, -1, -projCenter.rx, -projCenter.rz, projCenter.tx, projCenter.tz, ctx, false);
+        resolveWallImpact(car, -1, -projCenter.rx, -projCenter.rz, projCenter.tx, projCenter.tz, ctx, pitSide > 0);
       } else if (prevLateral < divLat && projCenter.lateral > divLat - margin) {
         const push = divLat - margin - 0.35 - projCenter.lateral;
         car.x += projCenter.rx * push;
         car.z += projCenter.rz * push;
         car.lateral = divLat - margin - 0.35;
-        resolveWallImpact(car, 1, projCenter.rx, projCenter.rz, projCenter.tx, projCenter.tz, ctx, true);
+        resolveWallImpact(car, 1, projCenter.rx, projCenter.rz, projCenter.tx, projCenter.tz, ctx, pitSide < 0);
       }
     }
     const boundL = track.getLeftWallBound(projCenter.sNorm) - 0.95;

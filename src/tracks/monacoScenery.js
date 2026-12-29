@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
+// Preserved v17.0.0 polygons for Riviera GP (bonus track)
 const PORT_HERCULE_POLY = [
   [138, 128],
   [468, 128],
@@ -21,6 +22,18 @@ const OPEN_SEA_POLY = [
   [465, 375],
 ];
 
+// 1:1 FIA Monaco Mediterranean Sea & Port Hercule coastline polygon (X: 85..1400, Z: -320..650)
+const MONACO11_SEA_POLY = [
+  [85, 385], [85, 290], [76, 195], [88, 105], [92, 25], [90, -35],
+  [120, -90], [175, -100], [265, -75], [365, -38], [485, -34], [635, -34],
+  [745, -62], [832, -145], [900, -242], [935, -320], [1400, -320], [1400, 650], [85, 650],
+];
+
+const MONACO11_QUAY_EDGE = [
+  [85, 385], [85, 290], [76, 195], [88, 105], [92, 25], [90, -35],
+  [120, -90], [175, -100], [265, -75], [365, -38], [485, -34], [635, -34],
+];
+
 function pointInPoly(x, z, poly) {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -35,11 +48,13 @@ function pointInPoly(x, z, poly) {
   return inside;
 }
 
-export function isMonacoPortHercule(x, z) {
-  return pointInPoly(x, z, PORT_HERCULE_POLY);
+export function isMonacoPortHercule(x, z, isRiviera = false) {
+  if (isRiviera) return pointInPoly(x, z, PORT_HERCULE_POLY);
+  return pointInPoly(x, z, MONACO11_SEA_POLY) && x >= 110 && x <= 560 && z >= -45 && z <= 270;
 }
 
-export function isMonacoOpenSea(x, z) {
+export function isMonacoOpenSea(x, z, isRiviera = false) {
+  if (!isRiviera) return pointInPoly(x, z, MONACO11_SEA_POLY);
   if (z > 575) return true;
   if (z < 25) return false;
   const xMin =
@@ -49,8 +64,9 @@ export function isMonacoOpenSea(x, z) {
   return x > xMin;
 }
 
-export function isMonacoWaterPoint(x, z) {
-  return isMonacoPortHercule(x, z) || isMonacoOpenSea(x, z);
+export function isMonacoWaterPoint(x, z, isRiviera = false) {
+  if (!isRiviera) return pointInPoly(x, z, MONACO11_SEA_POLY);
+  return isMonacoPortHercule(x, z, true) || isMonacoOpenSea(x, z, true);
 }
 
 function createRivieraFacadeTexture() {
@@ -75,10 +91,8 @@ function createRivieraFacadeTexture() {
     for (let c = 0; c < 4; c++) {
       const wx = 18 + c * 62;
       const wy = yBase + 14;
-      // Dark interior glass
       ctx.fillStyle = '#2c353f';
       ctx.fillRect(wx, wy, 28, 38);
-      // Warm cream mullions
       ctx.strokeStyle = '#efe6d5';
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -88,12 +102,10 @@ function createRivieraFacadeTexture() {
       ctx.lineTo(wx + 28, wy + 18);
       ctx.stroke();
 
-      // Wooden louvered shutters flanking each window
       ctx.fillStyle = '#5a4636';
       ctx.fillRect(wx - 7, wy, 6, 38);
       ctx.fillRect(wx + 29, wy, 6, 38);
 
-      // Wrought-iron balcony railing across lower half
       ctx.fillStyle = '#1f2933';
       ctx.fillRect(wx - 3, wy + 36, 34, 4);
       ctx.fillRect(wx - 2, wy + 27, 32, 2);
@@ -138,8 +150,10 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     createSignTexture,
     detailObjects,
     tunnelLights,
+    rcObbGs,
   } = helpers;
 
+  const isRiviera = track.id === 'riviera';
   const n = track.samples;
   const dummy = new THREE.Object3D();
   const tmpCol = new THREE.Color();
@@ -150,11 +164,16 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
   const yAxis = new THREE.Vector3(0, 1, 0);
 
   // 1. Mediterranean Sea & Port Hercule Basin (y = -2.2m) + white limestone quay wall
-  const harborGeo = makeFlatPolyGeo(PORT_HERCULE_POLY, -2.2);
-  const openSeaGeo = makeFlatPolyGeo(OPEN_SEA_POLY, -2.2);
-  const seaGeo = mergeGeometries([harborGeo, openSeaGeo], false);
-  harborGeo.dispose();
-  openSeaGeo.dispose();
+  let seaGeo;
+  if (isRiviera) {
+    const harborGeo = makeFlatPolyGeo(PORT_HERCULE_POLY, -2.2);
+    const openSeaGeo = makeFlatPolyGeo(OPEN_SEA_POLY, -2.2);
+    seaGeo = mergeGeometries([harborGeo, openSeaGeo], false);
+    harborGeo.dispose();
+    openSeaGeo.dispose();
+  } else {
+    seaGeo = makeFlatPolyGeo(MONACO11_SEA_POLY, -2.2);
+  }
   const seaMesh = new THREE.Mesh(
     seaGeo,
     new THREE.MeshStandardMaterial({
@@ -163,14 +182,16 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
       metalness: 0.18,
     })
   );
-  seaMesh.name = 'monaco_mediterranean_sea';
+  seaMesh.name = isRiviera ? 'riviera_mediterranean_sea' : 'monaco_mediterranean_sea';
   group.add(seaMesh);
 
   // White limestone quay wall bordering Port Hercule edges
+  const quayEdge = isRiviera ? PORT_HERCULE_POLY : MONACO11_QUAY_EDGE;
+  const quayEdgeCount = isRiviera ? quayEdge.length : quayEdge.length - 1;
   const quayParts = [];
-  for (let i = 0; i < PORT_HERCULE_POLY.length; i++) {
-    const a = PORT_HERCULE_POLY[i];
-    const b = PORT_HERCULE_POLY[(i + 1) % PORT_HERCULE_POLY.length];
+  for (let i = 0; i < quayEdgeCount; i++) {
+    const a = quayEdge[i];
+    const b = quayEdge[(i + 1) % quayEdge.length];
     const dx = b[0] - a[0];
     const dz = b[1] - a[1];
     const len = Math.hypot(dx, dz);
@@ -196,18 +217,26 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     );
   }
 
-  // 2. 18 White Superyachts moored inside Port Hercule (2 InstancedMesh draw calls)
-  const yachtCandidates = [
-    [176, 172, 0.05], [218, 172, 0.04], [260, 172, -0.02], [304, 172, 0.02], [348, 172, -0.04], [392, 174, 0.08],
-    [182, 240, 0.02], [228, 240, -0.03], [274, 240, 0.04], [320, 240, 0.0], [366, 240, -0.06], [412, 232, 0.14],
-    [182, 312, 0.05], [228, 312, -0.04], [274, 312, 0.02], [320, 310, 0.08], [360, 304, 0.18],
-    [192, 382, -0.08], [242, 382, 0.06], [292, 372, 0.22],
-  ];
+  // 2. Superyachts moored inside Port Hercule (2 InstancedMesh draw calls)
+  const yachtCandidates = isRiviera
+    ? [
+        [176, 172, 0.05], [218, 172, 0.04], [260, 172, -0.02], [304, 172, 0.02], [348, 172, -0.04], [392, 174, 0.08],
+        [182, 240, 0.02], [228, 240, -0.03], [274, 240, 0.04], [320, 240, 0.0], [366, 240, -0.06], [412, 232, 0.14],
+        [182, 312, 0.05], [228, 312, -0.04], [274, 312, 0.02], [320, 310, 0.08], [360, 304, 0.18],
+        [192, 382, -0.08], [242, 382, 0.06], [292, 372, 0.22],
+      ]
+    : [
+        [165, 10, 0.04], [215, 5, -0.02], [265, 0, 0.03], [320, 0, 0.0], [375, 0, -0.04], [435, 0, 0.06], [495, 5, -0.03],
+        [175, 85, 0.02], [235, 85, -0.03], [295, 85, 0.04], [355, 85, -0.01], [415, 85, 0.05], [475, 85, -0.06],
+        [185, 165, -0.04], [250, 165, 0.03], [320, 165, -0.02], [390, 165, 0.05], [460, 165, -0.04],
+        [205, 230, 0.06], [285, 230, -0.05],
+      ];
   const yachts = [];
   for (let i = 0; i < yachtCandidates.length && yachts.length < 20; i++) {
     const [yx, yz, yyaw] = yachtCandidates[i];
-    if (!isMonacoPortHercule(yx, yz)) continue;
-    if (!isClearOfTrack(yx, yz, 12, track, 6)) continue;
+    if (!isMonacoPortHercule(yx, yz, isRiviera)) continue;
+    if (!isClearOfTrack(yx, yz, isRiviera ? 12 : 14, track, isRiviera ? 6 : 10)) continue;
+    if (!isRiviera && Math.hypot(yx - 104, yz - 158) <= 40) continue;
     yachts.push({ x: yx, z: yz, yaw: yyaw, sc: 0.82 + (i % 4) * 0.11 });
   }
   if (yachts.length > 0) {
@@ -262,11 +291,13 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.14 }),
       yachts.length
     );
+    hullInst.frustumCulled = false;
     const winInst = new THREE.InstancedMesh(
       yachtWinGeo,
       new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.12, metalness: 0.85 }),
       yachts.length
     );
+    winInst.frustumCulled = false;
     yachts.forEach((yt, idx) => {
       dummy.position.set(yt.x, -2.0, yt.z);
       dummy.rotation.set(0, yt.yaw, 0);
@@ -281,10 +312,10 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     detailObjects.push(hullInst, winInst);
   }
 
-  // 3. Real Fairmont Tunnel (sNorm 0.595..0.699, clearance +6.4m)
+  // 3. Real Fairmont Tunnel (reads track.tunnels[0]: 0.488..0.556 on Monaco 1:1, 0.595..0.699 on Riviera)
   // NOTE: At Fairmont Tunnel heading SW, +right points INLAND/MOUNTAIN (NW) -> solid concrete wall;
   //       -right points SEAWARD (SE) -> open colonnade pillars overlooking Mediterranean Sea!
-  const tunnel = (track.tunnels && track.tunnels[0]) || { startS: 0.595, endS: 0.699, height: 6.4 };
+  const tunnel = (track.tunnels && track.tunnels[0]) || { startS: 0.488, endS: 0.556, height: 6.4 };
   const tunnelH = tunnel.height || 6.4;
   const tunParts = [];
   const portalParts = [];
@@ -424,6 +455,7 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
       new THREE.MeshBasicMaterial({ color: 0xfde68a }),
       ledPositions.length
     );
+    ledInst.frustumCulled = false;
     ledPositions.forEach((lp, i) => {
       dummy.position.set(lp.x, lp.y, lp.z);
       dummy.rotation.set(0, lp.yaw, 0);
@@ -450,10 +482,11 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
         const off = bound + baseOff + k * stepM;
         const lx = p.x + r.x * side * off;
         const lz = p.z + r.z * side * off;
-        if (isMonacoWaterPoint(lx, lz)) continue;
+        if (isMonacoWaterPoint(lx, lz, isRiviera)) continue;
         const obb = makeObb(lx, lz, hx, hz, yaw);
         if (obbOverlapsTrack(obb, track, 3.5)) continue;
         if (placedBounds.garage && helpers.obbIntersectsObb(obb, placedBounds.garage, 4.0)) continue;
+        if (rcObbGs && helpers.obbIntersectsObb(obb, rcObbGs, 4.0)) continue;
         if (!isObbClearOfList(obb, placedBounds.grandstands, 4.0)) continue;
         if (!isObbClearOfList(obb, placedBounds.landmarks, 3.0)) continue;
         return { x: lx, y: p.y, z: lz, yaw, side, obb };
@@ -462,8 +495,8 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     return null;
   }
 
-  // (a) Casino de Monte-Carlo at s=0.316 (outer NW side = -right)
-  const casino = tryPlaceLandmark(0.316, -1, 22, 26, 26, 6, 6);
+  // (a) Casino de Monte-Carlo (s=0.252 on 1:1 Monaco, s=0.316 on Riviera)
+  const casino = tryPlaceLandmark(isRiviera ? 0.316 : 0.252, -1, 22, 26, 26, 6, 6);
   if (casino) {
     placedBounds.landmarks.push(casino.obb);
     pos.set(casino.x, casino.y, casino.z);
@@ -482,7 +515,6 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     landmarkParts.push(paintGeoVertexColor(cornice, 0xf8f3e6, tmpCol));
     cornice.dispose();
 
-    // Twin iconic copper-verdigris Belle Epoque domes
     for (const dz of [-15, 15]) {
       const drum = new THREE.CylinderGeometry(5.6, 5.8, 4.2, 12);
       drum.translate(-2, 19.6, dz);
@@ -497,14 +529,12 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
       dome.dispose();
     }
 
-    // Center portico pediment
     const portico = new THREE.BoxGeometry(5.5, 11.5, 15);
     portico.translate(13.8, 5.75, 0);
     portico.applyMatrix4(mat4);
     landmarkParts.push(paintGeoVertexColor(portico, 0xf3ead4, tmpCol));
     portico.dispose();
 
-    // Circular lawn plaza & fountain edge in front of Casino (fits within hx=22)
     const plaza = new THREE.CylinderGeometry(5.0, 5.4, 0.45, 16);
     plaza.translate(16.2, 0.2, 0);
     plaza.applyMatrix4(mat4);
@@ -512,8 +542,8 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     plaza.dispose();
   }
 
-  // (b) Fairmont (Grand Hotel) Hairpin at s=0.465 (outer side = -right)
-  const fairmont = tryPlaceLandmark(0.465, -1, 14, 28, 18, 6, 5);
+  // (b) Fairmont (Grand Hotel) Hairpin (s=0.333 on 1:1 Monaco, s=0.465 on Riviera)
+  const fairmont = tryPlaceLandmark(isRiviera ? 0.465 : 0.333, -1, 14, 28, 18, 6, 5);
   if (fairmont) {
     placedBounds.landmarks.push(fairmont.obb);
     pos.set(fairmont.x, fairmont.y, fairmont.z);
@@ -526,7 +556,6 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     landmarkParts.push(paintGeoVertexColor(hCore, 0x1e293b, tmpCol));
     hCore.dispose();
 
-    // Rhythmic white Riviera balcony slabs
     for (let fl = 0; fl < 6; fl++) {
       const slab = new THREE.BoxGeometry(24.8, 1.35, 54.4);
       slab.translate(0, 2.2 + fl * 3.55, 0);
@@ -541,31 +570,72 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     hRoof.dispose();
   }
 
-  // (c) Swimming Pool Complex at s=0.884 (harbor side = +right, inside quay apron)
-  const poolLoc = tryPlaceLandmark(0.884, 1, 10, 20, 12, 5, 4);
-  if (poolLoc) {
-    placedBounds.landmarks.push(poolLoc.obb);
-    pos.set(poolLoc.x, poolLoc.y, poolLoc.z);
-    quat.setFromAxisAngle(yAxis, poolLoc.yaw);
-    mat4.compose(pos, quat, scl);
+  // (c) Swimming Pool Complex (Piscine)
+  if (isRiviera) {
+    const poolLoc = tryPlaceLandmark(0.884, 1, 10, 20, 12, 5, 4);
+    if (poolLoc) {
+      placedBounds.landmarks.push(poolLoc.obb);
+      pos.set(poolLoc.x, poolLoc.y, poolLoc.z);
+      quat.setFromAxisAngle(yAxis, poolLoc.yaw);
+      mat4.compose(pos, quat, scl);
 
-    const deck = new THREE.BoxGeometry(17.5, 0.9, 36);
-    deck.translate(0, 0.3, 0);
-    deck.applyMatrix4(mat4);
-    landmarkParts.push(paintGeoVertexColor(deck, 0xf8fafc, tmpCol));
-    deck.dispose();
+      const deck = new THREE.BoxGeometry(17.5, 0.9, 36);
+      deck.translate(0, 0.3, 0);
+      deck.applyMatrix4(mat4);
+      landmarkParts.push(paintGeoVertexColor(deck, 0xf8fafc, tmpCol));
+      deck.dispose();
 
-    const water = new THREE.BoxGeometry(12.2, 0.25, 29);
-    water.translate(0, 0.72, 0);
-    water.applyMatrix4(mat4);
-    landmarkParts.push(paintGeoVertexColor(water, 0x22d3ee, tmpCol));
-    water.dispose();
+      const water = new THREE.BoxGeometry(12.2, 0.25, 29);
+      water.translate(0, 0.72, 0);
+      water.applyMatrix4(mat4);
+      landmarkParts.push(paintGeoVertexColor(water, 0x22d3ee, tmpCol));
+      water.dispose();
 
-    const dive = new THREE.BoxGeometry(2.6, 5.2, 2.6);
-    dive.translate(0, 2.9, -15.5);
-    dive.applyMatrix4(mat4);
-    landmarkParts.push(paintGeoVertexColor(dive, 0xe2e8f0, tmpCol));
-    dive.dispose();
+      const dive = new THREE.BoxGeometry(2.6, 5.2, 2.6);
+      dive.translate(0, 2.9, -15.5);
+      dive.applyMatrix4(mat4);
+      landmarkParts.push(paintGeoVertexColor(dive, 0xe2e8f0, tmpCol));
+      dive.dispose();
+    }
+  } else {
+    // 1:1 FIA Piscine directly east of Swimming Pool chicane at X=104, Z=158, Y=-0.15 (26m x 60m)
+    const pObb = makeObb(104, 158, 13, 30, 0);
+    if (!obbOverlapsTrack(pObb, track, 3.5)) {
+      placedBounds.landmarks.push(pObb);
+      pos.set(104, -0.15, 158);
+      quat.setFromAxisAngle(yAxis, 0);
+      mat4.compose(pos, quat, scl);
+
+      // Quay foundation extending into Port Hercule (-2.4m up to deck)
+      const plinth = new THREE.BoxGeometry(26, 2.5, 60);
+      plinth.translate(0, -1.0, 0);
+      plinth.applyMatrix4(mat4);
+      landmarkParts.push(paintGeoVertexColor(plinth, 0xf1f5f9, tmpCol));
+      plinth.dispose();
+
+      // Vivid cyan Olympic pool water surface
+      const water = new THREE.BoxGeometry(18.5, 0.28, 48);
+      water.translate(0, 0.34, 0);
+      water.applyMatrix4(mat4);
+      landmarkParts.push(paintGeoVertexColor(water, 0x06b6d4, tmpCol));
+      water.dispose();
+
+      // White lane divider strips
+      for (const lx of [-6.0, -2.0, 2.0, 6.0]) {
+        const lane = new THREE.BoxGeometry(0.25, 0.32, 46);
+        lane.translate(lx, 0.36, 0);
+        lane.applyMatrix4(mat4);
+        landmarkParts.push(paintGeoVertexColor(lane, 0xe0f2fe, tmpCol));
+        lane.dispose();
+      }
+
+      // Diving tower
+      const dive = new THREE.BoxGeometry(3.2, 5.6, 3.2);
+      dive.translate(0, 3.0, -26.5);
+      dive.applyMatrix4(mat4);
+      landmarkParts.push(paintGeoVertexColor(dive, 0xe2e8f0, tmpCol));
+      dive.dispose();
+    }
   }
 
   if (landmarkParts.length > 0) {
@@ -581,46 +651,111 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
 
   // 5. Terraced Riviera Hillside Townhouses & Le Rocher (55-60 InstancedMesh buildings, terracotta roofs)
   const rivBldgs = [];
-  for (let i = 0; i < 110 && rivBldgs.length < 60; i++) {
-    // Focus dense Riviera city around Sainte Devote -> Beau Rivage -> Casino -> Hairpin + Le Rocher SW
-    const s = (i / 110) * 1.0;
-    if (track.isInTunnel?.(s)) continue;
-    const idx = Math.floor(s * n) % n;
-    const p = track.points[idx];
-    const r = track.rights[idx];
-    const t = track.tangents[idx];
-    const yaw = Math.atan2(t.x, t.z);
-    const bw = 13 + (i % 4) * 3.2;
-    const bd = 14 + ((i * 3) % 4) * 3.4;
-    const bh = 12 + (i % 5) * 4.5 + (s > 0.14 && s < 0.5 ? 8 : 0);
-    const prefSide = s > 0.14 && s < 0.52 ? -1 : i % 2 === 0 ? -1 : 1;
-    let placed = null;
+  if (isRiviera) {
+    for (let i = 0; i < 110 && rivBldgs.length < 60; i++) {
+      const s = (i / 110) * 1.0;
+      if (track.isInTunnel?.(s)) continue;
+      const idx = Math.floor(s * n) % n;
+      const p = track.points[idx];
+      const r = track.rights[idx];
+      const t = track.tangents[idx];
+      const yaw = Math.atan2(t.x, t.z);
+      const bw = 13 + (i % 4) * 3.2;
+      const bd = 14 + ((i * 3) % 4) * 3.4;
+      const bh = 12 + (i % 5) * 4.5 + (s > 0.14 && s < 0.5 ? 8 : 0);
+      const prefSide = s > 0.14 && s < 0.52 ? -1 : i % 2 === 0 ? -1 : 1;
+      let placed = null;
 
-    for (const side of [prefSide, -prefSide]) {
-      const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
-      for (let k = 0; k < 6; k++) {
-        const off = bound + bw * 0.5 + 14 + (i % 3) * 10 + k * 14;
-        const bx = p.x + r.x * side * off;
-        const bz = p.z + r.z * side * off;
-        if (isMonacoWaterPoint(bx, bz)) continue;
-        // Keep away from harbor basin margin
-        if (isMonacoPortHercule(bx - 12, bz) || isMonacoPortHercule(bx + 12, bz)) continue;
-        const obb = makeObb(bx, bz, bw * 0.5, bd * 0.5, yaw);
-        if (obbOverlapsTrack(obb, track, 6.0)) continue;
-        if (placedBounds.garage && helpers.obbIntersectsObb(obb, placedBounds.garage, 4.0)) continue;
-        if (!isObbClearOfList(obb, placedBounds.grandstands, 4.0)) continue;
-        if (!isObbClearOfList(obb, placedBounds.landmarks, 3.0)) continue;
-        if (!isObbClearOfList(obb, placedBounds.buildings, 2.5)) continue;
-        const hillLift =
-          (bz < -420 || (bx < -35 && bz < 170)) ? Math.min(20, Math.max(0, (-35 - bx) * 0.08 + (-420 - bz) * 0.05)) : 0;
-        placed = { bx, bz, y: p.y + hillLift * 0.5, bw, bh, bd, yaw, obb };
-        break;
+      for (const side of [prefSide, -prefSide]) {
+        const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
+        for (let k = 0; k < 6; k++) {
+          const off = bound + bw * 0.5 + 14 + (i % 3) * 10 + k * 14;
+          const bx = p.x + r.x * side * off;
+          const bz = p.z + r.z * side * off;
+          if (isMonacoWaterPoint(bx, bz, true)) continue;
+          if (isMonacoPortHercule(bx - 12, bz, true) || isMonacoPortHercule(bx + 12, bz, true)) continue;
+          const obb = makeObb(bx, bz, bw * 0.5, bd * 0.5, yaw);
+          if (obbOverlapsTrack(obb, track, 6.0)) continue;
+          if (placedBounds.garage && helpers.obbIntersectsObb(obb, placedBounds.garage, 4.0)) continue;
+          if (rcObbGs && helpers.obbIntersectsObb(obb, rcObbGs, 4.0)) continue;
+          if (!isObbClearOfList(obb, placedBounds.grandstands, 4.0)) continue;
+          if (!isObbClearOfList(obb, placedBounds.landmarks, 3.0)) continue;
+          if (!isObbClearOfList(obb, placedBounds.buildings, 2.5)) continue;
+          const hillLift =
+            (bz < -420 || (bx < -35 && bz < 170)) ? Math.min(20, Math.max(0, (-35 - bx) * 0.08 + (-420 - bz) * 0.05)) : 0;
+          placed = { bx, bz, y: p.y + hillLift * 0.5, bw, bh, bd, yaw, obb };
+          break;
+        }
+        if (placed) break;
       }
-      if (placed) break;
+      if (placed) {
+        rivBldgs.push(placed);
+        placedBounds.buildings.push(placed.obb);
+      }
     }
-    if (placed) {
-      rivBldgs.push(placed);
-      placedBounds.buildings.push(placed.obb);
+  } else {
+    // 1:1 FIA Monaco: ~44 terraced townhouses along North hillside (Z < -195, X: -80..950)
+    // + ~16 townhouses along Le Rocher West cliff (X < -75, Z: 40..380)
+    const sampleNearestY = (x, z) => {
+      let bestD2 = Infinity;
+      let ny = 0;
+      for (let k = 0; k < n; k += 8) {
+        const pt = track.points[k];
+        const d2 = (x - pt.x) ** 2 + (z - pt.z) ** 2;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          ny = pt.y;
+        }
+      }
+      return ny;
+    };
+
+    for (let i = 0; i < 120 && rivBldgs.length < 44; i++) {
+      const h1 = Math.sin(i * 19.31) * 43758.5453;
+      const h2 = Math.sin(i * 73.17 + 0.9) * 24634.6345;
+      const u = h1 - Math.floor(h1);
+      const v = h2 - Math.floor(h2);
+      const bx = -80 + u * 1030;
+      const bz = -205 - v * 280;
+      if (isMonacoWaterPoint(bx, bz, false)) continue;
+      const bw = 14 + (i % 4) * 3.5;
+      const bd = 14 + ((i * 3) % 4) * 3.2;
+      const bh = 14 + (i % 5) * 4.5;
+      const yaw = ((i % 7) - 3) * 0.08;
+      const obb = makeObb(bx, bz, bw * 0.5, bd * 0.5, yaw);
+      if (obbOverlapsTrack(obb, track, 6.0)) continue;
+      if (placedBounds.garage && helpers.obbIntersectsObb(obb, placedBounds.garage, 4.0)) continue;
+      if (rcObbGs && helpers.obbIntersectsObb(obb, rcObbGs, 4.0)) continue;
+      if (!isObbClearOfList(obb, placedBounds.grandstands, 4.0)) continue;
+      if (!isObbClearOfList(obb, placedBounds.landmarks, 3.0)) continue;
+      if (!isObbClearOfList(obb, placedBounds.buildings, 2.5)) continue;
+      const baseY = sampleNearestY(bx, bz) + 2 + v * 26;
+      rivBldgs.push({ bx, bz, y: baseY, bw, bh, bd, yaw, obb });
+      placedBounds.buildings.push(obb);
+    }
+
+    for (let i = 0; i < 60 && rivBldgs.length < 60; i++) {
+      const h1 = Math.sin((i + 150) * 14.77) * 43758.5453;
+      const h2 = Math.sin((i + 150) * 61.43 + 1.2) * 24634.6345;
+      const u = h1 - Math.floor(h1);
+      const v = h2 - Math.floor(h2);
+      const bx = -90 - u * 165;
+      const bz = 40 + v * 340;
+      if (isMonacoWaterPoint(bx, bz, false)) continue;
+      const bw = 13 + (i % 4) * 3.0;
+      const bd = 14 + ((i * 2) % 4) * 3.0;
+      const bh = 13 + (i % 5) * 4.0;
+      const yaw = ((i % 5) - 2) * 0.1;
+      const obb = makeObb(bx, bz, bw * 0.5, bd * 0.5, yaw);
+      if (obbOverlapsTrack(obb, track, 6.0)) continue;
+      if (placedBounds.garage && helpers.obbIntersectsObb(obb, placedBounds.garage, 4.0)) continue;
+      if (rcObbGs && helpers.obbIntersectsObb(obb, rcObbGs, 4.0)) continue;
+      if (!isObbClearOfList(obb, placedBounds.grandstands, 4.0)) continue;
+      if (!isObbClearOfList(obb, placedBounds.landmarks, 3.0)) continue;
+      if (!isObbClearOfList(obb, placedBounds.buildings, 2.5)) continue;
+      const baseY = sampleNearestY(bx, bz) + 2 + u * 20;
+      rivBldgs.push({ bx, bz, y: baseY, bw, bh, bd, yaw, obb });
+      placedBounds.buildings.push(obb);
     }
   }
 
@@ -632,7 +767,9 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     const bMat = new THREE.MeshStandardMaterial({ map: rivTex, roughness: 0.78, metalness: 0.04 });
     const rMat = new THREE.MeshStandardMaterial({ color: 0xb85d3b, roughness: 0.85, metalness: 0.02 });
     const bInst = new THREE.InstancedMesh(bGeo, bMat, rivBldgs.length);
+    bInst.frustumCulled = false;
     const rInst = new THREE.InstancedMesh(rGeo, rMat, rivBldgs.length);
+    rInst.frustumCulled = false;
     const palette = [0xf3e5ab, 0xe6c280, 0xe8b4a0, 0xefe5d8];
 
     rivBldgs.forEach((b, i) => {
@@ -665,16 +802,18 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     const p = track.points[idx];
     const r = track.rights[idx];
     const side = i % 2 === 0 ? 1 : -1;
-    const bound = (side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + 4.4;
+    const bound = (side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + 5.8;
     const tx = p.x + r.x * side * bound;
     const tz = p.z + r.z * side * bound;
-    if (isMonacoWaterPoint(tx, tz)) continue;
+    if (isMonacoWaterPoint(tx, tz, isRiviera)) continue;
     const tObb = makeObb(tx, tz, 2.5, 2.5, 0);
     if (
       isClearOfTrack(tx, tz, 2.5, track, 2.2) &&
       isObbClearOfList(tObb, placedBounds.grandstands, 2.0) &&
       isObbClearOfList(tObb, placedBounds.landmarks, 1.5) &&
-      isObbClearOfList(tObb, placedBounds.buildings, 1.5)
+      isObbClearOfList(tObb, placedBounds.buildings, 1.5) &&
+      (!placedBounds.garage || !helpers.obbIntersectsObb(tObb, placedBounds.garage, 2.0)) &&
+      (!rcObbGs || !helpers.obbIntersectsObb(tObb, rcObbGs, 2.0))
     ) {
       palms.push({ tx, tz, y: p.y, sc: 0.8 + (i % 4) * 0.14 });
       placedBounds.trees.push({ x: tx, z: tz, radius: 2.5 });
@@ -699,11 +838,13 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
       new THREE.MeshStandardMaterial({ color: 0x6b533b, roughness: 0.92 }),
       palms.length
     );
+    trunkInst.frustumCulled = false;
     const frondInst = new THREE.InstancedMesh(
       frondGeo,
       new THREE.MeshStandardMaterial({ color: 0x3b7a3d, roughness: 0.85, side: THREE.DoubleSide }),
       palms.length
     );
+    frondInst.frustumCulled = false;
     palms.forEach((pm, i) => {
       dummy.position.set(pm.tx, pm.y + 3.2 * pm.sc, pm.tz);
       dummy.rotation.set(0, i * 1.1, 0);

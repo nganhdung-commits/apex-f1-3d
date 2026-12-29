@@ -229,12 +229,13 @@ export const HANOI_TRACK = {
   ]),
 };
 
-export const MONACO_TRACK = {
-  id: 'monaco',
-  name: 'Circuit de Monaco',
-  shortName: 'MONACO (3.3 km)',
+export const RIVIERA_TRACK = {
+  id: 'riviera',
+  name: 'Riviera GP',
+  shortName: 'Riviera GP',
   country: 'Monaco',
   type: 'street',
+  isStreetCircuit: true,
   curbStyle: 'monaco',
   trackWidth: 11.8,
   runoffLeft: 1.8,
@@ -294,61 +295,86 @@ export const MONACO_TRACK = {
   ],
 };
 
+export const MONACO_TRACK = {
+  id: 'monaco',
+  name: 'Monaco GP',
+  shortName: 'MONACO (3.3 km)',
+  country: 'Monaco',
+  type: 'street',
+  isStreetCircuit: true,
+  curbStyle: 'monaco',
+  trackWidth: 11.2,
+  runoffLeft: 1.5,
+  runoffRight: 1.5,
+  runoffWidth: 14.2,
+  totalLaps: 5,
+  defaultTheme: 'day',
+  pitRange: {
+    startS: 0.905,
+    endS: 0.058,
+    boxS: 0.985,
+    lateralOffset: 14.5,
+    pitSide: 1,
+    width: 9.8,
+  },
+  tunnels: [
+    { startS: 0.488, endS: 0.556, height: 6.4, name: 'Fairmont Tunnel' },
+  ],
+  drsZones: [
+    { detectS: 0.875, startS: 0.925, endS: 0.048 },
+  ],
+  controlPoints: [
+    [0.0, 0.0, 0.0], [21.8, 0.0, -69.7], [69.7, 0.5, -143.9], [95.9, 2.0, -178.7],
+    [170.0, 6.5, -161.3], [292.1, 13.5, -141.7], [422.8, 19.0, -122.1], [549.3, 22.5, -100.3],
+    [623.4, 23.2, -113.3], [636.5, 23.0, -170.0], [623.4, 22.8, -248.5], [645.2, 21.5, -287.7],
+    [723.6, 18.0, -335.7], [797.7, 15.0, -381.4], [815.2, 13.0, -353.1], [806.5, 10.6, -265.9],
+    [845.7, 9.6, -257.2], [832.6, 8.2, -331.3], [858.8, 6.8, -342.2], [906.7, 4.8, -313.9],
+    [876.2, 3.5, -252.8], [810.8, 2.6, -161.3], [728.0, 1.8, -87.2], [619.0, 1.0, -56.7],
+    [488.2, 0.5, -56.7], [414.1, 0.4, -74.1], [379.3, 0.3, -61.0], [335.7, 0.2, -78.5],
+    [226.7, 0.2, -113.3], [135.1, 0.2, -139.5], [87.2, 0.1, -91.5], [61.0, 0.1, -26.2],
+    [69.7, 0.1, 26.2], [56.7, 0.1, 104.6], [39.2, 0.1, 152.6], [8.7, 0.1, 165.7],
+    [8.7, 0.1, 235.4], [26.2, 0.0, 296.4], [52.3, 0.0, 335.7], [26.2, 0.0, 353.1],
+    [-26.2, 0.0, 344.4], [-39.2, 0.0, 292.1], [-30.5, 0.0, 143.9],
+  ],
+};
+
 export const INTERLAGOS_TRACK = {
   id: 'interlagos',
-  name: 'Interlagos (São Paulo)',
+  name: 'Interlagos',
   shortName: 'INTERLAGOS (4.3 km)',
   country: 'Brazil',
   type: 'circuit',
+  isStreetCircuit: false,
   curbStyle: 'interlagos',
-  trackWidth: 14.8,
-  runoffLeft: 12.0,
-  runoffRight: 12.0,
-  runoffWidth: 38.8,
+  trackWidth: 14.5,
+  runoffLeft: 6.5,
+  runoffRight: 6.5,
+  runoffWidth: 27.5,
   totalLaps: 5,
   defaultTheme: 'sunset',
   pitRange: {
-    startS: 0.955,
-    endS: 0.155,
-    boxS: 0.055,
-    lateralOffset: -17.5,
+    startS: 0.920,
+    endS: 0.058,
+    boxS: 0.990,
+    lateralOffset: -16.5,
     pitSide: -1,
-    width: 12.5,
+    width: 11.5,
   },
   tunnels: [],
   drsZones: [
-    { detectS: 0.895, startS: 0.945, endS: 0.125 },
-    { detectS: 0.255, startS: 0.305, endS: 0.445 },
+    { detectS: 0.080, startS: 0.160, endS: 0.295 },
+    { detectS: 0.770, startS: 0.895, endS: 0.045 },
   ],
   controlPoints: [
-    [0, 18.0, 260],      // s=0.000 Start/Finish (Reta dos Boxes)
-    [0, 18.5, -140],     // Mid main straight
-    [-16, 17.8, -405],   // Braking Senna S
-    [-82, 13.0, -512],   // s=0.184 Senna S Turn 1 (đổ dốc mạnh)
-    [-165, 9.0, -478],   // Senna S Turn 2
-    [-255, 7.0, -502],   // Curva do Sol entry
-    [-382, 5.8, -455],   // s=0.258 Curva do Sol
-    [-482, 5.0, -330],   // Exit onto Reta Oposta
-    [-584, 4.0, -78],    // s=0.359 Reta Oposta mid (DRS 2)
-    [-670, 2.8, 200],    // Reta Oposta end
-    [-698, 2.0, 418],    // s=0.477 Descida do Lago Turn 4
-    [-604, 1.8, 522],    // Descida do Lago Turn 5
-    [-462, 3.8, 498],    // Uphill to Ferradura
-    [-358, 6.8, 408],
-    [-292, 9.0, 282],    // s=0.610 Ferradura
-    [-328, 9.6, 158],    // Laranjinha
-    [-432, 8.6, 78],
-    [-448, 7.0, -34],    // s=0.698 Pinheirinho
-    [-335, 6.5, -92],
-    [-192, 6.0, -25],
-    [-148, 5.2, 86],     // s=0.793 Bico de Pato
-    [-212, 3.8, 178],
-    [-238, 2.5, 296],    // Mergulho
-    [-218, 1.6, 420],
-    [-154, 2.0, 524],    // s=0.905 Juncao
-    [-68, 5.8, 554],     // Subida dos Boxes start
-    [-14, 11.8, 484],    // s=0.948 Subida dos Boxes mid climb
-    [-2, 16.0, 378],     // Arquibancadas cresting onto straight
+    [0.0, 18.2, 0.0], [-150.1, 18.5, 41.7], [-246.0, 17.8, 70.9], [-287.7, 13.2, 104.2],
+    [-229.3, 9.2, 154.3], [-266.8, 7.0, 241.8], [-250.2, 6.0, 350.2], [-175.1, 5.4, 412.8],
+    [70.9, 4.2, 479.5], [341.9, 2.8, 550.4], [475.3, 2.0, 579.5], [504.5, 2.2, 504.5],
+    [512.8, 3.5, 408.6], [387.7, 5.8, 312.7], [246.0, 8.2, 208.5], [166.8, 9.5, 125.1],
+    [187.6, 9.6, 33.4], [291.9, 8.8, -16.7], [379.4, 7.6, 4.2], [346.1, 6.8, 75.0],
+    [391.9, 6.2, 112.6], [483.6, 5.8, 37.5], [596.2, 5.2, 12.5], [600.4, 4.6, 62.5],
+    [508.7, 3.4, 137.6], [500.3, 2.2, 221.0], [604.6, 1.8, 308.5], [704.6, 2.2, 366.9],
+    [767.2, 6.0, 254.3], [738.0, 11.5, 112.6], [658.8, 15.0, 12.5], [492.0, 17.0, -54.2],
+    [312.7, 18.0, -87.6], [158.4, 18.2, -45.9],
   ],
 };
 
@@ -357,6 +383,7 @@ export const TRACKS = {
   hanoi: HANOI_TRACK,
   monaco: MONACO_TRACK,
   interlagos: INTERLAGOS_TRACK,
+  riviera: RIVIERA_TRACK,
 };
 
 export function getTrackConfig(id) {

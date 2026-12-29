@@ -832,21 +832,23 @@ export function buildScenery(scene, track, assets, env) {
   const spanZ = Math.max(2400, track.bounds.maxZ - track.bounds.minZ + 1200);
   const terrainSize = Math.max(spanX, spanZ);
   const isMonaco = track.id === 'monaco';
+  const isRiviera = track.id === 'riviera';
+  const isMonacoStyle = isMonaco || isRiviera;
   const isInterlagos = track.id === 'interlagos';
-  const terrainSegs = isMonaco || isInterlagos ? 80 : 64;
+  const terrainSegs = isMonacoStyle || isInterlagos ? 80 : 64;
   const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, terrainSegs, terrainSegs);
   terrainGeo.rotateX(-Math.PI / 2);
 
   const posAttr = terrainGeo.attributes.position;
   const vColors = new Float32Array(posAttr.count * 3);
-  const colA = new THREE.Color(isMonaco ? 0x475569 : isStreet ? 0x262c36 : isInterlagos ? 0x3a5a2c : 0x4b5f38);
-  const colB = new THREE.Color(isMonaco ? 0x526071 : isStreet ? 0x333b4a : isInterlagos ? 0x476b35 : 0x5b6e42);
+  const colA = new THREE.Color(isMonacoStyle ? 0x475569 : isStreet ? 0x262c36 : isInterlagos ? 0x3a5a2c : 0x4b5f38);
+  const colB = new THREE.Color(isMonacoStyle ? 0x526071 : isStreet ? 0x333b4a : isInterlagos ? 0x476b35 : 0x5b6e42);
   const colMid = new THREE.Color(isInterlagos ? 0x7c4328 : 0x2d3d25);
-  const colRock = new THREE.Color(isMonaco ? 0x948c7e : isInterlagos ? 0x8c4a2f : 0x6b5f4c);
-  const colPeak = new THREE.Color(isMonaco ? 0x5c6b4b : 0x757168);
-  const colWaterBed = new THREE.Color(isMonaco ? 0x1e3a4c : 0x1c353d);
+  const colRock = new THREE.Color(isMonacoStyle ? 0x948c7e : isInterlagos ? 0x8c4a2f : 0x6b5f4c);
+  const colPeak = new THREE.Color(isMonacoStyle ? 0x5c6b4b : 0x757168);
+  const colWaterBed = new THREE.Color(isMonacoStyle ? 0x1e3a4c : 0x1c353d);
   const tmpCol = new THREE.Color();
-  const step = Math.max(4, Math.floor(n / 180));
+  const step = Math.max(2, Math.floor(n / 300));
 
   for (let i = 0; i < posAttr.count; i++) {
     const vx = posAttr.getX(i) + centerX;
@@ -869,28 +871,43 @@ export function buildScenery(scene, track, assets, env) {
     const dist = Math.sqrt(bestD2);
     let vy = nearestY - 0.52;
 
-    if (isMonaco) {
-      if (isMonacoWaterPoint(vx, vz)) {
+    if (isMonacoStyle) {
+      if (isMonacoWaterPoint(vx, vz, isRiviera)) {
         vy = -3.0;
         tmpCol.copy(colWaterBed);
-      } else if ((vz < -420 || (vx < -35 && vz < 170)) && dist > 26) {
-        const slopeT = Math.min(1, (dist - 26) / 140);
-        const ridge = Math.max(0, (-420 - vz) * 0.06) + Math.max(0, (-35 - vx) * 0.09);
-        vy = nearestY - 0.4 + slopeT * Math.min(54, 10 + ridge);
-        tmpCol.copy(colRock).lerp(colPeak, Math.min(1, Math.max(0, (vy - 20) / 30)));
-      } else if (vx < 55 && vz > 185 && dist > 22) {
-        const cliffT = Math.min(1, (dist - 22) / 90);
-        vy = nearestY - 0.4 + cliffT * 32;
-        tmpCol.copy(colRock).lerp(colA, 0.25);
+      } else if (isRiviera) {
+        if ((vz < -420 || (vx < -35 && vz < 170)) && dist > 26) {
+          const slopeT = Math.min(1, (dist - 26) / 140);
+          const ridge = Math.max(0, (-420 - vz) * 0.06) + Math.max(0, (-35 - vx) * 0.09);
+          vy = nearestY - 0.4 + slopeT * Math.min(54, 10 + ridge);
+          tmpCol.copy(colRock).lerp(colPeak, Math.min(1, Math.max(0, (vy - 20) / 30)));
+        } else if (vx < 55 && vz > 185 && dist > 22) {
+          const cliffT = Math.min(1, (dist - 22) / 90);
+          vy = nearestY - 0.4 + cliffT * 32;
+          tmpCol.copy(colRock).lerp(colA, 0.25);
+        } else {
+          tmpCol.copy(colA).lerp(colB, (Math.sin(vx * 0.02 + vz * 0.02) * 0.5 + 0.5) * 0.45);
+        }
       } else {
-        tmpCol.copy(colA).lerp(colB, (Math.sin(vx * 0.02 + vz * 0.02) * 0.5 + 0.5) * 0.45);
+        if (vz < -195 && dist > 32) {
+          const slopeT = Math.min(1, (dist - 32) / 140);
+          const ridge = Math.max(0, (-195 - vz) * 0.08);
+          vy = nearestY - 0.4 + slopeT * Math.min(48, 10 + ridge);
+          tmpCol.copy(colRock).lerp(colPeak, Math.min(1, Math.max(0, (vy - 18) / 28)));
+        } else if (vx < -75 && vz > 40 && vz < 380 && dist > 32) {
+          const cliffT = Math.min(1, (dist - 32) / 90);
+          vy = nearestY - 0.4 + cliffT * 30;
+          tmpCol.copy(colRock).lerp(colA, 0.25);
+        } else {
+          tmpCol.copy(colA).lerp(colB, (Math.sin(vx * 0.02 + vz * 0.02) * 0.5 + 0.5) * 0.45);
+        }
       }
     } else if (isInterlagos) {
       if (isInterlagosLakePoint(vx, vz)) {
         vy = -3.0;
         tmpCol.copy(colWaterBed);
       } else {
-        const inSlopeZone = vz < -300 || (vz > 300 && vx > -180);
+        const inSlopeZone = (vx < -160 && vz > 60) || (vx > 600 && vz < 340);
         if (dist >= 48) {
           const noise = Math.sin(vx * 0.0055) * Math.cos(vz * 0.005) * 0.5 + 0.5;
           const bowl = Math.min(1, (dist - 48) / 320);
@@ -920,6 +937,10 @@ export function buildScenery(scene, track, assets, env) {
       } else {
         tmpCol.copy(colRock).lerp(colPeak, Math.min(1, (vy - 42) / 30));
       }
+    }
+
+    if (dist < 32) {
+      vy = Math.min(vy, nearestY - 0.65);
     }
 
     posAttr.setY(i, vy);
@@ -1031,11 +1052,13 @@ export function buildScenery(scene, track, assets, env) {
   }
 
   // Grandstands — Approved 1:1 F1 78m (or 60m) Living Grandstands with 3D Multi-Layer Spectators
-  const gsNorms = isMonaco
+  const gsNorms = isRiviera
     ? [0.03, 0.17, 0.86]
-    : isInterlagos
-      ? [0.38, 0.62, 0.85]
-      : [0.028, 0.16, 0.34, 0.54, 0.76];
+    : isMonaco
+      ? [0.02, 0.65, 0.82]
+      : isInterlagos
+        ? [0.36, 0.56, 0.72]
+        : [0.028, 0.16, 0.34, 0.54, 0.76];
   const gsTiers = 10;
   const gsStepH = 0.52;
   const gsStepD = 0.86;
@@ -1081,7 +1104,7 @@ export function buildScenery(scene, track, assets, env) {
             const off = bound + gsHalfD + 3.8 + stepIdx * 4.5;
             const gx = p.x + r.x * off * side;
             const gz = p.z + r.z * off * side;
-            if (isMonaco && isMonacoWaterPoint(gx, gz)) continue;
+            if (isMonacoStyle && isMonacoWaterPoint(gx, gz, isRiviera)) continue;
             if (isInterlagos && isInterlagosLakePoint(gx, gz)) continue;
             const obb = makeObb(gx, gz, gsHalfD + 0.6, L * 0.5 + 0.6, faceYaw);
             if (obbOverlapsTrack(obb, track, 3.0)) continue;
@@ -1412,6 +1435,7 @@ export function buildScenery(scene, track, assets, env) {
         new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, roughness: 0.6 }),
         flagBases.length
       );
+      flagMesh.frustumCulled = false;
       flagMesh.castShadow = false;
       flagMesh.receiveShadow = false;
       for (let i = 0; i < flagBases.length; i++) {
@@ -1461,6 +1485,7 @@ export function buildScenery(scene, track, assets, env) {
     }
     if (adList.length > 0) {
       const adMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(8.2, 1.5, 0.25), adMat, adList.length);
+      adMesh.frustumCulled = false;
       adList.forEach((a, i) => {
         dummy.position.set(a.x, a.y, a.z);
         dummy.rotation.set(0, a.yaw, 0);
@@ -1544,11 +1569,13 @@ export function buildScenery(scene, track, assets, env) {
         new THREE.MeshStandardMaterial({ color: 0x4b3b2c, roughness: 0.92 }),
         sTrees.length
       );
+      stTrunk.frustumCulled = false;
       const stCrown = new THREE.InstancedMesh(
         new THREE.DodecahedronGeometry(2.2, 0),
         new THREE.MeshStandardMaterial({ color: 0x2f5e32, roughness: 0.9 }),
         sTrees.length
       );
+      stCrown.frustumCulled = false;
       sTrees.forEach((tr, i) => {
         dummy.position.set(tr.tx, tr.y + 2.0 * tr.sc, tr.tz);
         dummy.rotation.set(0, i, 0);
@@ -1802,6 +1829,7 @@ export function buildScenery(scene, track, assets, env) {
         depthWrite: false,
       });
       const catchFenceMesh = new THREE.InstancedMesh(fBox, fMat, fenceSegs.length);
+      catchFenceMesh.frustumCulled = false;
       fenceSegs.forEach((fg, i) => {
         dummy.position.set(fg.x, fg.y, fg.z);
         dummy.rotation.set(0, fg.yaw, 0);
@@ -2253,6 +2281,7 @@ export function buildScenery(scene, track, assets, env) {
         new THREE.MeshStandardMaterial({ color: 0x4b3b2c, roughness: 0.95 }),
         trees.length
       );
+      trunkMesh.frustumCulled = false;
       const c1 = new THREE.DodecahedronGeometry(3.1, 0);
       c1.scale(1.15, 0.85, 1.15);
       c1.translate(0, -1.6, 0);
@@ -2272,6 +2301,7 @@ export function buildScenery(scene, track, assets, env) {
         new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.93, metalness: 0 }),
         trees.length
       );
+      crownMesh.frustumCulled = false;
       const foliagePalette = [0x2d4a26, 0x3b5c2d, 0x46632f, 0x314e2e, 0x526b32];
       const fColor = new THREE.Color();
       trees.forEach((tr, i) => {
@@ -2334,6 +2364,7 @@ export function buildScenery(scene, track, assets, env) {
         new THREE.MeshBasicMaterial({ map: createSignTexture(bm.label, '#f8fafc', '#0f172a', '#e10600', 54) }),
         items.length
       );
+      mesh.frustumCulled = false;
       items.forEach((it, idx) => {
         dummy.position.set(it.x, it.y, it.z);
         dummy.rotation.set(0, it.yaw, 0);
@@ -2384,6 +2415,7 @@ export function buildScenery(scene, track, assets, env) {
     hanoi: 'HÀ NỘI',
     monaco: 'MONACO',
     interlagos: 'INTERLAGOS',
+    riviera: 'RIVIERA GP',
     apex_gp: 'APEX GP',
   };
   const gantryLed = new THREE.Mesh(
@@ -2445,6 +2477,7 @@ export function buildScenery(scene, track, assets, env) {
       new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.85, depthWrite: false }),
       12
     );
+    gridMesh.frustumCulled = false;
     const tmpPt = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
     for (let i = 0; i < 12; i++) {
       let s = poleS - i * slotSpacing;
@@ -2507,6 +2540,7 @@ export function buildScenery(scene, track, assets, env) {
         new THREE.MeshBasicMaterial({ color: 0x07080c, transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
         rubberPts.length
       );
+      rubberMesh.frustumCulled = false;
       rubberPts.forEach((rp, idx) => {
         dummy.position.set(rp.x, rp.y, rp.z);
         dummy.rotation.set(0, rp.yaw, 0);
@@ -2521,6 +2555,7 @@ export function buildScenery(scene, track, assets, env) {
       const tpGeo = new THREE.BoxGeometry(0.85, 1.15, 3.2);
       const tpMat = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.1 });
       const tecProMesh = new THREE.InstancedMesh(tpGeo, tpMat, tecProPts.length);
+      tecProMesh.frustumCulled = false;
       const cRed = new THREE.Color(0xdc2626);
       const cWhite = new THREE.Color(0xf1f5f9);
       tecProPts.forEach((tp, idx) => {
@@ -2690,6 +2725,7 @@ export function buildScenery(scene, track, assets, env) {
     hanoi: 'HANOI PADDOCK CLUB • PIT LANE',
     monaco: 'MONACO PADDOCK CLUB • PIT LANE',
     interlagos: 'INTERLAGOS PADDOCK CLUB • PIT LANE',
+    riviera: 'RIVIERA GP PADDOCK CLUB • PIT LANE',
     apex_gp: 'APEX GP PADDOCK CLUB • PIT LANE',
   };
   const paddockSignTex = createSignTexture(
@@ -2763,7 +2799,7 @@ export function buildScenery(scene, track, assets, env) {
   placedBounds.garage = makeObb(gx, gz, garageW * 0.5, garageL * 0.5, track.pitBoxPt.yaw);
 
   // Track-specific signature scenery modules (placed after garage OBB for 0 overlap)
-  if (isMonaco || isInterlagos) {
+  if (isMonacoStyle || isInterlagos) {
     const sceneryHelpers = {
       makeObb,
       obbIntersectsObb,
@@ -2775,8 +2811,9 @@ export function buildScenery(scene, track, assets, env) {
       createSignTexture,
       detailObjects,
       tunnelLights,
+      rcObbGs,
     };
-    if (isMonaco) {
+    if (isMonacoStyle) {
       buildMonacoScenery(group, track, placedBounds, sceneryHelpers);
     } else if (isInterlagos) {
       buildInterlagosScenery(group, track, placedBounds, sceneryHelpers);
@@ -2865,6 +2902,7 @@ export function buildScenery(scene, track, assets, env) {
   const pitArrowGeo = new THREE.PlaneGeometry(3.1, 6.2);
   pitArrowGeo.rotateX(-Math.PI / 2);
   const pitArrowInst = new THREE.InstancedMesh(pitArrowGeo, pitArrowMat, 6);
+  pitArrowInst.frustumCulled = false;
   for (let i = 0; i < 6; i++) {
     const mOff = -135 + i * 26;
     const s = (pitEntryS + metersToNorm(mOff, track) + 1) % 1;
@@ -2999,6 +3037,7 @@ export function buildScenery(scene, track, assets, env) {
     { x: 1.82, z: -0.08, side: 1, yaw: Math.PI * 0.5 },    // Right stabilizer
   ];
   const crewMesh = new THREE.InstancedMesh(kneelingGeo, suitMat, crewSlots.length);
+  crewMesh.frustumCulled = false;
   pitBoxGroup.add(crewMesh);
 
   // Curved wrap-around dark reflective helmet visors hugging each helmet sphere
@@ -3006,6 +3045,7 @@ export function buildScenery(scene, track, assets, env) {
   visorGeo.rotateY(Math.PI);
   visorGeo.translate(0, 1.045, -0.13);
   const visorMesh = new THREE.InstancedMesh(visorGeo, visorMat, crewSlots.length);
+  visorMesh.frustumCulled = false;
   pitBoxGroup.add(visorMesh);
 
   // Front-jack operator with rounded shoulders, arms, curved visor, lever handle + STOP/GO overhead gantry
@@ -3171,11 +3211,13 @@ export function buildScenery(scene, track, assets, env) {
   }
   const postCount = Math.max(1, lightPosts.length);
   const poleMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.32, poleHeight, 6), gantryMat, postCount);
+  poleMesh.frustumCulled = false;
   const headMesh = new THREE.InstancedMesh(
     new THREE.BoxGeometry(isStreet ? 2.6 : 4.2, isStreet ? 0.7 : 1.4, 0.8),
     new THREE.MeshBasicMaterial({ color: isStreet ? 0xfff3d1 : 0xfff7e6 }),
     postCount
   );
+  headMesh.frustumCulled = false;
 
   const poolCanvas = document.createElement('canvas');
   poolCanvas.width = 128;
@@ -3205,6 +3247,7 @@ export function buildScenery(scene, track, assets, env) {
     }),
     postCount
   );
+  poolMesh.frustumCulled = false;
 
   const hPlane1 = new THREE.PlaneGeometry(4.2, 4.2);
   const hPlane2 = new THREE.PlaneGeometry(4.2, 4.2);
@@ -3224,6 +3267,7 @@ export function buildScenery(scene, track, assets, env) {
     }),
     postCount
   );
+  haloMesh.frustumCulled = false;
 
   lightPosts.forEach((lp, i) => {
     dummy.position.set(lp.lx, lp.py + poleHeight * 0.5, lp.lz);
@@ -3765,6 +3809,7 @@ export function buildScenery(scene, track, assets, env) {
       new THREE.MeshBasicMaterial({ color: 0xffffff }),
       flagPanels.length
     );
+    flagPanelMesh.frustumCulled = false;
     flagPanels.forEach((fp, idx) => {
       dummy.position.set(fp.x, fp.y, fp.z);
       dummy.rotation.set(0, fp.yaw, 0);
@@ -3824,6 +3869,7 @@ export function buildScenery(scene, track, assets, env) {
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.08 }),
       tireStacks.length
     );
+    tireMesh.frustumCulled = false;
     const tireColor = new THREE.Color();
     tireStacks.forEach((ts, idx) => {
       dummy.position.set(ts.x, ts.y, ts.z);
@@ -3859,6 +3905,7 @@ export function buildScenery(scene, track, assets, env) {
       new THREE.MeshBasicMaterial({ map: spTex }),
       spBoards.length
     );
+    spMesh.frustumCulled = false;
     spBoards.forEach((sb, idx) => {
       dummy.position.set(sb.x, sb.y, sb.z);
       dummy.rotation.set(0, sb.yaw, 0);

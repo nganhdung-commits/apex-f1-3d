@@ -931,7 +931,7 @@ export function buildTrack(scene, assets, env, config) {
 
     const hw = getTrackHalfWidth(sNorm);
     const absLat = Math.abs(lateral);
-    const inPitExpand = !hasCustomPitSpline && isInPitRange(sNorm) && lateral < 0;
+    const inPitExpand = !hasCustomPitSpline && isInPitRange(sNorm) && lateral * pitSide > 0;
     let surfOff = 0.16;
     if (inPitExpand && absLat >= hw) {
       surfOff = 0.158;

@@ -76,8 +76,8 @@ export function updateTrackLimits(car, dt, track, onBanner, audio) {
   if (car.wallHitTimer > 0) car.wallHitTimer = Math.max(0, car.wallHitTimer - dt);
 
   const hw = track.getTrackHalfWidth(car.sNorm);
-  const inPitLeft = track.isInPitRange(car.sNorm) && car.lateral < 0;
-  if (!inPitLeft && Math.abs(car.lateral) > hw + 0.95 && car.speed >= 25 && car.slipDeg <= 22 && car.wallHitTimer <= 0 && !car.punctured) {
+  const inPitSide = track.isInPitRange(car.sNorm) && car.lateral * (track.pitSide ?? -1) > 0;
+  if (!inPitSide && Math.abs(car.lateral) > hw + 0.95 && car.speed >= 25 && car.slipDeg <= 22 && car.wallHitTimer <= 0 && !car.punctured) {
     car.tlTimer += dt;
     if (car.tlTimer > 0.32 && car.tlCooldownDist <= 0) {
       car.tlTimer = 0;

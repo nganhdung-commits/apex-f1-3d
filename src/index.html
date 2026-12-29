@@ -59,6 +59,9 @@
           <button class="mfd-btn inter" data-mfd="inter" type="button">4·I</button>
           <button class="mfd-btn wet" data-mfd="wet" type="button">5·W</button>
           <button id="btn-pitlim" type="button" title="Pit Limiter (L)">L·PIT</button>
+          <button id="btn-bb-down" class="mfd-bb-btn" type="button" title="Giảm Brake Bias (-1%)">BB-</button>
+          <span id="mfd-bb-val" class="mfd-bb-val">56%</span>
+          <button id="btn-bb-up" class="mfd-bb-btn" type="button" title="Tăng Brake Bias (+1%)">BB+</button>
         </div>
         <div id="tt-toolbar" class="hud-glass" style="display:none;">
           <span id="tt-status-badge" class="tt-badge tt-warmup">LẤY ĐÀ</span>
@@ -354,9 +357,17 @@
 
                 <button id="btn-edit-hud" class="hud-edit-open-btn" type="button">🎛️ CHỈNH VỊ TRÍ &amp; CỠ NÚT</button>
 
+                <div class="sec-lbl">VẠCH DẪN ĐƯỜNG 3D</div>
+                <div class="chip-row" id="rl-mode-chips">
+                  <button class="chip active" data-rlmode="full" type="button">Full</button>
+                  <button class="chip" data-rlmode="braking" type="button">Phanh cua</button>
+                  <button class="chip" data-rlmode="off" type="button">Tắt</button>
+                </div>
+
                 <div class="sec-lbl">HỖ TRỢ LÁI</div>
                 <div class="toggle-list">
                   <div class="toggle-row"><span>Vạch dẫn đường 3D</span><button id="tog-line" class="toggle-btn on" type="button">BẬT</button></div>
+                  <div class="toggle-row"><span>Hư hại cánh trước</span><button id="tog-damage" class="toggle-btn on" type="button">BẬT</button></div>
                   <div class="toggle-row"><span>Chống bó cứng phanh (ABS)</span><button id="tog-abs" class="toggle-btn on" type="button">BẬT</button></div>
                   <div class="toggle-row"><span>Kiểm soát lực kéo (TC)</span><button id="tog-tc" class="toggle-btn on" type="button">BẬT</button></div>
                   <div class="toggle-row"><span>Phanh tự động (Brake Assist)</span><button id="tog-ba" class="toggle-btn" type="button">TẮT</button></div>

@@ -116,15 +116,42 @@ function createGlbFlatOled() {
     wheelGroup.add(btn);
   }
 
-  // 4. Centered OLED telemetry screen mounted flush on wheel face
+  // 3b. Low-poly gloved hands + forearms gripping left/right wheel handles (rotate synchronously with steerAngle)
+  const gloveGeoParts = [];
+  for (const s of [-1, 1]) {
+    const palm = new THREE.BoxGeometry(0.036, 0.068, 0.032);
+    palm.translate(s * 0.118, -0.008, 0.006);
+    gloveGeoParts.push(palm);
+    const thumb = new THREE.BoxGeometry(0.022, 0.020, 0.018);
+    thumb.translate(s * 0.098, 0.010, 0.016);
+    gloveGeoParts.push(thumb);
+    const arm = new THREE.CylinderGeometry(0.020, 0.026, 0.17, 8);
+    arm.rotateX(Math.PI * 0.56);
+    arm.rotateZ(s * 0.34);
+    arm.translate(s * 0.165, -0.095, 0.095);
+    gloveGeoParts.push(arm);
+  }
+  const glovesGeo = mergeGeometries(gloveGeoParts, false);
+  gloveGeoParts.forEach((g) => g.dispose());
+  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.08 });
+  const glovesMesh = new THREE.Mesh(glovesGeo, gloveMat);
+  glovesMesh.name = 'driverGlovedHands';
+  wheelGroup.add(glovesMesh);
+  ownedGeometries.push(glovesGeo);
+  ownedMaterials.push(gloveMat);
+
+  // 4. Centered 512x256 LCD telemetry screen mounted flush on wheel face
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
+  canvas.width = 512;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d');
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
 
-  const geo = new THREE.PlaneGeometry(0.124, 0.066);
+  const geo = new THREE.PlaneGeometry(0.128, 0.068);
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
     polygonOffset: true,
@@ -139,39 +166,69 @@ function createGlbFlatOled() {
   ownedGeometries.push(geo);
 
   let lastUpdateMs = 0;
+  let lastGearStr = '';
   function updateOled(car, nowMs) {
-    if (nowMs - lastUpdateMs < 55) return;
-    lastUpdateMs = nowMs;
-    ctx.fillStyle = '#070b12';
-    ctx.fillRect(0, 0, 256, 128);
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(2, 2, 252, 124);
-    const rpmFrac = Math.max(0, Math.min(1, (car.rpm - 5500) / 9000));
-    const lit = Math.round(rpmFrac * 12);
-    for (let i = 0; i < 12; i++) {
-      ctx.fillStyle = i < lit ? (i < 4 ? '#00e676' : i < 8 ? '#ff3b30' : '#38bdf8') : '#1e293b';
-      ctx.fillRect(14 + i * 19, 8, 14, 12);
-    }
     const gearStr = car.inReverse ? 'R' : car.speed < 0.8 && car.inThrottle < 0.05 ? 'N' : String(car.gear);
-    ctx.fillStyle = car.inReverse ? '#ff5252' : '#ffffff';
-    ctx.font = 'bold 54px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(gearStr, 128, 78);
+    const gearChanged = gearStr !== lastGearStr;
+    if (!gearChanged && nowMs - lastUpdateMs < 40) return; // ~25 Hz or instant on gear change
+    lastUpdateMs = nowMs;
+    lastGearStr = gearStr;
 
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = 'bold 21px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(String(Math.round(car.speed * 3.6)), 14, 72);
+    ctx.fillStyle = '#05080f';
+    ctx.fillRect(0, 0, 512, 256);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, 506, 250);
 
-    ctx.fillStyle = car.drsActive ? '#00e676' : car.drsAvail ? '#ffd600' : '#475569';
-    ctx.textAlign = 'right';
-    ctx.fillText('DRS', 242, 72);
+    // 15 RPM shift LEDs: 5 green (65-78%), 5 red (79-90%), 5 blue (91-100%), flash 10Hz at >96%
+    const rpmPct = Math.max(0, Math.min(1, (car.rpm - 4200) / 10800));
+    const flashOn = rpmPct <= 0.96 || Math.floor(nowMs / 50) % 2 === 0;
+    for (let i = 0; i < 15; i++) {
+      const thresh = 0.56 + i * 0.029;
+      const isOn = rpmPct >= thresh && flashOn;
+      ctx.fillStyle = isOn ? (i < 5 ? '#00e676' : i < 10 ? '#ff3b30' : '#38bdf8') : '#182235';
+      ctx.fillRect(22 + i * 31.5, 16, 24, 24);
+    }
 
+    // Divider line
     ctx.fillStyle = '#1e293b';
-    ctx.fillRect(14, 98, 228, 16);
-    ctx.fillStyle = car.ersActive ? '#38bdf8' : '#ffd600';
-    ctx.fillRect(14, 98, Math.round(228 * (car.ers / 100)), 16);
+    ctx.fillRect(16, 52, 480, 3);
+
+    // Center Gear (>= 45% height)
+    ctx.fillStyle = car.inReverse ? '#ff5252' : '#ffffff';
+    ctx.font = '900 132px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(gearStr, 256, 134);
+
+    // Left: Speed (KM/H)
+    const kmhStr = String(Math.round(car.speed * 3.6)).padStart(3, ' ');
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 22px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('KM/H', 28, 90);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '900 46px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(kmhStr.trim(), 28, 144);
+
+    // Right: ERS % & DRS
+    const ersPct = Math.round(Math.max(0, Math.min(100, car.ers || 0)));
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 22px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(`ERS ${ersPct}%`, 484, 90);
+    ctx.fillStyle = car.drsActive ? '#00e676' : car.drsAvail ? '#ffd600' : '#475569';
+    ctx.font = '900 38px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(car.drsActive ? 'DRS ON' : 'DRS', 484, 144);
+
+    // Bottom ERS battery bar
+    ctx.fillStyle = '#182235';
+    ctx.fillRect(24, 198, 464, 30);
+    ctx.fillStyle = car.ersActive ? '#38bdf8' : car.ersHarvesting ? '#00e676' : '#ffd600';
+    ctx.fillRect(24, 198, Math.round(464 * (ersPct / 100)), 30);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(24, 198, 464, 30);
     tex.needsUpdate = true;
   }
 
@@ -191,13 +248,13 @@ function createGlbMirrorOverlay(sideSign) {
   canvas.width = 128;
   canvas.height = 36;
   const ctx = canvas.getContext('2d');
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  const radarTex = new THREE.CanvasTexture(canvas);
+  radarTex.colorSpace = THREE.SRGBColorSpace;
 
   const holder = new THREE.Group();
   const geo = new THREE.PlaneGeometry(0.118, 0.032);
   const mat = new THREE.MeshBasicMaterial({
-    map: tex,
+    map: radarTex,
     polygonOffset: true,
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
@@ -209,8 +266,24 @@ function createGlbMirrorOverlay(sideSign) {
   holder.rotation.y = -sideSign * 0.042;
   holder.visible = false;
 
+  let usingLiveTex = false;
+  function setLiveTexture(liveTex) {
+    if (liveTex && !usingLiveTex) {
+      mat.map = liveTex;
+      mat.needsUpdate = true;
+      face.scale.x = -1; // True mirror horizontal flip
+      usingLiveTex = true;
+    } else if (!liveTex && usingLiveTex) {
+      mat.map = radarTex;
+      mat.needsUpdate = true;
+      face.scale.x = 1;
+      usingLiveTex = false;
+    }
+  }
+
   let lastMs = 0;
   function updateMirror(threat, dist, nowMs) {
+    if (usingLiveTex) return;
     if (nowMs - lastMs < 90) return;
     lastMs = nowMs;
     ctx.fillStyle = threat === 2 ? '#3f0c12' : threat === 1 ? '#362809' : '#0b1220';
@@ -238,13 +311,14 @@ function createGlbMirrorOverlay(sideSign) {
       ctx.textBaseline = 'middle';
       ctx.fillText('CLEAR', 64, 19);
     }
-    tex.needsUpdate = true;
+    radarTex.needsUpdate = true;
   }
 
   return {
     holder,
     updateMirror,
-    ownedTextures: [tex],
+    setLiveTexture,
+    ownedTextures: [radarTex],
     ownedMaterials: [mat],
     ownedGeometries: [geo],
   };
@@ -1042,8 +1116,21 @@ function buildGlbF1Car(car, assets) {
 
   const blobShadow = new THREE.Mesh(getSharedBlobShadowGeo(), assets.materials.blobShadow);
   blobShadow.rotation.x = -Math.PI / 2;
-  blobShadow.position.set(0, 0.012, 0);
+  blobShadow.position.set(0, 0.025, 0);
+  blobShadow.renderOrder = 1;
   chassisPitchGroup.add(blobShadow);
+
+  // Upgrade body/halo/helmet physical clearcoat for crisp PBR reflections
+  if (matCache) {
+    for (const key of ['mat_body_primary', 'mat_body_secondary', 'mat_helmet']) {
+      const m = matCache.get(key);
+      if (m && m.isMeshPhysicalMaterial) {
+        m.clearcoat = 1.0;
+        m.clearcoatRoughness = 0.12;
+        if (key !== 'mat_body_secondary') m.metalness = Math.max(0.25, Math.min(0.4, m.metalness || 0.28));
+      }
+    }
+  }
 
   if (!rainLightMat) {
     rainLightMat = new THREE.MeshStandardMaterial({ color: 0xff1f1f, emissive: 0xff0000, emissiveIntensity: 0.4 });
@@ -1279,6 +1366,8 @@ export function attachCarVisuals(car, scene, assets) {
   const wheelRadiusRatio = rig.isV14Glb ? CAR_SPEC.wheelRadius / 0.337 : 1;
 
   car.updateVisuals = (camMode, nowMs, allCars, isWetOrNight) => {
+    const dtSec = car._lastVisMs ? Math.min(0.05, Math.max(0.001, (nowMs - car._lastVisMs) * 0.001)) : 0.016;
+    car._lastVisMs = nowMs;
     rig.root.position.set(car.renderX, car.renderY + (car.suspensionBump || 0), car.renderZ);
     rig.root.rotation.y = car.renderHeading;
     rig.chassisPitchGroup.rotation.x = car.roadSlope || 0;
@@ -1304,8 +1393,9 @@ export function attachCarVisuals(car, scene, assets) {
         rig.frontSteerPivots[i].rotation.y = -car.steerAngle;
       }
       if (rig.drsPivot) {
-        const targetDrs = car.drsActive ? -0.35 : 0;
-        rig.drsPivot.rotation.x += (targetDrs - rig.drsPivot.rotation.x) * 0.25;
+        const targetDrs = car.drsActive ? -0.52 : 0; // ~30° DRS flap opening in ~150ms
+        const drsBlend = 1 - Math.exp(-18 * dtSec);
+        rig.drsPivot.rotation.x += (targetDrs - rig.drsPivot.rotation.x) * drsBlend;
       }
 
       const blinkLight =
@@ -1323,7 +1413,7 @@ export function attachCarVisuals(car, scene, assets) {
 
       if (rig._lod === 0 && rig.brakeGlowMat && rig.brakeDiscs) {
         const heating = car.inBrake > 0.25 && car.speed > 14 ? car.inBrake * Math.min(1, car.speed / 55) * 0.14 : 0;
-        car._brakeHeat = Math.max(0, Math.min(1, (car._brakeHeat || 0) * 0.92 + heating));
+        car._brakeHeat = Math.max(0, Math.min(1, (car._brakeHeat || 0) * Math.exp(-4.5 * dtSec) + heating));
         const showGlow = car._brakeHeat > 0.04;
         rig.brakeGlowMat.opacity = car._brakeHeat * 0.88;
         for (let i = 0; i < rig.brakeDiscs.length; i++) {
@@ -1341,7 +1431,7 @@ export function attachCarVisuals(car, scene, assets) {
           const rawTarget =
             Math.abs(car.inSteer || 0) > 0.01 ? -car.inSteer * 0.72 : -car.steerAngle * 2.4;
           const clampedTarget = Math.max(-0.785, Math.min(0.785, rawTarget));
-          car._wheelVisRotZ = (car._wheelVisRotZ || 0) + (clampedTarget - (car._wheelVisRotZ || 0)) * 0.35;
+          car._wheelVisRotZ = (car._wheelVisRotZ || 0) + (clampedTarget - (car._wheelVisRotZ || 0)) * (1 - Math.exp(-20 * dtSec));
           if (rig.oled.wheelGroup) {
             rig.oled.wheelGroup.rotation.z = car._wheelVisRotZ;
           } else if (rig.oled.rotateWithSteer !== false) {

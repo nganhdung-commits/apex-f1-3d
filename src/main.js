@@ -54,6 +54,7 @@ async function bootstrap() {
     lastHapticMs = nowMs;
     try {
       navigator.vibrate?.(pattern);
+      input?.rumbleGamepad?.(0.25, 0.45, typeof pattern === 'number' ? pattern * 4 : 85);
     } catch {
       // Ignore unsupported/blocked haptics (iOS Safari)
     }
@@ -632,7 +633,63 @@ async function bootstrap() {
   syncShowroomPanel();
   lobby.syncProfile?.(initProfile);
   input.setControlMode(settings.controlMode);
-  track.updateRacingLine(raceMgr.getLocalCar(), settings.racingLine);
+  input.setGamepadConfig?.({ deadzone: settings.gamepadDeadzone, sensitivity: settings.gamepadSensitivity });
+  const initRlMode = settings.racingLineMode || (settings.racingLine ? 'full' : 'off');
+  track.updateRacingLine(raceMgr.getLocalCar(), initRlMode);
+
+  // Live MFD Brake Bias (50%-65%) wired directly to localCar.brakeBiasFront
+  const bbValEl = document.getElementById('mfd-bb-val');
+  const adjustBrakeBias = (delta) => {
+    const lCar = raceMgr.getLocalCar();
+    if (!lCar) return;
+    const cur = lCar.brakeBiasFront ?? 0.56;
+    const next = Math.max(0.50, Math.min(0.65, Math.round((cur + delta) * 100) / 100));
+    lCar.brakeBiasFront = next;
+    if (bbValEl) bbValEl.textContent = `${Math.round(next * 100)}%`;
+    hud.showBanner(`BRAKE BIAS: ${Math.round(next * 100)}% FRONT`, 1.2, '#38bdf8');
+  };
+  document.getElementById('btn-bb-down')?.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    adjustBrakeBias(-0.01);
+  });
+  document.getElementById('btn-bb-up')?.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    adjustBrakeBias(0.01);
+  });
+
+  // Showroom Settings: Front Wing Damage toggle & 3-mode Racing Line chips
+  const togDmgEl = document.getElementById('tog-damage');
+  const syncDmgBtn = () => {
+    if (!togDmgEl) return;
+    const on = settings.damageEnabled !== false;
+    togDmgEl.classList.toggle('on', on);
+    togDmgEl.textContent = on ? 'BẬT' : 'TẮT';
+  };
+  syncDmgBtn();
+  togDmgEl?.addEventListener('click', () => {
+    settings.damageEnabled = settings.damageEnabled === false;
+    saveStore.patchSettings({ damageEnabled: settings.damageEnabled });
+    syncDmgBtn();
+  });
+
+  const rlModeChips = Array.from(document.querySelectorAll('#rl-mode-chips .chip'));
+  const syncRlModeChips = () => {
+    const cur = settings.racingLineMode || (settings.racingLine ? 'full' : 'off');
+    rlModeChips.forEach((btn) => btn.classList.toggle('active', btn.dataset.rlmode === cur));
+  };
+  syncRlModeChips();
+  rlModeChips.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const m = btn.dataset.rlmode || 'full';
+      settings.racingLineMode = m;
+      settings.racingLine = m !== 'off';
+      saveStore.patchSettings({ racingLineMode: m, racingLine: m !== 'off' });
+      syncRlModeChips();
+      track.updateRacingLine(raceMgr.getLocalCar(), m);
+    });
+  });
 
   let resizeRaf = 0;
   let resizeTimer = null;
@@ -897,7 +954,7 @@ async function bootstrap() {
       }
     }
 
-    const inp = input.sample();
+    const inp = input.sample(dt);
     const localCarBefore = raceMgr.getLocalCar();
     const prevLocalLap = localCarBefore ? localCarBefore.lap : 0;
 
@@ -1000,11 +1057,11 @@ async function bootstrap() {
       }
       scenery.updateAmbient?.(nowMs * 0.001, localCar);
       scenery.updateDynamicLights?.(localCar, (settings.theme === 'night' || settings.theme === 'rain') && settings.quality !== 'low');
-      ghostMgr.updatePlayback(0, false);
+      ghostMgr.updatePlayback(0, false, null);
       env.update(localCar, menuDt);
       camRig.updateShowroom(localCar, menuDt);
       audio.update(5500, 0, 0, 0, 0, false);
-      renderer.render(scene, camRig.camera);
+      vp.renderFrame(scene, camRig.camera, settings.quality);
       diag.recordFrame(menuDt, renderer, nowMs);
       return;
     }
@@ -1021,14 +1078,24 @@ async function bootstrap() {
       }
       env.update(followCar, clampedDt);
       if (!replayMgr.updateReplayCamera(camRig.camera, followCar, clampedDt)) camRig.update(followCar, clampedDt, false);
-      audio.update(followCar.rpm || 6000, followCar.speed > 3 ? 0.7 : 0, 0, 0, followCar.speed || 0, true, {
-        drsActive: followCar.drsActive,
-        offTrack: followCar.offTrack,
-        isRain: settings.theme === 'rain',
-        ersActive: followCar.ersActive,
-      });
+      vp.updateMirrors(scene, followCar, settings.quality, camMode, nowMs);
+      const rSpd = replayMgr.getPlaySpeed?.() || 1;
+      audio.update(
+        (followCar.rpm || 6000) * Math.max(0.55, Math.min(1.4, rSpd)),
+        followCar.inThrottle ?? (followCar.speed > 3 ? 0.7 : 0),
+        0,
+        followCar.onCurb ? 0.6 : 0,
+        (followCar.speed || 0) * rSpd,
+        true,
+        {
+          drsActive: followCar.drsActive,
+          offTrack: followCar.offTrack,
+          isRain: settings.theme === 'rain',
+          ersActive: followCar.ersActive,
+        }
+      );
       audio.updateSpatialAi(followCar, cars);
-      renderer.render(scene, camRig.camera);
+      vp.renderFrame(scene, camRig.camera, settings.quality);
       diag.recordFrame(rawDt, renderer, nowMs);
       return;
     }
@@ -1080,7 +1147,8 @@ async function bootstrap() {
     }
     ghostMgr.updatePlayback(
       localCar.lapTime,
-      raceState.sessionMode === 'timetrial' && raceState.phase === 'racing' && localCar.lap >= 1
+      raceState.sessionMode === 'timetrial' && raceState.phase === 'racing' && localCar.lap >= 1,
+      localCar
     );
     scenery.updateDynamicLights?.(localCar, (settings.theme === 'night' || settings.theme === 'rain') && settings.quality !== 'low');
     env.update(localCar, clampedDt);
@@ -1111,17 +1179,21 @@ async function bootstrap() {
       racingLineAccum += clampedDt;
       if (racingLineAccum >= 0.1) {
         racingLineAccum = 0;
-        track.updateRacingLine(localCar, settings.racingLine);
+        const rlMode = settings.racingLineMode || (settings.racingLine ? 'full' : 'off');
+        track.updateRacingLine(localCar, rlMode);
         const avgWear = (localCar.tireWear[0] + localCar.tireWear[1] + localCar.tireWear[2] + localCar.tireWear[3]) * 0.25;
         const needPit = localCar.inPitLane || localCar.forcePit || avgWear < 42 || localCar.frontWing < 75 || localCar.timePenalty > 0;
-        track.updatePitGuideLine?.(localCar, settings.racingLine && needPit);
+        track.updatePitGuideLine?.(localCar, rlMode !== 'off' && needPit);
       }
-      vp.stepDynamicResolution(diag.data.fps, settings.quality, clampedDt, nowMs);
+      vp.stepDynamicResolution(diag.data.fps, settings.quality, clampedDt, nowMs, (msg) => {
+        hud.showBanner(msg, 3.2, '#ff9f0a');
+      });
     } else {
       audio.update(5500, 0, 0, 0, 0, false);
     }
 
-    renderer.render(scene, camRig.camera);
+    vp.updateMirrors(scene, localCar, settings.quality, camMode, nowMs);
+    vp.renderFrame(scene, camRig.camera, settings.quality);
     diag.recordFrame(rawDt, renderer, nowMs);
   }
 

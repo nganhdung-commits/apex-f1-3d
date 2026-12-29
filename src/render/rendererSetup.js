@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 export function createRendererAndViewport(canvas, stageEl) {
   const renderer = new THREE.WebGLRenderer({
@@ -21,12 +24,119 @@ export function createRendererAndViewport(canvas, stageEl) {
     forceLandscape: true,
     portraitDismissed: true,
     resizeCount: 0,
+    bloomAutoDisabled: false,
+    mirrorsAutoDisabled: false,
   };
 
   let lastW = -1;
   let lastH = -1;
   let lastDpr = -1;
   let lastQuality = '';
+
+  let composer = null;
+  let bloomPass = null;
+  let renderPass = null;
+  let dynamicDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  let lowFpsAccum = 0;
+  let criticalFpsAccum = 0;
+  let highFpsAccum = 0;
+  let lastDynAdjustMs = 0;
+
+  // Dual lightweight rear-view mirror RenderTargets (128x64, rendered alternately at ~20Hz in COCKPIT on Med/High)
+  const mirrorRtL = new THREE.WebGLRenderTarget(128, 64, { depthBuffer: true, stencilBuffer: false });
+  const mirrorRtR = new THREE.WebGLRenderTarget(128, 64, { depthBuffer: true, stencilBuffer: false });
+  const mirrorCamL = new THREE.PerspectiveCamera(58, 2.0, 0.25, 220);
+  const mirrorCamR = new THREE.PerspectiveCamera(58, 2.0, 0.25, 220);
+  let mirrorToggle = false;
+  let lastMirrorMs = 0;
+
+  function ensureComposer(scene, camera) {
+    if (composer) {
+      if (renderPass) {
+        renderPass.scene = scene;
+        renderPass.camera = camera;
+      }
+      return composer;
+    }
+    try {
+      composer = new EffectComposer(renderer);
+      renderPass = new RenderPass(scene, camera);
+      bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(Math.max(1, state.width), Math.max(1, state.height)),
+        0.34,
+        0.35,
+        0.93
+      );
+      composer.addPass(renderPass);
+      composer.addPass(bloomPass);
+      composer.setPixelRatio(dynamicDpr);
+      composer.setSize(state.width, state.height);
+    } catch {
+      composer = null;
+      bloomPass = null;
+      renderPass = null;
+    }
+    return composer;
+  }
+
+  function renderFrame(scene, camera, quality = activeQuality) {
+    const useBloom = quality === 'high' && !state.bloomAutoDisabled;
+    if (useBloom) {
+      const comp = ensureComposer(scene, camera);
+      if (comp) {
+        comp.render();
+        return;
+      }
+    }
+    renderer.render(scene, camera);
+  }
+
+  function updateMirrors(scene, localCar, quality, camMode, nowMs) {
+    const wantLive = camMode === 1 && quality !== 'low' && !state.mirrorsAutoDisabled;
+    const rig = localCar?.visualRig;
+    if (!rig?.mirrorL || !rig?.mirrorR) return;
+    if (!wantLive) {
+      rig.mirrorL.setLiveTexture?.(null);
+      rig.mirrorR.setLiveTexture?.(null);
+      return;
+    }
+    rig.mirrorL.setLiveTexture?.(mirrorRtL.texture);
+    rig.mirrorR.setLiveTexture?.(mirrorRtR.texture);
+    if (nowMs - lastMirrorMs < 50) return;
+    lastMirrorMs = nowMs;
+
+    const sinH = Math.sin(localCar.renderHeading);
+    const cosH = Math.cos(localCar.renderHeading);
+    const fwdX = -sinH;
+    const fwdZ = -cosH;
+    const rightX = cosH;
+    const rightZ = -sinH;
+
+    const side = mirrorToggle ? 1 : -1;
+    mirrorToggle = !mirrorToggle;
+    const cam = side < 0 ? mirrorCamL : mirrorCamR;
+    const rt = side < 0 ? mirrorRtL : mirrorRtR;
+
+    cam.position.set(
+      localCar.renderX + rightX * (side * 0.52) + fwdX * 0.35,
+      localCar.renderY + 0.72,
+      localCar.renderZ + rightZ * (side * 0.52) + fwdZ * 0.35
+    );
+    cam.lookAt(
+      cam.position.x - fwdX * 18 + rightX * (side * 1.4),
+      cam.position.y - 0.1,
+      cam.position.z - fwdZ * 18 + rightZ * (side * 1.4)
+    );
+
+    const prevTarget = renderer.getRenderTarget();
+    const prevAutoUpdate = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(rt);
+    renderer.clear();
+    renderer.render(scene, cam);
+    renderer.setRenderTarget(prevTarget);
+    renderer.shadowMap.autoUpdate = prevAutoUpdate;
+  }
 
   const portraitBanner = document.getElementById('portrait-banner');
   const btnPlayPortrait = document.getElementById('btn-play-portrait');
@@ -67,7 +177,13 @@ export function createRendererAndViewport(canvas, stageEl) {
 
   function resize(camera, quality) {
     if (camera) activeCamera = camera;
-    if (quality) activeQuality = quality;
+    if (quality) {
+      if (quality !== activeQuality) {
+        state.bloomAutoDisabled = false;
+        state.mirrorsAutoDisabled = false;
+      }
+      activeQuality = quality;
+    }
     const vv = window.visualViewport;
     const vw = Math.max(1, Math.round((vv ? vv.width : window.innerWidth) || window.innerWidth));
     const vh = Math.max(1, Math.round((vv ? vv.height : window.innerHeight) || window.innerHeight));
@@ -118,6 +234,10 @@ export function createRendererAndViewport(canvas, stageEl) {
 
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
+    if (composer) {
+      composer.setPixelRatio(dpr);
+      composer.setSize(w, h);
+    }
 
     if (camera) {
       camera.aspect = Math.max(0.4, w / Math.max(1, h));
@@ -126,13 +246,28 @@ export function createRendererAndViewport(canvas, stageEl) {
     return true;
   }
 
-  let dynamicDpr = Math.min(window.devicePixelRatio || 1, 1.5);
-  let lowFpsAccum = 0;
-  let highFpsAccum = 0;
-  let lastDynAdjustMs = 0;
+  function stepDynamicResolution(fps, quality, dtSec, nowMs, onAutoDowngrade = null) {
+    if (!fps || fps <= 0) return;
 
-  function stepDynamicResolution(fps, quality, dtSec, nowMs) {
-    if (!fps || fps <= 0 || nowMs - lastDynAdjustMs < 2500) return;
+    if (fps < 35) {
+      criticalFpsAccum += dtSec;
+      if (criticalFpsAccum >= 5.0) {
+        criticalFpsAccum = 0;
+        let changed = false;
+        if (!state.bloomAutoDisabled && quality === 'high') {
+          state.bloomAutoDisabled = true;
+          changed = true;
+        } else if (!state.mirrorsAutoDisabled && quality !== 'low') {
+          state.mirrorsAutoDisabled = true;
+          changed = true;
+        }
+        if (changed) onAutoDowngrade?.('FPS < 35 quá 5s: tự động tắt Bloom/Gương để giữ mượt');
+      }
+    } else {
+      criticalFpsAccum = Math.max(0, criticalFpsAccum - dtSec * 0.5);
+    }
+
+    if (nowMs - lastDynAdjustMs < 2500) return;
     const maxCap = quality === 'low' ? 1 : quality === 'high' ? 2 : 1.5;
     const maxDpr = Math.min(window.devicePixelRatio || 1, maxCap);
     const minDpr = 0.75;
@@ -146,6 +281,7 @@ export function createRendererAndViewport(canvas, stageEl) {
         lastDynAdjustMs = nowMs;
         renderer.setPixelRatio(dynamicDpr);
         renderer.setSize(state.width, state.height, false);
+        if (composer) composer.setPixelRatio(dynamicDpr);
       }
     } else if (fps > 57) {
       lowFpsAccum = 0;
@@ -156,12 +292,21 @@ export function createRendererAndViewport(canvas, stageEl) {
         lastDynAdjustMs = nowMs;
         renderer.setPixelRatio(dynamicDpr);
         renderer.setSize(state.width, state.height, false);
+        if (composer) composer.setPixelRatio(dynamicDpr);
       }
     } else {
-      lowFpsAccum = 0;
-      highFpsAccum = 0;
+      lowFpsAccum = Math.max(0, lowFpsAccum - dtSec * 0.5);
+      highFpsAccum = Math.max(0, highFpsAccum - dtSec * 0.5);
     }
   }
 
-  return { renderer, state, resize, stepDynamicResolution, getDynamicDpr: () => dynamicDpr };
+  return {
+    renderer,
+    state,
+    resize,
+    renderFrame,
+    updateMirrors,
+    stepDynamicResolution,
+    getDynamicDpr: () => dynamicDpr,
+  };
 }

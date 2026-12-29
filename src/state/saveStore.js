@@ -15,6 +15,7 @@ const VALID_GEARBOX = new Set(['auto', 'manual']);
 const VALID_ENGINES = new Set(['v6', 'v10']);
 const VALID_QUALITIES = new Set(['low', 'med', 'high']);
 const VALID_THEMES = new Set(['sunset', 'day', 'night', 'rain']);
+const VALID_RACING_LINE_MODES = new Set(['full', 'braking', 'off']);
 const VALID_TRACKS = new Set(Object.keys(TRACKS));
 const VALID_TEAMS = new Set(TEAMS.map((t) => t.id));
 
@@ -42,6 +43,10 @@ function createDefaultState() {
       quality: 'med',
       theme: 'sunset',
       racingLine: true,
+      racingLineMode: 'full',
+      damageEnabled: true,
+      gamepadDeadzone: 0.08,
+      gamepadSensitivity: 1.0,
       abs: true,
       tc: true,
       brakeAssist: false,
@@ -136,6 +141,18 @@ function sanitizeState(raw) {
     quality: VALID_QUALITIES.has(s.quality) ? s.quality : def.settings.quality,
     theme: VALID_THEMES.has(s.theme) ? s.theme : def.settings.theme,
     racingLine: typeof s.racingLine === 'boolean' ? s.racingLine : def.settings.racingLine,
+    racingLineMode: VALID_RACING_LINE_MODES.has(s.racingLineMode)
+      ? s.racingLineMode
+      : s.racingLine === false
+        ? 'off'
+        : def.settings.racingLineMode,
+    damageEnabled: typeof s.damageEnabled === 'boolean' ? s.damageEnabled : def.settings.damageEnabled,
+    gamepadDeadzone: Number.isFinite(Number(s.gamepadDeadzone))
+      ? Math.max(0.02, Math.min(0.3, Number(s.gamepadDeadzone)))
+      : def.settings.gamepadDeadzone,
+    gamepadSensitivity: Number.isFinite(Number(s.gamepadSensitivity))
+      ? Math.max(0.5, Math.min(1.6, Number(s.gamepadSensitivity)))
+      : def.settings.gamepadSensitivity,
     abs: typeof s.abs === 'boolean' ? s.abs : def.settings.abs,
     tc: typeof s.tc === 'boolean' ? s.tc : def.settings.tc,
     brakeAssist: typeof s.brakeAssist === 'boolean' ? s.brakeAssist : def.settings.brakeAssist,

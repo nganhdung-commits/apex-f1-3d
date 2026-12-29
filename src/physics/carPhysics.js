@@ -89,7 +89,7 @@ function computeTireGrip(car, isRain) {
     else weatherFactor = 0.62;
   }
 
-  const surfFactor = car.offTrack ? 0.72 : car.onCurb ? 1 - 0.045 * (car.kerbDepth || 0) : 1;
+  const surfFactor = car.offTrack ? 0.60 : car.onCurb ? 0.88 - 0.06 * (car.kerbDepth || 0) : 1.0;
   const puncFactor = car.punctured ? 0.78 : 1;
 
   gripOut.mu = 1.9 * comp.grip * wearFactor * tempFactor * surfFactor * weatherFactor * puncFactor;
@@ -288,8 +288,9 @@ export function resolveWallImpact(car, wallSide, nx, nz, tx, tz, ctx, isPitWall 
     const yawAlign = Math.max(-0.85, Math.min(0.85, alignErr * 0.9));
     car.yawRate = car.yawRate * 0.45 + yawAlign * 0.45;
     if (tangSpd > 20) particles?.spawnSpark(car.x + nx * 0.85, car.y + 0.3, car.z + nz * 0.85, car.vx, car.vz, car.heading);
+    const dmgOn = ctx.settings?.damageEnabled !== false;
     if (impactSpd >= 3.2) {
-      car.frontWing = Math.max(30, car.frontWing - (impactSpd - 3.2) * 0.6);
+      if (dmgOn) car.frontWing = Math.max(30, car.frontWing - (impactSpd - 3.2) * 0.6);
       if (isLocal) {
         onTrauma?.(Math.min(0.24, impactSpd * 0.022));
         audio?.impact(Math.min(0.45, impactSpd * 0.032), false);
@@ -304,8 +305,11 @@ export function resolveWallImpact(car, wallSide, nx, nz, tx, tz, ctx, isPitWall 
     const deflect = wallSide * Math.min(0.85, 0.25 + impactSpd * 0.028);
     const dampedYaw = car.yawRate * wallSide < 0 ? car.yawRate * 0.15 : car.yawRate * 0.4;
     car.yawRate = Math.max(-0.85, Math.min(0.85, dampedYaw + (car.inReverse ? 0 : deflect * 0.55)));
-    car.frontWing = Math.max(25, car.frontWing - Math.min(26, impactSpd * impactSpd * 0.038));
+    if (ctx.settings?.damageEnabled !== false) {
+      car.frontWing = Math.max(25, car.frontWing - Math.min(26, impactSpd * impactSpd * 0.038));
+    }
     if (impactSpd > 5.5) particles?.spawnSpark(car.x + nx * 0.85, car.y + 0.35, car.z + nz * 0.85, car.vx, car.vz, car.heading);
+    if (impactSpd > 14) particles?.spawnDebris?.(car.x + nx * 0.8, car.y + 0.35, car.z + nz * 0.8, car.vx * 0.3, car.vz * 0.3, 4);
     if (isLocal) {
       onTrauma?.(Math.min(0.55, impactSpd * 0.026));
       audio?.impact(Math.min(0.78, impactSpd * 0.042), false);
@@ -315,8 +319,14 @@ export function resolveWallImpact(car, wallSide, nx, nz, tx, tz, ctx, isPitWall 
     bounceFrac = 0.24;
     car.yawRate *= 0.2;
     car.pitch = Math.max(-0.09, car.pitch - Math.min(0.068, impactSpd * 0.0024));
-    car.frontWing = Math.max(20, car.frontWing - Math.min(55, impactSpd * impactSpd * 0.062));
-    if (impactSpd > 38 && !car.punctured) {
+    if (ctx.settings?.damageEnabled !== false && impactSpd > 8) {
+      const dmg = impactSpd > 25 ? Math.max(28, Math.min(55, impactSpd * impactSpd * 0.062)) : Math.min(35, impactSpd * impactSpd * 0.048);
+      car.frontWing = Math.max(20, car.frontWing - dmg);
+      if (isLocal && impactSpd > 25) {
+        onBanner?.('HƯ HẠI CÁNH TRƯỚC! VÀO PIT ĐỂ SỬA', 2.4, '#ff9f0a');
+      }
+    }
+    if (ctx.settings?.damageEnabled !== false && impactSpd > 38 && !car.punctured) {
       const wheelIdx = wallSide > 0 ? 1 : 0;
       car.tireWear[wheelIdx] = Math.min(car.tireWear[wheelIdx], 5);
       car.punctured = true;
@@ -327,6 +337,7 @@ export function resolveWallImpact(car, wallSide, nx, nz, tx, tz, ctx, isPitWall 
       for (let i = 0; i < 3; i++) {
         particles?.spawnSpark(car.x + nx * 0.8, car.y + 0.35, car.z + nz * 0.8, car.vx * 0.4, car.vz * 0.4, car.heading);
       }
+      particles?.spawnDebris?.(car.x + nx * 0.8, car.y + 0.35, car.z + nz * 0.8, car.vx * 0.25, car.vz * 0.25, 8);
     }
     if (isLocal) {
       onTrauma?.(Math.min(0.95, 0.25 + impactSpd * 0.032));
@@ -481,15 +492,15 @@ export function stepCarPhysics(car, dt, ctx) {
   const maxSteer = 0.46 / ((1 + speed * 0.025) * highSpdSteer);
   let targetSteer = steerIn * maxSteer;
   if (Math.abs(steerIn) < 0.04 && speed > 6) {
-    // Self-aligning torque: gentle return-to-center proportional to slip/speed
-    targetSteer -= car.yawRate * Math.min(0.06, speed * 0.0008);
+    // Self-aligning torque: stabilize yaw rate instead of feeding back into spin
+    targetSteer += car.yawRate * Math.min(0.06, speed * 0.0008);
   }
   if (car.punctured && car.puncturedWheel >= 0 && speed > 6) {
     const pullSign = car.puncturedWheel === 0 || car.puncturedWheel === 2 ? -1 : 1;
     targetSteer += pullSign * Math.min(0.035, speed * 0.0008);
   }
   const steerReturnRate = Math.abs(steerIn) < 0.04 ? 17 : 13;
-  car.steerAngle += (targetSteer - car.steerAngle) * Math.min(1, dt * steerReturnRate);
+  car.steerAngle += (targetSteer - car.steerAngle) * (1 - Math.exp(-steerReturnRate * dt));
 
   const { mass, ersPowerW, fuelEmpty } = updateFuelAndErs(
     car,
@@ -537,9 +548,10 @@ export function stepCarPhysics(car, dt, ctx) {
   if (wantReverse) {
     if (vLong > -6.94) reverseForce = -Math.max(0.6, brake) * 5800;
   } else if (brake > 0.02) {
-    const reqBrk = brake * Math.min(58000, totalDownLoad * 1.68);
-    const reqF = reqBrk * CAR_SPEC.brakeBiasFront;
-    const reqR = reqBrk * (1 - CAR_SPEC.brakeBiasFront);
+    const bias = Math.max(0.50, Math.min(0.65, car.brakeBiasFront ?? CAR_SPEC.brakeBiasFront));
+    const reqBrk = brake * Math.min(45000, totalDownLoad * 1.52);
+    const reqF = reqBrk * bias;
+    const reqR = reqBrk * (1 - bias);
     const maxFIn = mu * frontInnerLoad * 1.18;
     const maxF = maxFIn + mu * frontOuterLoad * 1.18;
     const maxR = mu * rearLoad * 1.16;
@@ -603,9 +615,11 @@ export function stepCarPhysics(car, dt, ctx) {
   const wheelRpm = (Math.abs(vLong) / (2 * Math.PI * CAR_SPEC.wheelRadius)) * 60;
   const totalRatio = CAR_SPEC.gearRatios[Math.max(1, car.gear)] * CAR_SPEC.finalDrive;
   const targetRpm = Math.max(CAR_SPEC.idleRpm, Math.min(CAR_SPEC.maxRpm, wheelRpm * totalRatio + throttle * 420));
-  car.rpm += (targetRpm - car.rpm) * Math.min(1, dt * 16);
+  car.rpm += (targetRpm - car.rpm) * (1 - Math.exp(-16 * dt));
 
   const manualBox = isManualLocal && settings.gearbox === 'manual';
+  const upshiftKmh = [0, 105, 145, 185, 225, 260, 292, 322, 350];
+  const curKmh = Math.max(0, vLong * 3.6);
   if (!car.inReverse && car.shiftCooldown <= 0) {
     if (manualBox) {
       if (car.manualShiftReq > 0 && car.gear < 8) {
@@ -624,14 +638,14 @@ export function stepCarPhysics(car, dt, ctx) {
         car.gear = 1;
       }
       car.manualShiftReq = 0;
-    } else if (car.rpm > 13800 && car.gear < 8 && vLong > 10) {
+    } else if (car.gear < 8 && vLong > 10 && (curKmh >= upshiftKmh[car.gear] || car.rpm > 13900)) {
       car.gear++;
       car.shiftCooldown = 0.13;
       if (isLocal) {
         audio?.shiftPop(true);
         ctx.onHaptic?.(12);
       }
-    } else if (car.rpm < 8800 && car.gear > 1) {
+    } else if (car.gear > 1 && (curKmh < upshiftKmh[car.gear - 1] * 0.78 || car.rpm < 8600)) {
       car.gear--;
       car.shiftCooldown = 0.11;
       if (isLocal) {
@@ -650,7 +664,7 @@ export function stepCarPhysics(car, dt, ctx) {
 
   const rpmNorm = Math.max(0, Math.min(1, (car.rpm - 3500) / 11500));
   const baseTorque = (fuelEmpty ? 155 : 435) * (0.86 + 0.18 * Math.sin(rpmNorm * Math.PI * 0.88));
-  const shiftCut = car.shiftCooldown > 0.08 ? 0.42 : 1;
+  const shiftCut = car.shiftCooldown > 0.08 ? 0.38 : 1; // ~50ms upshift torque cut
   const revLimiter = car.rpm > 14700 ? Math.max(0, 1 - (car.rpm - 14700) / 300) : 1;
   const wheelDriveF = (baseTorque * totalRatio * 0.9) / CAR_SPEC.wheelRadius;
   const ersDriveF = ersPowerW / Math.max(speed, 15);
@@ -692,7 +706,7 @@ export function stepCarPhysics(car, dt, ctx) {
   }
 
   const revDrag = !wantReverse && vLong < -0.05 ? 4500 : 0;
-  const rollRes = (car.offTrack ? 1200 : 280) + (car.offTrack ? speed * 35 : 0) + revDrag;
+  const rollRes = (car.offTrack ? 1650 : 280) + (car.offTrack ? speed * 45 : 0) + revDrag;
   const dir = Math.abs(vLong) < 0.05 ? 0 : Math.sign(vLong);
   const fDrag = dir * aero.dragForce;
   const fRoll = dir * rollRes;
@@ -714,12 +728,13 @@ export function stepCarPhysics(car, dt, ctx) {
   if (car.onCurb && speed > 10) {
     if (brake > 0.55) {
       const k = car.kerbDepth * ((brake - 0.5) / 0.5);
-      car.slipRatio = Math.max(car.slipRatio, Math.min(0.68, car.slipRatio + k * 0.26));
-      kerbTorque += car.kerbSide * k * Math.min(2800, speed * 42);
+      car.slipRatio = Math.max(car.slipRatio, Math.min(0.68, car.slipRatio + k * 0.22));
+      const assistScale = absOn || tcOn ? 0.5 : 1.0;
+      kerbTorque += car.kerbSide * k * Math.min(850, speed * 14) * assistScale;
     }
     if (throttle > 0.65) {
       const k = car.kerbDepth * ((throttle - 0.6) / 0.4);
-      kerbTorque -= car.kerbSide * k * Math.min(2200, speed * 34);
+      kerbTorque -= car.kerbSide * k * Math.min(1800, speed * 26);
     }
   }
 
@@ -727,8 +742,9 @@ export function stepCarPhysics(car, dt, ctx) {
   const ax = longForce / mass;
   const ay = totalLatForce / mass;
 
-  car.ax += (ax - car.ax) * Math.min(1, dt * 12);
-  car.ay += (ay - car.ay) * Math.min(1, dt * 12);
+  const accBlend = 1 - Math.exp(-12 * dt);
+  car.ax += (ax - car.ax) * accBlend;
+  car.ay += (ay - car.ay) * accBlend;
 
   if (isLocal && state.phase === 'racing') {
     const kmh = speed * 3.6;

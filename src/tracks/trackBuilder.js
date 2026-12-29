@@ -1363,9 +1363,11 @@ export function buildTrack(scene, assets, env, config) {
   env.setRacingLineMat(rlMat);
 
   let rlFullInit = false;
-  function updateRacingLine(car, show) {
-    rlMesh.visible = show;
-    if (!show || !car) return;
+  function updateRacingLine(car, showOrMode) {
+    const mode = showOrMode === false || showOrMode === 'off' ? 'off' : showOrMode === 'braking' ? 'braking' : 'full';
+    const visible = mode !== 'off';
+    rlMesh.visible = visible;
+    if (!visible || !car) return;
     const spd = car.speed;
     const centerIdx = ((car.trackIdx || 0) % samples + samples) % samples;
     const win = rlFullInit ? 80 : samples;
@@ -1379,7 +1381,12 @@ export function buildTrack(scene, assets, env, config) {
       let r = 0.08;
       let g = 0.90;
       let b = 0.48;
-      if (diff > -4) {
+      if (mode === 'braking' && diff <= -3.5) {
+        // Dim flat-out straight sections in 'braking' mode so only braking/corner zones stand out
+        r = 0.06;
+        g = 0.09;
+        b = 0.12;
+      } else if (diff > -4) {
         const t = Math.min(1, (diff + 4) / 10);
         if (t < 0.5) {
           const u = t * 2;

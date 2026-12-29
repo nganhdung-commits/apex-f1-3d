@@ -66,47 +66,61 @@ export function createCameraRig(aspect) {
     return modes[modeIdx];
   }
 
+  let kerbShakeEnv = 0;
+  let shakeTimeSec = 0;
+  let prevFov = 64;
+
   function update(car, dt, lookBack = false) {
     if (!car) return;
+    shakeTimeSec += dt;
     const sinH = Math.sin(car.renderHeading);
     const cosH = Math.cos(car.renderHeading);
     const fwdX = -sinH;
     const fwdZ = -cosH;
     const rightX = cosH;
     const rightZ = -sinH;
-    const speedNorm = Math.min(1, car.speed / 95);
+    const kmh = car.speed * 3.6;
+    const speedNorm = Math.min(1, Math.max(0, kmh / 330));
 
     const targetGLat = Math.max(-1.6, Math.min(1.6, (car.ay || 0) * 0.012));
     const targetGLong = Math.max(-1.2, Math.min(1.2, (car.ax || 0) * 0.008));
-    const gBlend = Math.min(1, dt * 8.5);
+    const gBlend = 1 - Math.exp(-8.5 * dt);
     gLat += (targetGLat - gLat) * gBlend;
     gLong += (targetGLong - gLong) * gBlend;
+
+    // G-Force longitudinal offset: braking shifts forward <= 0.06m, accel back <= 0.05m
+    const zShift = Math.max(-0.05, Math.min(0.06, -gLong * 0.05));
+    const pitchTilt = Math.max(-0.014, Math.min(0.009, gLong * 0.012)); // ~ -0.8° on hard brake
+    // Look-to-apex yaw & subtle roll inside cockpit / T-cam
+    const apexYawShift = Math.max(-0.061, Math.min(0.061, car.steerAngle * 0.28 + gLat * 0.016)) * 22;
+    const cornerRoll = Math.max(-0.021, Math.min(0.021, -gLat * 0.014)); // ~ 0.8°–1.2°
 
     if (lookBack) {
       targetPos.set(car.renderX + fwdX * 0.35, car.renderY + 1.38, car.renderZ + fwdZ * 0.35);
       targetLook.set(car.renderX - fwdX * 22, car.renderY + 0.9, car.renderZ - fwdZ * 22);
     } else if (modeIdx === 0) {
+      // T-CAM: ~1.22m (~0.38m above driver eye), clear view over Halo to nose, front wheels & steering wheel
       targetPos.set(
-        car.renderX - fwdX * (0.28 + gLong * 0.035) - rightX * (gLat * 0.055),
-        car.renderY + 1.15 - gLong * 0.015,
-        car.renderZ - fwdZ * (0.28 + gLong * 0.035) - rightZ * (gLat * 0.055)
+        car.renderX - fwdX * (0.28 - zShift * 0.6) - rightX * (gLat * 0.05),
+        car.renderY + 1.22 - Math.max(0, -gLong) * 0.018,
+        car.renderZ - fwdZ * (0.28 - zShift * 0.6) - rightZ * (gLat * 0.05)
       );
       targetLook.set(
-        car.renderX + fwdX * 22 + rightX * (car.steerAngle * 3.5 + gLat * 0.35),
-        car.renderY + 0.72 + gLong * 0.09,
-        car.renderZ + fwdZ * 22 + rightZ * (car.steerAngle * 3.5 + gLat * 0.35)
+        car.renderX + fwdX * 22 + rightX * apexYawShift,
+        car.renderY + 0.72 + pitchTilt * 14,
+        car.renderZ + fwdZ * 22 + rightZ * apexYawShift
       );
     } else if (modeIdx === 1) {
-      // Natural driver eye height showing center Halo pillar + front wheels cleanly (no clipping)
+      // COCKPIT: driver eye height with look-to-apex & G-force pitch/dive
       targetPos.set(
-        car.renderX + fwdX * (-0.14 - gLong * 0.045) - rightX * (gLat * 0.04),
-        car.renderY + 0.92 - Math.max(0, -gLong) * 0.022 + gLong * 0.01,
-        car.renderZ + fwdZ * (-0.14 - gLong * 0.045) - rightZ * (gLat * 0.04)
+        car.renderX + fwdX * (-0.14 + zShift) - rightX * (gLat * 0.04),
+        car.renderY + 0.92 - Math.max(0, -gLong) * 0.024 + gLong * 0.01,
+        car.renderZ + fwdZ * (-0.14 + zShift) - rightZ * (gLat * 0.04)
       );
       targetLook.set(
-        car.renderX + fwdX * 26 + rightX * (car.steerAngle * 3.6 + gLat * 0.45),
-        car.renderY + 0.76 + gLong * 0.14,
-        car.renderZ + fwdZ * 26 + rightZ * (car.steerAngle * 3.6 + gLat * 0.45)
+        car.renderX + fwdX * 26 + rightX * (apexYawShift * 1.15),
+        car.renderY + 0.76 + pitchTilt * 18,
+        car.renderZ + fwdZ * 26 + rightZ * (apexYawShift * 1.15)
       );
     } else {
       const dist = 5.9 + speedNorm * 1.1;
@@ -116,8 +130,8 @@ export function createCameraRig(aspect) {
 
     if (initialized && !lookBack) {
       if (modeIdx === 2) {
-        smoothPos.lerp(targetPos, Math.min(1, dt * 11));
-        smoothLook.lerp(targetLook, Math.min(1, dt * 15));
+        smoothPos.lerp(targetPos, 1 - Math.exp(-11 * dt));
+        smoothLook.lerp(targetLook, 1 - Math.exp(-15 * dt));
       } else {
         smoothPos.copy(targetPos);
         smoothLook.copy(targetLook);
@@ -128,28 +142,51 @@ export function createCameraRig(aspect) {
       initialized = true;
     }
 
-    if (car.speed > 77.8 && !lookBack) {
-      // Subtle floor micro-vibration at 280+ km/h (±0.004m)
-      const vibAmp = Math.min(1, (car.speed - 77.8) / 18) * 0.004;
-      const t = performance.now() * 0.08;
-      smoothPos.y += Math.sin(t) * vibAmp;
-      smoothPos.x += Math.cos(t * 1.37) * vibAmp * 0.5;
+    // Deterministic 2-layer micro-shake (NO Math.random)
+    let shakeRoll = 0;
+    if (!lookBack) {
+      // Layer 1: High-speed aero vibration (>140 km/h, 17Hz + 29Hz sine waves, 0.002-0.006m)
+      if (kmh > 140) {
+        const sFrac = Math.min(1, (kmh - 140) / 180);
+        const amp = 0.002 + sFrac * 0.004;
+        const w1 = Math.sin(shakeTimeSec * 17 * Math.PI * 2);
+        const w2 = Math.sin(shakeTimeSec * 29 * Math.PI * 2 + 1.1);
+        smoothPos.y += (w1 * 0.65 + w2 * 0.35) * amp;
+        smoothPos.x += Math.sin(shakeTimeSec * 23 * Math.PI * 2) * amp * 0.45;
+      }
+
+      // Layer 2: Kerb rumble (Y 0.012-0.025m + roll +-0.6°, freq speedMs * 2.2 Hz, decays in 100ms)
+      const targetKerbEnv = car.onCurb ? Math.min(1, car.kerbDepth || 0.7) : 0;
+      const kRate = targetKerbEnv > kerbShakeEnv ? 35 : 22; // ~100ms decay off kerb
+      kerbShakeEnv += (targetKerbEnv - kerbShakeEnv) * (1 - Math.exp(-kRate * dt));
+      if (kerbShakeEnv > 0.01 && car.speed > 4) {
+        const kFreq = Math.max(4, car.speed * 2.2);
+        const kWave = Math.sin(shakeTimeSec * kFreq * Math.PI * 2);
+        const kAmp = 0.012 + Math.min(1, car.speed / 70) * 0.013;
+        smoothPos.y += kWave * kAmp * kerbShakeEnv;
+        shakeRoll = kWave * 0.0105 * kerbShakeEnv; // ±0.6°
+      }
     }
 
     if (trauma > 0.001) {
-      const shake = trauma * trauma * 0.14;
-      smoothPos.x += (Math.random() - 0.5) * shake;
-      smoothPos.y += (Math.random() - 0.5) * shake * 0.7;
+      const shake = trauma * trauma * 0.12;
+      smoothPos.x += Math.sin(shakeTimeSec * 41 * Math.PI * 2) * shake;
+      smoothPos.y += Math.cos(shakeTimeSec * 37 * Math.PI * 2) * shake * 0.7;
       trauma = Math.max(0, trauma - dt * 2.4);
     }
 
     camera.position.copy(smoothPos);
     camera.lookAt(smoothLook);
+    if (!lookBack && (modeIdx === 0 || modeIdx === 1)) {
+      camera.rotation.z += cornerRoll + shakeRoll;
+    }
 
-    const highSpdWarp = car.speed > 77.8 && (car.drsActive || car.ersActive) ? 3.5 : car.drsActive ? 2.5 : 0;
-    const desiredFov = (modeIdx === 1 ? 68 : modeIdx === 0 ? 63 : 60) + speedNorm * 11.5 + highSpdWarp;
-    if (Math.abs(camera.fov - desiredFov) > 0.05) {
-      camera.fov += (desiredFov - camera.fov) * Math.min(1, dt * 7);
+    const baseFov = modeIdx === 1 ? 68 : modeIdx === 0 ? 63 : 60;
+    const boostFov = car.drsActive || car.ersActive ? 3.0 : 0;
+    const desiredFov = Math.min(85, baseFov + 14 * Math.pow(speedNorm, 1.35) + boostFov);
+    camera.fov += (desiredFov - camera.fov) * (1 - Math.exp(-7 * dt));
+    if (Math.abs(camera.fov - prevFov) > 0.02) {
+      prevFov = camera.fov;
       camera.updateProjectionMatrix();
     }
   }
@@ -168,7 +205,7 @@ export function createCameraRig(aspect) {
     const heroY = car.renderY + 1.85;
     const heroZ = car.renderZ + fwdZ * 5.2 + rightZ * 3.8;
     const endX = car.renderX - fwdX * 0.28;
-    const endY = car.renderY + 1.15;
+    const endY = car.renderY + 1.22;
     const endZ = car.renderZ - fwdZ * 0.28;
     camera.position.set(
       heroX + (endX - heroX) * ease,
@@ -179,6 +216,7 @@ export function createCameraRig(aspect) {
     const fov = 52 + (63 - 52) * ease;
     if (Math.abs(camera.fov - fov) > 0.1) {
       camera.fov = fov;
+      prevFov = fov;
       camera.updateProjectionMatrix();
     }
   }

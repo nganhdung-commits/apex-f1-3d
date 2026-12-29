@@ -51,15 +51,15 @@ function createSkyDome() {
           float n = vnoise(cuv * 1.4) * 0.6 + vnoise(cuv * 3.1 + vec2(4.2, 1.7)) * 0.4;
           float cloud = smoothstep(0.56, 0.82, n) * smoothstep(0.04, 0.22, dir.y) * (1.0 - smoothstep(0.55, 0.95, dir.y));
           float sunLit = 0.55 + 0.45 * max(dot(dir, uSunDir), 0.0);
-          vec3 dayCloud = mix(vec3(0.95, 0.97, 1.0), vec3(1.0, 0.98, 0.92), sunLit);
+          vec3 dayCloud = mix(vec3(0.84, 0.80, 0.76), vec3(0.96, 0.86, 0.70), sunLit);
           vec3 nightCloud = vec3(0.06, 0.09, 0.16);
           col = mix(col, mix(dayCloud, nightCloud, uNight), cloud * mix(0.46, 0.24, uNight));
         }
         float dayMask = 1.0 - uNight;
         float sunDot = max(dot(dir, uSunDir), 0.0);
-        col += vec3(1.0, 0.88, 0.65) * pow(sunDot, 5.0) * 0.34 * dayMask;
-        col += vec3(1.0, 0.94, 0.78) * pow(sunDot, 28.0) * 0.72 * dayMask;
-        col += vec3(1.0, 0.99, 0.92) * smoothstep(0.9945, 0.9988, sunDot) * 2.2 * dayMask;
+        col += vec3(1.0, 0.82, 0.55) * pow(sunDot, 6.0) * 0.26 * dayMask;
+        col += vec3(1.0, 0.90, 0.70) * pow(sunDot, 36.0) * 0.58 * dayMask;
+        col += vec3(1.0, 0.97, 0.88) * smoothstep(0.9972, 0.9994, sunDot) * 1.5 * dayMask;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -338,28 +338,28 @@ export function createEnvironment(scene, renderer, assets) {
       fillLight.intensity = 0.38;
       renderer.toneMappingExposure = 1.04;
     } else if (isDay) {
-      uniforms.uSunDir.value.set(-0.42, 0.36, -0.83).normalize();
-      uniforms.uLowCol.value.setRGB(0.76, 0.9, 1.0);
-      uniforms.uMidCol.value.setRGB(0.32, 0.66, 0.98);
-      uniforms.uZenCol.value.setRGB(0.09, 0.36, 0.84);
+      uniforms.uSunDir.value.set(-0.35, 0.78, -0.52).normalize();
+      uniforms.uLowCol.value.setRGB(0.82, 0.93, 1.0);
+      uniforms.uMidCol.value.setRGB(0.48, 0.76, 0.98);
+      uniforms.uZenCol.value.setRGB(0.16, 0.46, 0.88);
       uniforms.uNight.value = 0;
-      scene.fog = new THREE.Fog(0xbfe2ff, 1100, 3600);
+      scene.fog = new THREE.FogExp2(0xcbe7fa, 0.00034);
       scene.background = assets.hdriDay ? assets.hdriDay.background : new THREE.Color(0x93c5fd);
       skyMesh.visible = !assets.hdriDay;
       sunLight.color.setHex(0xfffdf5);
-      sunLight.intensity = 3.35;
+      sunLight.intensity = 3.15;
       hemiLight.color.setHex(0xe0f2fe);
       hemiLight.groundColor.setHex(0x465836);
-      hemiLight.intensity = 1.1;
+      hemiLight.intensity = 1.15;
       fillLight.intensity = 0.58;
-      renderer.toneMappingExposure = 1.12;
+      renderer.toneMappingExposure = 1.1;
     } else {
-      uniforms.uSunDir.value.set(-0.56, 0.24, -0.79).normalize();
-      uniforms.uLowCol.value.setRGB(1.0, 0.62, 0.28);
-      uniforms.uMidCol.value.setRGB(0.96, 0.56, 0.36);
-      uniforms.uZenCol.value.setRGB(0.18, 0.34, 0.68);
+      uniforms.uSunDir.value.set(-0.62, 0.28, -0.74).normalize();
+      uniforms.uLowCol.value.setRGB(1.0, 0.78, 0.48);
+      uniforms.uMidCol.value.setRGB(0.78, 0.76, 0.74);
+      uniforms.uZenCol.value.setRGB(0.24, 0.48, 0.78);
       uniforms.uNight.value = 0;
-      scene.fog = new THREE.Fog(0xf2b885, 950, 3400);
+      scene.fog = new THREE.FogExp2(0xe8cfb0, 0.00044);
       scene.background = assets.hdriDay ? assets.hdriDay.background : new THREE.Color(0xe2ceb2);
       skyMesh.visible = !assets.hdriDay;
       sunLight.color.setHex(0xffebb8);

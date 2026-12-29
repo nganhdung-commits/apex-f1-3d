@@ -125,6 +125,13 @@ async function bootstrap() {
         ? `🔗 COPY LINK THÁCH ĐẤU (${formatGhostTime((ghostMgr.getActiveGhost() || saveStore.getTrackGhost(track.id)).lapSec)})`
         : '🔗 COPY LINK THÁCH ĐẤU (CHƯA CÓ PB)';
     }
+    const clearBtn = document.getElementById('btn-tt-clear-pb');
+    if (clearBtn) {
+      const rec = saveStore.getTrackRecord(track.id);
+      const hasPb = !!(rec && Number.isFinite(rec.bestLapSec) && rec.bestLapSec > 0);
+      const hasGhost = !!(ghostMgr.getActiveGhost() || saveStore.getTrackGhost(track.id));
+      clearBtn.style.display = hasPb || hasGhost ? 'block' : 'none';
+    }
   }
 
   function applyActiveGhostToCar(car) {
@@ -865,7 +872,7 @@ async function bootstrap() {
       if (clearPbTimer) clearTimeout(clearPbTimer);
       clearPbTimer = setTimeout(() => {
         clearPbArmed = false;
-        clearPbBtn.textContent = '🗑 Xóa PB';
+        clearPbBtn.textContent = '🗑 XÓA KỶ LỤC PB & GHOST MAP NÀY';
       }, 3000);
       return;
     }
@@ -874,7 +881,7 @@ async function bootstrap() {
       clearPbTimer = null;
     }
     clearPbArmed = false;
-    clearPbBtn.textContent = '🗑 Xóa PB';
+    clearPbBtn.textContent = '🗑 XÓA KỶ LỤC PB & GHOST MAP NÀY';
     saveStore.clearTrackRecordAndGhost(track.id);
     ghostMgr.clearGhost();
     const localCar = raceMgr.getLocalCar();

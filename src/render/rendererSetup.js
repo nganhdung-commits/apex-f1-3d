@@ -42,9 +42,9 @@ export function createRendererAndViewport(canvas, stageEl) {
   let highFpsAccum = 0;
   let lastDynAdjustMs = 0;
 
-  // Dual lightweight rear-view mirror RenderTargets (192x64, rendered alternately at ~20Hz in COCKPIT on Med/High)
-  const mirrorRtL = new THREE.WebGLRenderTarget(192, 64, { depthBuffer: true, stencilBuffer: false });
-  const mirrorRtR = new THREE.WebGLRenderTarget(192, 64, { depthBuffer: true, stencilBuffer: false });
+  // Dual lightweight rear-view mirror RenderTargets (256x64 POT for Safari iOS RepeatWrapping, rendered alternately at ~20Hz in COCKPIT on Med/High)
+  const mirrorRtL = new THREE.WebGLRenderTarget(256, 64, { depthBuffer: true, stencilBuffer: false });
+  const mirrorRtR = new THREE.WebGLRenderTarget(256, 64, { depthBuffer: true, stencilBuffer: false });
   const mirrorCamL = new THREE.PerspectiveCamera(52, 0.118 / 0.032, 0.85, 220);
   const mirrorCamR = new THREE.PerspectiveCamera(52, 0.118 / 0.032, 0.85, 220);
   let mirrorToggle = false;

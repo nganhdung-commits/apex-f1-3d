@@ -305,6 +305,12 @@ async function bootstrap() {
 
   const actions = {
     onTrackChange(id) {
+      const cfg = getTrackConfig(id);
+      if (cfg?.defaultTheme) {
+        settings.theme = cfg.defaultTheme;
+        saveStore.patchSettings({ theme: cfg.defaultTheme });
+        menuUi.syncThemeUi(cfg.defaultTheme);
+      }
       const metaEl = document.getElementById('menu-track-meta');
       if (metaEl) metaEl.textContent = 'Đang chuyển chặng...';
       clearTimeout(pendingTrackTimer);

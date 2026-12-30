@@ -232,7 +232,7 @@ export const HANOI_TRACK = {
 export const RIVIERA_TRACK = {
   id: 'riviera',
   name: 'Riviera GP',
-  shortName: 'Riviera GP',
+  shortName: 'RIVIERA GP (3.2 km)',
   country: 'Monaco',
   type: 'street',
   isStreetCircuit: true,

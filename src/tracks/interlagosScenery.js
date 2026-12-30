@@ -73,6 +73,7 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
     isClearOfTrack,
     isGrandstandBackClear,
     paintGeoVertexColor,
+    sampleTerrainY,
     detailObjects,
     rcObbGs,
   } = helpers;
@@ -339,17 +340,8 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
     ) {
       continue;
     }
-    let bestY = 6;
-    let bestD2 = Infinity;
-    for (let k = 0; k < n; k += 12) {
-      const pt = track.points[k];
-      const d2 = (tx - pt.x) ** 2 + (tz - pt.z) ** 2;
-      if (d2 < bestD2) {
-        bestD2 = d2;
-        bestY = pt.y;
-      }
-    }
-    palms.push({ tx, tz, y: bestY, sc: 0.85 + (i % 4) * 0.16 });
+    const baseY = sampleTerrainY ? sampleTerrainY(tx, tz) - 0.25 : 6;
+    palms.push({ tx, tz, y: baseY, sc: 0.85 + (i % 4) * 0.16 });
     placedBounds.trees.push({ x: tx, z: tz, radius: rad });
   }
   if (palms.length > 0) {
@@ -409,7 +401,8 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
     if (obbOverlapsTrack(obb, track, 110)) continue;
     if (!isObbClearOfList(obb, placedBounds.grandstands, 12)) continue;
     if (!isObbClearOfList(obb, placedBounds.buildings, 5.0)) continue;
-    spBldgs.push({ bx, bz, bw, bd, bh, obb });
+    const baseY = sampleTerrainY ? sampleTerrainY(bx, bz) - 2.0 : 16;
+    spBldgs.push({ bx, bz, y: baseY, bw, bd, bh, obb });
     placedBounds.buildings.push(obb);
   }
   if (spBldgs.length > 0) {
@@ -428,7 +421,7 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
     capInst.frustumCulled = false;
     const spPalette = [0xd6c7b2, 0xc9b59c, 0xb5654d, 0xe0d5c1];
     spBldgs.forEach((b, i) => {
-      dummy.position.set(b.bx, 16 + b.bh * 0.5, b.bz);
+      dummy.position.set(b.bx, b.y + b.bh * 0.5, b.bz);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(b.bw, b.bh, b.bd);
       dummy.updateMatrix();
@@ -436,7 +429,7 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
       tmpCol.setHex(spPalette[i % spPalette.length]);
       bInst.setColorAt(i, tmpCol);
 
-      dummy.position.set(b.bx, 17.4 + b.bh, b.bz);
+      dummy.position.set(b.bx, b.y + b.bh + 1.4, b.bz);
       dummy.scale.set(b.bw * 0.42, 1, b.bd * 0.42);
       dummy.updateMatrix();
       capInst.setMatrixAt(i, dummy.matrix);

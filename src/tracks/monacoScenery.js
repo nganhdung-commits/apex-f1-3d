@@ -5,9 +5,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 const PORT_HERCULE_POLY = [
   [138, 128],
   [468, 128],
-  [458, 245],
-  [390, 365],
-  [275, 420],
+  [449, 242],
+  [381, 356],
+  [275, 411],
   [195, 468],
   [138, 468],
 ];
@@ -148,6 +148,7 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     isClearOfTrack,
     paintGeoVertexColor,
     createSignTexture,
+    sampleTerrainY,
     detailObjects,
     tunnelLights,
     rcObbGs,
@@ -162,6 +163,7 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
   const pos = new THREE.Vector3();
   const scl = new THREE.Vector3(1, 1, 1);
   const yAxis = new THREE.Vector3(0, 1, 0);
+  const staticSolidParts = [];
 
   // 1. Mediterranean Sea & Port Hercule Basin (y = -2.2m) + white limestone quay wall
   let seaGeo;
@@ -188,7 +190,6 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
   // White limestone quay wall bordering Port Hercule edges
   const quayEdge = isRiviera ? PORT_HERCULE_POLY : MONACO11_QUAY_EDGE;
   const quayEdgeCount = isRiviera ? quayEdge.length : quayEdge.length - 1;
-  const quayParts = [];
   for (let i = 0; i < quayEdgeCount; i++) {
     const a = quayEdge[i];
     const b = quayEdge[(i + 1) % quayEdge.length];
@@ -203,18 +204,8 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     pos.set(mx, -1.05, mz);
     mat4.compose(pos, quat, scl);
     seg.applyMatrix4(mat4);
-    quayParts.push(paintGeoVertexColor(seg, 0xe5e1d8, tmpCol));
+    staticSolidParts.push(paintGeoVertexColor(seg, 0xe5e1d8, tmpCol));
     seg.dispose();
-  }
-  if (quayParts.length > 0) {
-    const quayGeo = mergeGeometries(quayParts, false);
-    quayParts.forEach((g) => g.dispose());
-    group.add(
-      new THREE.Mesh(
-        quayGeo,
-        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.04 })
-      )
-    );
   }
 
   // 2. Superyachts moored inside Port Hercule (2 InstancedMesh draw calls)
@@ -274,42 +265,34 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     hullParts.push(paintGeoVertexColor(arch, 0xe2e8f0, tmpCol));
     arch.dispose();
 
+    const win1 = new THREE.BoxGeometry(6.0, 0.95, 11.4);
+    win1.translate(0, 3.05, 0.9);
+    hullParts.push(paintGeoVertexColor(win1, 0x0f172a, tmpCol));
+    win1.dispose();
+    const win2 = new THREE.BoxGeometry(4.6, 0.82, 6.8);
+    win2.translate(0, 4.82, 1.3);
+    hullParts.push(paintGeoVertexColor(win2, 0x0f172a, tmpCol));
+    win2.dispose();
+
     const yachtHullGeo = mergeGeometries(hullParts, false);
     hullParts.forEach((g) => g.dispose());
 
-    const winParts = [];
-    const win1 = new THREE.BoxGeometry(6.0, 0.95, 11.4);
-    win1.translate(0, 3.05, 0.9);
-    const win2 = new THREE.BoxGeometry(4.6, 0.82, 6.8);
-    win2.translate(0, 4.82, 1.3);
-    winParts.push(win1, win2);
-    const yachtWinGeo = mergeGeometries(winParts, false);
-    winParts.forEach((g) => g.dispose());
-
     const hullInst = new THREE.InstancedMesh(
       yachtHullGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.14 }),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.30, metalness: 0.22 }),
       yachts.length
     );
     hullInst.frustumCulled = false;
-    const winInst = new THREE.InstancedMesh(
-      yachtWinGeo,
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.12, metalness: 0.85 }),
-      yachts.length
-    );
-    winInst.frustumCulled = false;
     yachts.forEach((yt, idx) => {
       dummy.position.set(yt.x, -2.0, yt.z);
       dummy.rotation.set(0, yt.yaw, 0);
       dummy.scale.setScalar(yt.sc);
       dummy.updateMatrix();
       hullInst.setMatrixAt(idx, dummy.matrix);
-      winInst.setMatrixAt(idx, dummy.matrix);
     });
     hullInst.instanceMatrix.needsUpdate = true;
-    winInst.instanceMatrix.needsUpdate = true;
-    group.add(hullInst, winInst);
-    detailObjects.push(hullInst, winInst);
+    group.add(hullInst);
+    detailObjects.push(hullInst);
   }
 
   // 3. Real Fairmont Tunnel (reads track.tunnels[0]: 0.488..0.556 on Monaco 1:1, 0.595..0.699 on Riviera)
@@ -434,14 +417,7 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
   }
 
   if (tunParts.length > 0) {
-    const tunGeo = mergeGeometries(tunParts, false);
-    tunParts.forEach((g) => g.dispose());
-    group.add(
-      new THREE.Mesh(
-        tunGeo,
-        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.08, side: THREE.DoubleSide })
-      )
-    );
+    for (const g of tunParts) staticSolidParts.push(g);
   }
   if (portalParts.length > 0) {
     const portalGeo = mergeGeometries(portalParts, false);
@@ -489,14 +465,15 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
         if (rcObbGs && helpers.obbIntersectsObb(obb, rcObbGs, 4.0)) continue;
         if (!isObbClearOfList(obb, placedBounds.grandstands, 4.0)) continue;
         if (!isObbClearOfList(obb, placedBounds.landmarks, 3.0)) continue;
-        return { x: lx, y: p.y, z: lz, yaw, side, obb };
+        const ly = sampleTerrainY ? sampleTerrainY(lx, lz) - 2.0 : p.y;
+        return { x: lx, y: ly, z: lz, yaw, side, obb };
       }
     }
     return null;
   }
 
-  // (a) Casino de Monte-Carlo (s=0.252 on 1:1 Monaco, s=0.316 on Riviera)
-  const casino = tryPlaceLandmark(isRiviera ? 0.316 : 0.252, -1, 22, 26, 26, 6, 6);
+  // (a) Casino de Monte-Carlo (s=0.228 on 1:1 Monaco, s=0.316 on Riviera)
+  const casino = tryPlaceLandmark(isRiviera ? 0.316 : 0.228, -1, 22, 26, 26, 6, 6);
   if (casino) {
     placedBounds.landmarks.push(casino.obb);
     pos.set(casino.x, casino.y, casino.z);
@@ -542,8 +519,8 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     plaza.dispose();
   }
 
-  // (b) Fairmont (Grand Hotel) Hairpin (s=0.333 on 1:1 Monaco, s=0.465 on Riviera)
-  const fairmont = tryPlaceLandmark(isRiviera ? 0.465 : 0.333, -1, 14, 28, 18, 6, 5);
+  // (b) Fairmont (Grand Hotel) Hairpin (s=0.384 on 1:1 Monaco, s=0.465 on Riviera)
+  const fairmont = tryPlaceLandmark(isRiviera ? 0.465 : 0.384, -1, 14, 28, 18, 6, 5);
   if (fairmont) {
     placedBounds.landmarks.push(fairmont.obb);
     pos.set(fairmont.x, fairmont.y, fairmont.z);
@@ -639,12 +616,15 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
   }
 
   if (landmarkParts.length > 0) {
-    const lmGeo = mergeGeometries(landmarkParts, false);
-    landmarkParts.forEach((g) => g.dispose());
+    for (const g of landmarkParts) staticSolidParts.push(g);
+  }
+  if (staticSolidParts.length > 0) {
+    const mergedSolidGeo = mergeGeometries(staticSolidParts, false);
+    staticSolidParts.forEach((g) => g.dispose());
     group.add(
       new THREE.Mesh(
-        lmGeo,
-        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.08 })
+        mergedSolidGeo,
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.06, side: THREE.DoubleSide })
       )
     );
   }
@@ -662,7 +642,7 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
       const yaw = Math.atan2(t.x, t.z);
       const bw = 13 + (i % 4) * 3.2;
       const bd = 14 + ((i * 3) % 4) * 3.4;
-      const bh = 12 + (i % 5) * 4.5 + (s > 0.14 && s < 0.5 ? 8 : 0);
+      const bh = 12 + (i % 5) * 4.5 + (s > 0.14 && s < 0.5 ? 8 : 0) + 2.5;
       const prefSide = s > 0.14 && s < 0.52 ? -1 : i % 2 === 0 ? -1 : 1;
       let placed = null;
 
@@ -681,9 +661,8 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
           if (!isObbClearOfList(obb, placedBounds.grandstands, 4.0)) continue;
           if (!isObbClearOfList(obb, placedBounds.landmarks, 3.0)) continue;
           if (!isObbClearOfList(obb, placedBounds.buildings, 2.5)) continue;
-          const hillLift =
-            (bz < -420 || (bx < -35 && bz < 170)) ? Math.min(20, Math.max(0, (-35 - bx) * 0.08 + (-420 - bz) * 0.05)) : 0;
-          placed = { bx, bz, y: p.y + hillLift * 0.5, bw, bh, bd, yaw, obb };
+          const baseY = sampleTerrainY ? sampleTerrainY(bx, bz) - 2.5 : p.y - 2.5;
+          placed = { bx, bz, y: baseY, bw, bh, bd, yaw, obb };
           break;
         }
         if (placed) break;
@@ -696,20 +675,6 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
   } else {
     // 1:1 FIA Monaco: ~44 terraced townhouses along North hillside (Z < -195, X: -80..950)
     // + ~16 townhouses along Le Rocher West cliff (X < -75, Z: 40..380)
-    const sampleNearestY = (x, z) => {
-      let bestD2 = Infinity;
-      let ny = 0;
-      for (let k = 0; k < n; k += 8) {
-        const pt = track.points[k];
-        const d2 = (x - pt.x) ** 2 + (z - pt.z) ** 2;
-        if (d2 < bestD2) {
-          bestD2 = d2;
-          ny = pt.y;
-        }
-      }
-      return ny;
-    };
-
     for (let i = 0; i < 120 && rivBldgs.length < 44; i++) {
       const h1 = Math.sin(i * 19.31) * 43758.5453;
       const h2 = Math.sin(i * 73.17 + 0.9) * 24634.6345;
@@ -720,7 +685,7 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
       if (isMonacoWaterPoint(bx, bz, false)) continue;
       const bw = 14 + (i % 4) * 3.5;
       const bd = 14 + ((i * 3) % 4) * 3.2;
-      const bh = 14 + (i % 5) * 4.5;
+      const bh = 14 + (i % 5) * 4.5 + 2.5;
       const yaw = ((i % 7) - 3) * 0.08;
       const obb = makeObb(bx, bz, bw * 0.5, bd * 0.5, yaw);
       if (obbOverlapsTrack(obb, track, 6.0)) continue;
@@ -729,7 +694,7 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
       if (!isObbClearOfList(obb, placedBounds.grandstands, 4.0)) continue;
       if (!isObbClearOfList(obb, placedBounds.landmarks, 3.0)) continue;
       if (!isObbClearOfList(obb, placedBounds.buildings, 2.5)) continue;
-      const baseY = sampleNearestY(bx, bz) + 2 + v * 26;
+      const baseY = sampleTerrainY ? sampleTerrainY(bx, bz) - 2.5 : 0;
       rivBldgs.push({ bx, bz, y: baseY, bw, bh, bd, yaw, obb });
       placedBounds.buildings.push(obb);
     }
@@ -744,7 +709,7 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
       if (isMonacoWaterPoint(bx, bz, false)) continue;
       const bw = 13 + (i % 4) * 3.0;
       const bd = 14 + ((i * 2) % 4) * 3.0;
-      const bh = 13 + (i % 5) * 4.0;
+      const bh = 13 + (i % 5) * 4.0 + 2.5;
       const yaw = ((i % 5) - 2) * 0.1;
       const obb = makeObb(bx, bz, bw * 0.5, bd * 0.5, yaw);
       if (obbOverlapsTrack(obb, track, 6.0)) continue;
@@ -753,7 +718,7 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
       if (!isObbClearOfList(obb, placedBounds.grandstands, 4.0)) continue;
       if (!isObbClearOfList(obb, placedBounds.landmarks, 3.0)) continue;
       if (!isObbClearOfList(obb, placedBounds.buildings, 2.5)) continue;
-      const baseY = sampleNearestY(bx, bz) + 2 + u * 20;
+      const baseY = sampleTerrainY ? sampleTerrainY(bx, bz) - 2.5 : 0;
       rivBldgs.push({ bx, bz, y: baseY, bw, bh, bd, yaw, obb });
       placedBounds.buildings.push(obb);
     }
@@ -773,7 +738,7 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     const palette = [0xf3e5ab, 0xe6c280, 0xe8b4a0, 0xefe5d8];
 
     rivBldgs.forEach((b, i) => {
-      dummy.position.set(b.bx, b.y + b.bh * 0.5 - 1.0, b.bz);
+      dummy.position.set(b.bx, b.y + b.bh * 0.5, b.bz);
       dummy.rotation.set(0, b.yaw, 0);
       dummy.scale.set(b.bw, b.bh, b.bd);
       dummy.updateMatrix();
@@ -782,7 +747,7 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
       bInst.setColorAt(i, tmpCol);
 
       const roofH = Math.min(4.8, b.bw * 0.24);
-      dummy.position.set(b.bx, b.y + b.bh - 1.0 + roofH * 0.5, b.bz);
+      dummy.position.set(b.bx, b.y + b.bh + roofH * 0.5, b.bz);
       dummy.scale.set(b.bw * 1.06, roofH, b.bd * 1.06);
       dummy.updateMatrix();
       rInst.setMatrixAt(i, dummy.matrix);
@@ -815,50 +780,44 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
       (!placedBounds.garage || !helpers.obbIntersectsObb(tObb, placedBounds.garage, 2.0)) &&
       (!rcObbGs || !helpers.obbIntersectsObb(tObb, rcObbGs, 2.0))
     ) {
-      palms.push({ tx, tz, y: p.y, sc: 0.8 + (i % 4) * 0.14 });
+      const palmY = sampleTerrainY ? sampleTerrainY(tx, tz) - 0.25 : p.y;
+      palms.push({ tx, tz, y: palmY, sc: 0.8 + (i % 4) * 0.14 });
       placedBounds.trees.push({ x: tx, z: tz, radius: 2.5 });
     }
   }
   if (palms.length > 0) {
     const trunkGeo = new THREE.CylinderGeometry(0.18, 0.34, 6.4, 5);
-    const frondParts = [];
+    trunkGeo.translate(0, 3.2, 0);
+    const frondParts = [paintGeoVertexColor(trunkGeo, 0x6b533b, tmpCol)];
+    trunkGeo.dispose();
     for (let f = 0; f < 6; f++) {
       const ang = (f / 6) * Math.PI * 2;
       const blade = new THREE.BoxGeometry(0.65, 0.12, 3.1);
       blade.translate(0, 0, 1.45);
       blade.rotateX(0.32);
       blade.rotateY(ang);
-      frondParts.push(blade);
+      blade.translate(0, 6.4, 0);
+      frondParts.push(paintGeoVertexColor(blade, 0x3b7a3d, tmpCol));
+      blade.dispose();
     }
-    const frondGeo = mergeGeometries(frondParts, false);
+    const palmGeo = mergeGeometries(frondParts, false);
     frondParts.forEach((g) => g.dispose());
 
-    const trunkInst = new THREE.InstancedMesh(
-      trunkGeo,
-      new THREE.MeshStandardMaterial({ color: 0x6b533b, roughness: 0.92 }),
+    const palmInst = new THREE.InstancedMesh(
+      palmGeo,
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide }),
       palms.length
     );
-    trunkInst.frustumCulled = false;
-    const frondInst = new THREE.InstancedMesh(
-      frondGeo,
-      new THREE.MeshStandardMaterial({ color: 0x3b7a3d, roughness: 0.85, side: THREE.DoubleSide }),
-      palms.length
-    );
-    frondInst.frustumCulled = false;
+    palmInst.frustumCulled = false;
     palms.forEach((pm, i) => {
-      dummy.position.set(pm.tx, pm.y + 3.2 * pm.sc, pm.tz);
+      dummy.position.set(pm.tx, pm.y, pm.tz);
       dummy.rotation.set(0, i * 1.1, 0);
       dummy.scale.setScalar(pm.sc);
       dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(pm.tx, pm.y + 6.4 * pm.sc, pm.tz);
-      dummy.updateMatrix();
-      frondInst.setMatrixAt(i, dummy.matrix);
+      palmInst.setMatrixAt(i, dummy.matrix);
     });
-    trunkInst.instanceMatrix.needsUpdate = true;
-    frondInst.instanceMatrix.needsUpdate = true;
-    group.add(trunkInst, frondInst);
-    detailObjects.push(trunkInst, frondInst);
+    palmInst.instanceMatrix.needsUpdate = true;
+    group.add(palmInst);
+    detailObjects.push(palmInst);
   }
 }

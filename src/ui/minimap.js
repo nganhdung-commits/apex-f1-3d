@@ -82,6 +82,8 @@ export function createMinimap(initialTrack) {
     const startPt = track.points[0];
     offCtx.fillStyle = '#ffffff';
     offCtx.fillRect(toX(startPt.x) - 2.5, toY(startPt.z) - 2.5, 5, 5);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(offscreen, 0, 0);
   }
 
   rebuild(initialTrack);

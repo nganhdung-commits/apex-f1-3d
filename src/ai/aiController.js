@@ -71,6 +71,18 @@ function computeMaxAheadCurvature(pitPoints, idx, windowCount = 8) {
   return maxCurv;
 }
 
+function computeMaxTrackCurvature(track, idx, windowCount = 12) {
+  const curv = track.curvatures;
+  const n = track.samples;
+  if (!curv || !n) return 0;
+  let maxCurv = 0;
+  for (let k = 0; k <= windowCount; k++) {
+    const c = Math.abs(curv[(idx + k) % n]);
+    if (c > maxCurv) maxCurv = c;
+  }
+  return maxCurv;
+}
+
 export function stepAiDriver(car, dt, track, cars, raceState, settings) {
   if (raceState.phase === 'countdown') {
     car.inThrottle = 0;
@@ -180,8 +192,11 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
   const hasPitSpline = !!(track.pitPoints && track.pitPoints.length > 4);
   const distToPitStart = normDiff(track.pitRange.startS, car.sNorm) * track.totalLength;
   const distPastPitStart = normDiff(car.sNorm, track.pitRange.startS) * track.totalLength;
-  const inMainPitEntry = !track.hasCustomPitSpline && track.isInPitRange(car.sNorm) && distPastPitStart <= 76;
-  const followPitSpline = hasPitSpline && (car.inPitLane || (wantPit && (track.isInPitEntryGate(car.sNorm) || inMainPitEntry || distToPitStart < 55)));
+  const inMainPitEntry =
+    !track.hasCustomPitSpline && track.isInPitRange(car.sNorm) && !track.isPitDividerActive(car.sNorm) && distPastPitStart <= 76;
+  const pitLookAheadM = !track.hasCustomPitSpline && track.type === 'street' ? 6 : 55;
+  const followPitSpline =
+    hasPitSpline && (car.inPitLane || (wantPit && (track.isInPitEntryGate(car.sNorm) || inMainPitEntry || distToPitStart < pitLookAheadM)));
 
   let angleErr = 0;
   let targetSpd = 60;
@@ -218,6 +233,7 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
     if (Math.abs(angleErr) > 0.22) targetSpd *= 0.72;
     if (Math.abs(angleErr) > 0.35) targetSpd = Math.min(targetSpd, 12);
   } else {
+    const maxAheadCurv = computeMaxTrackCurvature(track, idx, Math.max(8, metersToSamples(65, track)));
     const lookM = Math.max(12, Math.min(62, 12 + speed * 0.58));
     const lookSamples = metersToSamples(lookM, track);
     const targetIdx = (idx + lookSamples) % n;
@@ -226,10 +242,11 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
     const targetS = targetIdx / n;
     const targetHw = track.getTrackHalfWidth(targetS);
     const curHw = track.getTrackHalfWidth(car.sNorm);
-    const maxOffset = Math.max(1.5, targetHw - 2.95);
+    const isTightStreet = track.type === 'street' && maxAheadCurv > 0.015;
+    const maxOffset = Math.max(1.2, targetHw - (isTightStreet ? 3.25 : 2.95));
 
-    const baseOptLat = track.optOffsets[targetIdx] * 0.85 + car.aiLaneBias * 0.22;
-    const maxAheadCurv = computeMaxAheadCurvature(track.points, idx, Math.max(8, metersToSamples(85, track)));
+    const optScale = isTightStreet ? 0.28 : 0.85;
+    const baseOptLat = track.optOffsets[targetIdx] * optScale + car.aiLaneBias * (isTightStreet ? 0.1 : 0.22);
     const totalLen = track.totalLength || 4500;
 
     // Find single nearest car ahead and single nearest car behind
@@ -343,10 +360,10 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
     }
     desiredLat = Math.max(-maxOffset, Math.min(maxOffset, baseOptLat + car.aiAvoid));
 
-    if (wantPit && distToPitStart < 140) {
-      const blend = 1 - distToPitStart / 140;
+    if (wantPit && !followPitSpline && distToPitStart < 120) {
+      const blend = 1 - distToPitStart / 120;
       const pitSide = track.pitSide ?? -1;
-      const pitSideLat = pitSide * (targetHw - 2.6);
+      const pitSideLat = pitSide * Math.max(1.2, curHw - 1.8);
       desiredLat = desiredLat + (pitSideLat - desiredLat) * blend;
       desiredLat = Math.max(-maxOffset, Math.min(maxOffset, desiredLat));
     }
@@ -387,12 +404,14 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
     const diff = settings.aiDifficulty || 'pro';
     const diffMult = diff === 'rookie' ? 0.82 : diff === 'ace' ? 0.95 : diff === 'legend' ? 1.0 : 0.89;
     const lowGripHairpinCap =
-      track.type === 'street' && vAllowMin < 38
-        ? Math.min(diffMult, 0.83)
-        : vAllowMin < 34
-          ? Math.min(diffMult, 0.89)
-          : diffMult;
-    const cornerSafeMult = diff === 'ace' || diff === 'legend' ? lowGripHairpinCap : Math.min(diffMult, 0.89);
+      track.type === 'street' && vAllowMin < 26
+        ? Math.min(diffMult, 0.76)
+        : track.type === 'street' && vAllowMin < 38
+          ? Math.min(diffMult, 0.83)
+          : vAllowMin < 34
+            ? Math.min(diffMult, 0.89)
+            : diffMult;
+    const cornerSafeMult = diff === 'ace' || diff === 'legend' ? lowGripHairpinCap : Math.min(lowGripHairpinCap, 0.89);
     const finalMult = car.controllerType === 'local' && settings.autoTestBot ? 0.86 : cornerSafeMult;
     targetSpd = vAllowMin * Math.min(1.02, car.skill) * paceFac * finalMult * edgeSlow;
 
@@ -405,6 +424,15 @@ export function stepAiDriver(car, dt, track, cars, raceState, settings) {
       targetSpd = Math.min(targetSpd, Math.sqrt(18 * 18 + 2 * 12 * Math.max(0, distToPitStart)));
     }
     if (Math.abs(angleErr) > 0.24) targetSpd *= 0.82;
+    if (
+      nearestAhead &&
+      minAheadM < (track.type === 'street' && maxAheadCurv > 0.008 ? 16 : 11) &&
+      Math.abs(nearestAhead.lateral - car.lateral) < 2.7 &&
+      (car.aiState !== 'OVERTAKE' || (track.type === 'street' && maxAheadCurv > 0.006))
+    ) {
+      const followFac = minAheadM < 8 ? 0.72 : minAheadM < 12 ? 0.88 : 0.94;
+      targetSpd = Math.min(targetSpd, Math.max(4, (nearestAhead.speed || 0) * followFac));
+    }
     if (raceState.vscActive) targetSpd = Math.min(targetSpd, 48);
   }
 

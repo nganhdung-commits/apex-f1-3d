@@ -848,7 +848,13 @@ export function buildScenery(scene, track, assets, env) {
   const colPeak = new THREE.Color(isMonacoStyle ? 0x5c6b4b : 0x757168);
   const colWaterBed = new THREE.Color(isMonacoStyle ? 0x1e3a4c : 0x1c353d);
   const tmpCol = new THREE.Color();
-  const step = Math.max(2, Math.floor(n / 300));
+  const step = Math.max(1, Math.floor(n / 600));
+  const pitPts = track.pitPoints || [];
+  const pitStep = pitPts.length > 0 ? Math.max(1, Math.floor(pitPts.length / 200)) : 1;
+  const cellSize = terrainSize / terrainSegs;
+  const clampRadius = Math.max(46, cellSize * 1.45);
+  const clampR2 = clampRadius * clampRadius;
+  const terrainHeights = new Float32Array(posAttr.count);
 
   for (let i = 0; i < posAttr.count; i++) {
     const vx = posAttr.getX(i) + centerX;
@@ -858,6 +864,7 @@ export function buildScenery(scene, track, assets, env) {
 
     let bestD2 = Infinity;
     let nearestY = 0;
+    let minNearbyY = Infinity;
     for (let k = 0; k < n; k += step) {
       const p = track.points[k];
       const dx = vx - p.x;
@@ -866,6 +873,18 @@ export function buildScenery(scene, track, assets, env) {
       if (d2 < bestD2) {
         bestD2 = d2;
         nearestY = p.y;
+      }
+      if (d2 < clampR2 && p.y < minNearbyY) {
+        minNearbyY = p.y;
+      }
+    }
+    for (let k = 0; k < pitPts.length; k += pitStep) {
+      const p = pitPts[k];
+      const dx = vx - p.x;
+      const dz = vz - p.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < clampR2 && p.y < minNearbyY) {
+        minNearbyY = p.y;
       }
     }
     const dist = Math.sqrt(bestD2);
@@ -939,14 +958,43 @@ export function buildScenery(scene, track, assets, env) {
       }
     }
 
-    if (dist < 32) {
-      vy = Math.min(vy, nearestY - 0.65);
+    if (minNearbyY < Infinity) {
+      vy = Math.min(vy, minNearbyY - 0.9);
     }
 
+    terrainHeights[i] = vy;
     posAttr.setY(i, vy);
     vColors[i * 3] = tmpCol.r;
     vColors[i * 3 + 1] = tmpCol.g;
     vColors[i * 3 + 2] = tmpCol.b;
+  }
+
+  const terrainStride = terrainSegs + 1;
+  const terrainMinX = centerX - terrainSize * 0.5;
+  const terrainMinZ = centerZ - terrainSize * 0.5;
+  function sampleTerrainY(x, z) {
+    const gx = Math.max(0, Math.min(terrainSegs, (x - terrainMinX) / cellSize));
+    const gz = Math.max(0, Math.min(terrainSegs, (z - terrainMinZ) / cellSize));
+    const x0 = Math.floor(gx);
+    const z0 = Math.floor(gz);
+    const x1 = Math.min(terrainSegs, x0 + 1);
+    const z1 = Math.min(terrainSegs, z0 + 1);
+    const fx = gx - x0;
+    const fz = gz - z0;
+    const h00 = terrainHeights[z0 * terrainStride + x0];
+    const h10 = terrainHeights[z0 * terrainStride + x1];
+    const h01 = terrainHeights[z1 * terrainStride + x0];
+    const h11 = terrainHeights[z1 * terrainStride + x1];
+    const hx0 = h00 + (h10 - h00) * fx;
+    const hx1 = h01 + (h11 - h01) * fx;
+    return hx0 + (hx1 - hx0) * fz;
+  }
+
+  function isGarageOpening(sNorm) {
+    if (hasCustomPit || !track.pitRange) return false;
+    const boxS = track.pitRange.boxS;
+    const d = Math.min(Math.abs(sNorm - boxS), 1 - Math.abs(sNorm - boxS)) * track.totalLength;
+    return d <= 40.5;
   }
 
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(vColors, 3));
@@ -958,7 +1006,7 @@ export function buildScenery(scene, track, assets, env) {
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
 
-  // Track barriers
+  // Track barriers (merged into 1 wall draw call + 1 stripe draw call + retaining skirt for hilly tracks)
   const wallThick = 0.55;
   const wallHeight = 1.2;
   const wallMat = new THREE.MeshStandardMaterial({
@@ -976,58 +1024,89 @@ export function buildScenery(scene, track, assets, env) {
       })
     : null;
 
-  if (hasCustomPit) {
-    const runs = splitMaskedRuns(n, (i) => track.isLeftWallCutAtIndex(i));
-    if (runs) {
-      for (const run of runs) {
-        const pts = run.map((idx) => track.leftWallPts[idx]);
-        const strip = computeBarrierStrip(pts, -1, wallThick, false, true, 0);
-        const geo = extrudeBarrier(strip, 0, wallHeight, false);
-        if (geo) group.add(new THREE.Mesh(geo, wallMat));
-        if (isStreet && stripeMat) {
-          const sStrip = computeBarrierStrip(pts, -1, wallThick + 0.04, false, true, -0.02);
-          const sGeo = extrudeBarrier(sStrip, wallHeight, 0.22, false, 0.12);
-          if (sGeo) group.add(new THREE.Mesh(sGeo, stripeMat));
-        }
-      }
+  const wallParts = [];
+  const stripeParts = [];
+  const pushBarrierRun = (pts, sideSign, thick, closed, tapered, inset, yOff, h, addStripe) => {
+    const strip = computeBarrierStrip(pts, sideSign, thick, closed, tapered, inset);
+    const geo = extrudeBarrier(strip, yOff, h, closed);
+    if (geo) wallParts.push(geo);
+    if (addStripe && isStreet && stripeMat) {
+      const sStrip = computeBarrierStrip(pts, sideSign, thick + 0.04, closed, tapered, inset - 0.02);
+      const sGeo = extrudeBarrier(sStrip, h, 0.22, closed, 0.12);
+      if (sGeo) stripeParts.push(sGeo);
+    }
+    return strip;
+  };
+
+  const leftMaskFn = (i) =>
+    hasCustomPit ? track.isLeftWallCutAtIndex(i) : pitSide < 0 && isGarageOpening(i / n);
+  const rightMaskFn = (i) => !hasCustomPit && pitSide > 0 && isGarageOpening(i / n);
+
+  const leftRuns = splitMaskedRuns(n, leftMaskFn);
+  if (leftRuns) {
+    for (const run of leftRuns) {
+      pushBarrierRun(run.map((idx) => track.leftWallPts[idx]), -1, wallThick, false, true, 0, 0, wallHeight, true);
     }
   } else {
-    const strip = computeBarrierStrip(track.leftWallPts, -1, wallThick, true, false, 0);
-    const geo = extrudeBarrier(strip, 0, wallHeight, true);
-    if (geo) group.add(new THREE.Mesh(geo, wallMat));
-    if (isStreet && stripeMat) {
-      const sStrip = computeBarrierStrip(track.leftWallPts, -1, wallThick + 0.04, true, false, -0.02);
-      const sGeo = extrudeBarrier(sStrip, wallHeight, 0.22, true, 0.12);
-      if (sGeo) group.add(new THREE.Mesh(sGeo, stripeMat));
-    }
+    pushBarrierRun(track.leftWallPts, -1, wallThick, true, false, 0, 0, wallHeight, true);
   }
 
-  const rStrip = computeBarrierStrip(track.rightWallPts, 1, wallThick, true, false, 0);
-  const rGeo = extrudeBarrier(rStrip, 0, wallHeight, true);
-  if (rGeo) group.add(new THREE.Mesh(rGeo, wallMat));
-  if (isStreet && stripeMat) {
-    const rsStrip = computeBarrierStrip(track.rightWallPts, 1, wallThick + 0.04, true, false, -0.02);
-    const rsGeo = extrudeBarrier(rsStrip, wallHeight, 0.22, true, 0.12);
-    if (rsGeo) group.add(new THREE.Mesh(rsGeo, stripeMat));
+  const rightRuns = splitMaskedRuns(n, rightMaskFn);
+  if (rightRuns) {
+    for (const run of rightRuns) {
+      pushBarrierRun(run.map((idx) => track.rightWallPts[idx]), 1, wallThick, false, true, 0, 0, wallHeight, true);
+    }
+  } else {
+    pushBarrierRun(track.rightWallPts, 1, wallThick, true, false, 0, 0, wallHeight, true);
+  }
+
+  if (isMonacoStyle || isInterlagos) {
+    const skirtPos = [];
+    const skirtUv = [];
+    const pushSkirtSide = (pts, sideSign, maskFn) => {
+      const strip = computeBarrierStrip(pts, sideSign, wallThick, true, false, 0);
+      for (let i = 0; i < n; i++) {
+        const nextIdx = (i + 1) % n;
+        if (maskFn(i) || maskFn(nextIdx)) continue;
+        const a = strip[i];
+        const b = strip[nextIdx];
+        const dropA = a.y - sampleTerrainY(a.ox, a.oz);
+        const dropB = b.y - sampleTerrainY(b.ox, b.oz);
+        if (Math.max(dropA, dropB) <= 0.6) continue;
+        const ay0 = a.y - 7.5;
+        const ay1 = a.y + 0.05;
+        const by0 = b.y - 7.5;
+        const by1 = b.y + 0.05;
+        skirtPos.push(
+          a.ox, ay0, a.oz,
+          a.ox, ay1, a.oz,
+          b.ox, by1, b.oz,
+          a.ox, ay0, a.oz,
+          b.ox, by1, b.oz,
+          b.ox, by0, b.oz
+        );
+        skirtUv.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
+      }
+    };
+    pushSkirtSide(track.leftWallPts, -1, leftMaskFn);
+    pushSkirtSide(track.rightWallPts, 1, rightMaskFn);
+    if (skirtPos.length > 0) {
+      const skirtGeo = new THREE.BufferGeometry();
+      skirtGeo.setAttribute('position', new THREE.Float32BufferAttribute(skirtPos, 3));
+      skirtGeo.setAttribute('uv', new THREE.Float32BufferAttribute(skirtUv, 2));
+      skirtGeo.computeVertexNormals();
+      wallParts.push(skirtGeo);
+    }
   }
 
   if (hasCustomPit && track.pitPoints && track.pitPoints.length > 6) {
     const outerPts = track.pitOuterStitchedPts || [];
     if (outerPts.length >= 2) {
-      const strip = computeBarrierStrip(outerPts, -1, wallThick, false, false, 0);
-      const geo = extrudeBarrier(strip, 0, wallHeight, false);
-      if (geo) group.add(new THREE.Mesh(geo, wallMat));
-      if (isStreet && stripeMat) {
-        const sStrip = computeBarrierStrip(outerPts, -1, wallThick + 0.04, false, false, -0.02);
-        const sGeo = extrudeBarrier(sStrip, wallHeight, 0.22, false, 0.12);
-        if (sGeo) group.add(new THREE.Mesh(sGeo, stripeMat));
-      }
+      pushBarrierRun(outerPts, -1, wallThick, false, false, 0, 0, wallHeight, true);
     }
     const divPts = track.pitInnerDividerPts || [];
     if (divPts.length >= 2) {
-      const dStrip = computeBarrierStrip(divPts, 1, 0.45, false, true, 0);
-      const dGeo = extrudeBarrier(dStrip, 0, 0.98, false);
-      if (dGeo) group.add(new THREE.Mesh(dGeo, wallMat));
+      pushBarrierRun(divPts, 1, 0.45, false, true, 0, 0, 0.98, false);
     }
   } else {
     const startIdx = Math.floor(track.pitRange.startS * n) % n;
@@ -1045,10 +1124,19 @@ export function buildScenery(scene, track, assets, env) {
       }
     }
     if (divPts.length >= 2) {
-      const dStrip = computeBarrierStrip(divPts, pitSide, 0.52, false, true, -0.26);
-      const dGeo = extrudeBarrier(dStrip, 0, 0.96, false);
-      if (dGeo) group.add(new THREE.Mesh(dGeo, wallMat));
+      pushBarrierRun(divPts, pitSide, 0.52, false, true, -0.26, 0, 0.96, false);
     }
+  }
+
+  if (wallParts.length > 0) {
+    const mergedWalls = mergeGeometries(wallParts, false);
+    wallParts.forEach((g) => g.dispose());
+    group.add(new THREE.Mesh(mergedWalls, wallMat));
+  }
+  if (stripeParts.length > 0 && stripeMat) {
+    const mergedStripes = mergeGeometries(stripeParts, false);
+    stripeParts.forEach((g) => g.dispose());
+    group.add(new THREE.Mesh(mergedStripes, stripeMat));
   }
 
   // Grandstands — Approved 1:1 F1 78m (or 60m) Living Grandstands with 3D Multi-Layer Spectators
@@ -1564,33 +1652,32 @@ export function buildScenery(scene, track, assets, env) {
       }
     }
     if (sTrees.length > 0) {
-      const stTrunk = new THREE.InstancedMesh(
-        new THREE.CylinderGeometry(0.28, 0.38, 4.0, 5),
-        new THREE.MeshStandardMaterial({ color: 0x4b3b2c, roughness: 0.92 }),
+      const trGeo = new THREE.CylinderGeometry(0.28, 0.38, 4.0, 5);
+      trGeo.translate(0, 2.0, 0);
+      const crGeo = new THREE.DodecahedronGeometry(2.2, 0);
+      crGeo.translate(0, 4.8, 0);
+      const stMergedGeo = mergeGeometries(
+        [paintGeoVertexColor(trGeo, 0x4b3b2c, tmpCol), paintGeoVertexColor(crGeo, 0x2f5e32, tmpCol)],
+        false
+      );
+      trGeo.dispose();
+      crGeo.dispose();
+      const sTreeInst = new THREE.InstancedMesh(
+        stMergedGeo,
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.91 }),
         sTrees.length
       );
-      stTrunk.frustumCulled = false;
-      const stCrown = new THREE.InstancedMesh(
-        new THREE.DodecahedronGeometry(2.2, 0),
-        new THREE.MeshStandardMaterial({ color: 0x2f5e32, roughness: 0.9 }),
-        sTrees.length
-      );
-      stCrown.frustumCulled = false;
+      sTreeInst.frustumCulled = false;
       sTrees.forEach((tr, i) => {
-        dummy.position.set(tr.tx, tr.y + 2.0 * tr.sc, tr.tz);
+        dummy.position.set(tr.tx, tr.y, tr.tz);
         dummy.rotation.set(0, i, 0);
         dummy.scale.setScalar(tr.sc);
         dummy.updateMatrix();
-        stTrunk.setMatrixAt(i, dummy.matrix);
-
-        dummy.position.set(tr.tx, tr.y + 4.8 * tr.sc, tr.tz);
-        dummy.updateMatrix();
-        stCrown.setMatrixAt(i, dummy.matrix);
+        sTreeInst.setMatrixAt(i, dummy.matrix);
       });
-      stTrunk.instanceMatrix.needsUpdate = true;
-      stCrown.instanceMatrix.needsUpdate = true;
-      group.add(stTrunk, stCrown);
-      detailObjects.push(stTrunk, stCrown);
+      sTreeInst.instanceMatrix.needsUpdate = true;
+      group.add(sTreeInst);
+      detailObjects.push(sTreeInst);
     }
     const rcApproxX = track.points[0].x + track.rights[0].x * (track.getRightWallBound(0) + 14);
     const rcApproxZ = track.points[0].z + track.rights[0].z * (track.getRightWallBound(0) + 14);
@@ -1775,47 +1862,26 @@ export function buildScenery(scene, track, assets, env) {
       const s = i / n;
       const sNext = nextIdx / n;
       if (track.isInTunnel?.(s) || track.isInTunnel?.(sNext)) continue;
-      const p = track.points[i];
-      const pNext = track.points[nextIdx];
-      const r = track.rights[i];
-      const rNext = track.rights[nextIdx];
-      if (!track.isLeftWallCutAtIndex(i) && !track.isLeftWallCutAtIndex(nextIdx)) {
-        const lA = track.getLeftWallBound(s) + 0.3;
-        const lB = track.getLeftWallBound(sNext) + 0.3;
-        const ax = p.x - r.x * lA;
-        const az = p.z - r.z * lA;
-        const bx = pNext.x - rNext.x * lB;
-        const bz = pNext.z - rNext.z * lB;
-        const dx = bx - ax;
-        const dz = bz - az;
-        const len = Math.hypot(dx, dz) * 1.04;
-        if (len > 0.5 && len < 25) {
-          fenceSegs.push({
-            x: (ax + bx) * 0.5,
-            y: (p.y + pNext.y) * 0.5 + 2.1,
-            z: (az + bz) * 0.5,
-            yaw: Math.atan2(dx, dz),
-            len,
-          });
-        }
-      }
-      const rA = track.getRightWallBound(s) + 0.3;
-      const rB = track.getRightWallBound(sNext) + 0.3;
-      const ax = p.x + r.x * rA;
-      const az = p.z + r.z * rA;
-      const bx = pNext.x + rNext.x * rB;
-      const bz = pNext.z + rNext.z * rB;
-      const dx = bx - ax;
-      const dz = bz - az;
-      const len = Math.hypot(dx, dz) * 1.04;
-      if (len > 0.5 && len < 25) {
+      const pushFenceSeg = (a, b, sideSign) => {
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const rawLen = Math.hypot(dx, dz);
+        if (rawLen <= 0.5 || rawLen >= 25) return;
+        const nx = -(dz / rawLen) * sideSign;
+        const nz = (dx / rawLen) * sideSign;
         fenceSegs.push({
-          x: (ax + bx) * 0.5,
-          y: (p.y + pNext.y) * 0.5 + 2.1,
-          z: (az + bz) * 0.5,
+          x: (a.x + b.x) * 0.5 + nx * 0.25,
+          y: (a.y + b.y) * 0.5 + 2.1,
+          z: (a.z + b.z) * 0.5 + nz * 0.25,
           yaw: Math.atan2(dx, dz),
-          len,
+          len: rawLen * 1.04,
         });
+      };
+      if (!leftMaskFn(i) && !leftMaskFn(nextIdx)) {
+        pushFenceSeg(track.leftWallPts[i], track.leftWallPts[nextIdx], -1);
+      }
+      if (!rightMaskFn(i) && !rightMaskFn(nextIdx)) {
+        pushFenceSeg(track.rightWallPts[i], track.rightWallPts[nextIdx], 1);
       }
     }
     if (fenceSegs.length > 0) {
@@ -2342,9 +2408,33 @@ export function buildScenery(scene, track, assets, env) {
   const brkZones = detectBrakingZones(track);
   const pitCheckNorm = metersToNorm(45, track);
 
-  brkMarkers.forEach((bm) => {
+  const brkAtlas = document.createElement('canvas');
+  brkAtlas.width = 256;
+  brkAtlas.height = 112 * brkMarkers.length;
+  const brkCtx = brkAtlas.getContext('2d');
+  const brkParts = [];
+  const brkMat4 = new THREE.Matrix4();
+  const brkQuat = new THREE.Quaternion();
+  const brkPos = new THREE.Vector3();
+  const brkScl = new THREE.Vector3(1, 1, 1);
+  const brkYAxis = new THREE.Vector3(0, 1, 0);
+
+  brkMarkers.forEach((bm, rowIdx) => {
+    const y0 = rowIdx * 112;
+    brkCtx.fillStyle = '#f8fafc';
+    brkCtx.fillRect(0, y0, 256, 112);
+    brkCtx.strokeStyle = '#e10600';
+    brkCtx.lineWidth = 10;
+    brkCtx.strokeRect(5, y0 + 5, 246, 102);
+    brkCtx.fillStyle = '#0f172a';
+    brkCtx.font = '900 54px sans-serif';
+    brkCtx.textAlign = 'center';
+    brkCtx.textBaseline = 'middle';
+    brkCtx.fillText(bm.label, 128, y0 + 58, 224);
+
+    const vStart = (brkMarkers.length - 1 - rowIdx) / brkMarkers.length;
+    const vSpan = 1 / brkMarkers.length;
     const offSamples = metersToSamples(bm.meters, track);
-    const items = [];
     brkZones.forEach((zIdx) => {
       const idx = (zIdx - offSamples + n) % n;
       const s = idx / n;
@@ -2355,27 +2445,27 @@ export function buildScenery(scene, track, assets, env) {
       let side = track.curvatures[zIdx] > 0 ? -1 : 1;
       const nearPit = track.isInPitRange(s) || track.isInPitRange((s + pitCheckNorm) % 1) || track.isInPitRange((s - pitCheckNorm + 1) % 1);
       if (side === pitSide && nearPit) side = -pitSide;
-      const lat = track.getTrackHalfWidth(s) + (isStreet ? 1.8 : 3);
-      items.push({ x: p.x + r.x * side * lat, y: p.y + 1.4, z: p.z + r.z * side * lat, yaw: Math.atan2(-t.x, -t.z) });
+      const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
+      const lat = bound + 1.15;
+      const g = boardGeo.clone();
+      const uvAttr = g.attributes.uv;
+      for (let u = 0; u < uvAttr.count; u++) {
+        uvAttr.setY(u, vStart + uvAttr.getY(u) * vSpan);
+      }
+      brkPos.set(p.x + r.x * side * lat, p.y + 2.25, p.z + r.z * side * lat);
+      brkQuat.setFromAxisAngle(brkYAxis, Math.atan2(-t.x, -t.z));
+      brkMat4.compose(brkPos, brkQuat, brkScl);
+      g.applyMatrix4(brkMat4);
+      brkParts.push(g);
     });
-    if (items.length > 0) {
-      const mesh = new THREE.InstancedMesh(
-        boardGeo,
-        new THREE.MeshBasicMaterial({ map: createSignTexture(bm.label, '#f8fafc', '#0f172a', '#e10600', 54) }),
-        items.length
-      );
-      mesh.frustumCulled = false;
-      items.forEach((it, idx) => {
-        dummy.position.set(it.x, it.y, it.z);
-        dummy.rotation.set(0, it.yaw, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(idx, dummy.matrix);
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-      group.add(mesh);
-    }
   });
+  if (brkParts.length > 0) {
+    const brkTex = new THREE.CanvasTexture(brkAtlas);
+    brkTex.colorSpace = THREE.SRGBColorSpace;
+    const mergedBrk = mergeGeometries(brkParts, false);
+    brkParts.forEach((g) => g.dispose());
+    group.add(new THREE.Mesh(mergedBrk, new THREE.MeshBasicMaterial({ map: brkTex })));
+  }
 
   // Start gantry & FIA 5 lights (steel truss + reflective glass + LED track board)
   const gantry = new THREE.Group();
@@ -2397,20 +2487,36 @@ export function buildScenery(scene, track, assets, env) {
     podGeo.translate((i - 2) * 1.45, 5.65, 0.2);
     gStaticParts.push(podGeo);
   }
-  const gStaticGeo = mergeGeometries(gStaticParts, false);
-  gStaticParts.forEach((p) => p.dispose());
-  gantry.add(new THREE.Mesh(gStaticGeo, gantryMat));
+  const gSolidParts = gStaticParts.map((g) => {
+    const out = paintGeoVertexColor(g, 0x1e293b, tmpCol);
+    if (out !== g) g.dispose();
+    return out;
+  });
+  const glassGeo = new THREE.BoxGeometry(spanW - 1.2, 0.52, 1.14);
+  glassGeo.translate(0, 7.32, 0);
+  gSolidParts.push(paintGeoVertexColor(glassGeo, 0x38bdf8, tmpCol));
+  glassGeo.dispose();
+  const redGeo = new THREE.BoxGeometry(spanW - 0.4, 0.22, 1.2);
+  redGeo.translate(0, 7.98, 0);
+  gSolidParts.push(paintGeoVertexColor(redGeo, 0xe10600, tmpCol));
+  redGeo.dispose();
+  const upperBeamGeo = new THREE.BoxGeometry(spanW, 0.24, 1.12);
+  upperBeamGeo.translate(0, 7.75, 0);
+  gSolidParts.push(paintGeoVertexColor(upperBeamGeo, 0x475569, tmpCol));
+  upperBeamGeo.dispose();
+  const trussCount = 10;
+  for (let i = 0; i < trussCount; i++) {
+    const x = -spanW * 0.44 + (i / (trussCount - 1)) * (spanW * 0.88);
+    const bar = new THREE.BoxGeometry(0.11, 1.05, 0.11);
+    bar.rotateZ(i % 2 === 0 ? 0.55 : -0.55);
+    bar.translate(x, 7.25, 0.55);
+    gSolidParts.push(paintGeoVertexColor(bar, 0x475569, tmpCol));
+    bar.dispose();
+  }
+  const gStaticGeo = mergeGeometries(gSolidParts, false);
+  gSolidParts.forEach((p) => p.dispose());
+  gantry.add(new THREE.Mesh(gStaticGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.55 })));
 
-  const glassStrip = new THREE.Mesh(
-    new THREE.BoxGeometry(spanW - 1.2, 0.52, 1.14),
-    new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.12, metalness: 0.88, envMapIntensity: 1.3 })
-  );
-  glassStrip.position.set(0, 7.32, 0);
-  const redStrip = new THREE.Mesh(
-    new THREE.BoxGeometry(spanW - 0.4, 0.22, 1.2),
-    new THREE.MeshStandardMaterial({ color: 0xe10600, roughness: 0.35 })
-  );
-  redStrip.position.set(0, 7.98, 0);
   const gantryTitleMap = {
     hanoi: 'HÀ NỘI',
     monaco: 'MONACO',
@@ -2426,24 +2532,7 @@ export function buildScenery(scene, track, assets, env) {
     })
   );
   gantryLed.position.set(0, 6.72, 0.58);
-  gantry.add(glassStrip, redStrip, gantryLed);
-
-  // Upper beam + thin steel truss diagonals (1 merged mesh)
-  const trussParts = [];
-  const upperBeamGeo = new THREE.BoxGeometry(spanW, 0.24, 1.12);
-  upperBeamGeo.translate(0, 7.75, 0);
-  trussParts.push(upperBeamGeo);
-  const trussCount = 10;
-  for (let i = 0; i < trussCount; i++) {
-    const x = -spanW * 0.44 + (i / (trussCount - 1)) * (spanW * 0.88);
-    const bar = new THREE.BoxGeometry(0.11, 1.05, 0.11);
-    bar.rotateZ(i % 2 === 0 ? 0.55 : -0.55);
-    bar.translate(x, 7.25, 0.55);
-    trussParts.push(bar);
-  }
-  const trussGeo = mergeGeometries(trussParts, false);
-  trussParts.forEach((p) => p.dispose());
-  gantry.add(new THREE.Mesh(trussGeo, trussMat));
+  gantry.add(gantryLed);
 
   const gantryLightMats = [];
   const sharedBulbGeo = new THREE.SphereGeometry(0.28, 14);
@@ -2599,25 +2688,19 @@ export function buildScenery(scene, track, assets, env) {
   const rcRoofTrimGeo = new THREE.BoxGeometry(12.8, 0.22, 12.8);
   rcRoofTrimGeo.translate(0, 20.68, 0);
   rcSolidParts.push(paintGeoVertexColor(rcRoofTrimGeo, 0xe2e8f0, rcTmpCol));
+  const rcLowerGlassGeo = new THREE.BoxGeometry(9.6, 3.2, 9.6);
+  rcLowerGlassGeo.translate(0, 12.2, 0);
+  rcSolidParts.push(paintGeoVertexColor(rcLowerGlassGeo, 0x1e3a5f, rcTmpCol));
+  rcLowerGlassGeo.dispose();
+  const rcUpperGlassGeo = new THREE.BoxGeometry(11.0, 3.8, 11.0);
+  rcUpperGlassGeo.translate(0, 17.8, 0);
+  rcSolidParts.push(paintGeoVertexColor(rcUpperGlassGeo, 0x0ea5e9, rcTmpCol));
+  rcUpperGlassGeo.dispose();
   const rcBodyGeo = mergeGeometries(rcSolidParts, false);
   rcSolidParts.forEach((p) => p.dispose());
   const rcBodyMesh = new THREE.Mesh(
     rcBodyGeo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.45 })
-  );
-
-  const rcGlassParts = [];
-  const rcLowerGlassGeo = new THREE.BoxGeometry(9.6, 3.2, 9.6);
-  rcLowerGlassGeo.translate(0, 12.2, 0);
-  rcGlassParts.push(paintGeoVertexColor(rcLowerGlassGeo, 0x1e3a5f, rcTmpCol));
-  const rcUpperGlassGeo = new THREE.BoxGeometry(11.0, 3.8, 11.0);
-  rcUpperGlassGeo.translate(0, 17.8, 0);
-  rcGlassParts.push(paintGeoVertexColor(rcUpperGlassGeo, 0x0ea5e9, rcTmpCol));
-  const rcGlassGeo = mergeGeometries(rcGlassParts, false);
-  rcGlassParts.forEach((p) => p.dispose());
-  const rcGlassMesh = new THREE.Mesh(
-    rcGlassGeo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1, metalness: 0.88, envMapIntensity: 1.45 })
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.62, envMapIntensity: 1.2 })
   );
 
   const rcSignTex = createSignTexture('RACE CONTROL', '#090f1d', '#f8fafc', '#38bdf8', 32);
@@ -2630,7 +2713,7 @@ export function buildScenery(scene, track, assets, env) {
   rcFrontGeo.dispose();
   rcBackGeo.dispose();
   const rcSign = new THREE.Mesh(rcSignGeo, new THREE.MeshBasicMaterial({ map: rcSignTex, side: THREE.DoubleSide }));
-  rcTower.add(rcBodyMesh, rcGlassMesh, rcSign);
+  rcTower.add(rcBodyMesh, rcSign);
 
   const rcRadius = 7.2;
   let rcOffset = (rcSide > 0 ? track.getRightWallBound(0) : track.getLeftWallBound(0)) + rcRadius + 5;
@@ -2697,15 +2780,16 @@ export function buildScenery(scene, track, assets, env) {
   gStructParts.forEach((p) => p.dispose());
   const garageMesh = new THREE.Mesh(garageStructGeo, gWallSideMat);
 
-  const gFacL = new THREE.PlaneGeometry(garageL, garageH);
-  gFacL.rotateY(-Math.PI / 2);
-  gFacL.translate(-(garageW * 0.5 + 0.04), 0, 0);
-  const gFacR = new THREE.PlaneGeometry(garageL, garageH);
-  gFacR.rotateY(Math.PI / 2);
-  gFacR.translate(garageW * 0.5 + 0.04, 0, 0);
-  const garageFacadeGeo = mergeGeometries([gFacL, gFacR], false);
-  gFacL.dispose();
-  gFacR.dispose();
+  let garageFacadeGeo;
+  if (pitSide > 0) {
+    garageFacadeGeo = new THREE.PlaneGeometry(garageL, garageH);
+    garageFacadeGeo.rotateY(-Math.PI / 2);
+    garageFacadeGeo.translate(-(garageW * 0.5 + 0.04), 0, 0);
+  } else {
+    garageFacadeGeo = new THREE.PlaneGeometry(garageL, garageH);
+    garageFacadeGeo.rotateY(Math.PI / 2);
+    garageFacadeGeo.translate(garageW * 0.5 + 0.04, 0, 0);
+  }
   const garageFacadeMesh = new THREE.Mesh(garageFacadeGeo, gFacadeMat);
 
   // Overhead pit roof LED fascia + F1 red trim merged into 1 mesh
@@ -2809,6 +2893,7 @@ export function buildScenery(scene, track, assets, env) {
       isGrandstandBackClear,
       paintGeoVertexColor,
       createSignTexture,
+      sampleTerrainY,
       detailObjects,
       tunnelLights,
       rcObbGs,
@@ -2820,28 +2905,65 @@ export function buildScenery(scene, track, assets, env) {
     }
   }
 
-  // Pit entry signs & gantry
+  // Pit entry signs & gantry (merged into 1 atlas draw call, positioned outside barrier)
   const pitArrowChar = pitSide > 0 ? '▶' : '◀';
   const pitEntryS = track.pitEntryGantryS;
-  [
+  const pitSignCfgs = [
     { meters: -150, label: `PIT 150m ${pitArrowChar}`, bg: '#0b1220', fg: '#ffd600' },
     { meters: -100, label: `PIT 100m ${pitArrowChar}`, bg: '#0b1220', fg: '#00e5ff' },
     { meters: -45, label: `PIT IN ${pitArrowChar}`, bg: '#00e5ff', fg: '#070b12' },
-  ].forEach((cfg) => {
+  ];
+  const pitSignAtlas = document.createElement('canvas');
+  pitSignAtlas.width = 256;
+  pitSignAtlas.height = 112 * pitSignCfgs.length;
+  const psCtx = pitSignAtlas.getContext('2d');
+  const pitSignBaseGeo = new THREE.BoxGeometry(3.8, 1.65, 0.24);
+  const pitSignParts = [];
+  const psMat4 = new THREE.Matrix4();
+  const psQuat = new THREE.Quaternion();
+  const psPos = new THREE.Vector3();
+  const psScl = new THREE.Vector3(1, 1, 1);
+  const psYAxis = new THREE.Vector3(0, 1, 0);
+  pitSignCfgs.forEach((cfg, rowIdx) => {
+    const y0 = rowIdx * 112;
+    psCtx.fillStyle = cfg.bg;
+    psCtx.fillRect(0, y0, 256, 112);
+    psCtx.strokeStyle = '#00e5ff';
+    psCtx.lineWidth = 10;
+    psCtx.strokeRect(5, y0 + 5, 246, 102);
+    psCtx.fillStyle = cfg.fg;
+    psCtx.font = '900 34px sans-serif';
+    psCtx.textAlign = 'center';
+    psCtx.textBaseline = 'middle';
+    psCtx.fillText(cfg.label, 128, y0 + 58, 224);
+
+    const vStart = (pitSignCfgs.length - 1 - rowIdx) / pitSignCfgs.length;
+    const vSpan = 1 / pitSignCfgs.length;
     const s = (pitEntryS + metersToNorm(cfg.meters, track) + 1) % 1;
     const idx = Math.floor(s * n) % n;
     const p = track.points[idx];
     const r = track.rights[idx];
     const t = track.tangents[idx];
-    const lat = (pitSide > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) - 0.5;
-    const sign = new THREE.Mesh(
-      new THREE.BoxGeometry(3.8, 1.65, 0.24),
-      new THREE.MeshBasicMaterial({ map: createSignTexture(cfg.label, cfg.bg, cfg.fg, '#00e5ff', 34) })
-    );
-    sign.position.set(p.x + r.x * pitSide * lat, p.y + 2.1, p.z + r.z * pitSide * lat);
-    sign.rotation.y = Math.atan2(-t.x, -t.z);
-    group.add(sign);
+    const lat = (pitSide > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + 1.2;
+    const g = pitSignBaseGeo.clone();
+    const uvAttr = g.attributes.uv;
+    for (let u = 0; u < uvAttr.count; u++) {
+      uvAttr.setY(u, vStart + uvAttr.getY(u) * vSpan);
+    }
+    psPos.set(p.x + r.x * pitSide * lat, p.y + 2.4, p.z + r.z * pitSide * lat);
+    psQuat.setFromAxisAngle(psYAxis, Math.atan2(-t.x, -t.z));
+    psMat4.compose(psPos, psQuat, psScl);
+    g.applyMatrix4(psMat4);
+    pitSignParts.push(g);
   });
+  pitSignBaseGeo.dispose();
+  if (pitSignParts.length > 0) {
+    const pitSignTex = new THREE.CanvasTexture(pitSignAtlas);
+    pitSignTex.colorSpace = THREE.SRGBColorSpace;
+    const mergedPitSigns = mergeGeometries(pitSignParts, false);
+    pitSignParts.forEach((g) => g.dispose());
+    group.add(new THREE.Mesh(mergedPitSigns, new THREE.MeshBasicMaterial({ map: pitSignTex })));
+  }
 
   const pitGantry = new THREE.Group();
   let pgWidth = 10.5;
@@ -3639,16 +3761,20 @@ export function buildScenery(scene, track, assets, env) {
   }
 
   function updateBridgeLed(leader, totalLaps) {
-    if (!leader) return;
     ledCtx.fillStyle = '#070b12';
     ledCtx.fillRect(0, 0, 256, 64);
-    ledCtx.fillStyle = '#ffd600';
-    ledCtx.font = 'bold 26px monospace';
+    ledCtx.fillStyle = leader ? '#ffd600' : '#38bdf8';
+    ledCtx.font = 'bold 24px monospace';
     ledCtx.textAlign = 'center';
-    const drv = leader.controllerType === 'local' ? 'YOU' : leader.team.driver;
-    ledCtx.fillText(`P1 ${drv} • L${Math.min(leader.lap, totalLaps)}`, 128, 42);
+    if (!leader) {
+      ledCtx.fillText(`APEX F1 • ${totalLaps || 5} LAPS`, 128, 40);
+    } else {
+      const drv = leader.controllerType === 'local' ? 'YOU' : leader.team.driver;
+      ledCtx.fillText(`P1 ${drv} • L${Math.min(leader.lap, totalLaps)}`, 128, 42);
+    }
     ledTex.needsUpdate = true;
   }
+  updateBridgeLed(null, track.totalLaps || 5);
 
   function setQuality(quality) {
     const show = quality !== 'low';

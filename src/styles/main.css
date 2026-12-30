@@ -2888,10 +2888,10 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
     width: min(312px, 44%);
   }
   .sh-dock-scroll {
-    padding: 7px 8px;
+    padding: 4px 8px;
   }
   .sh-tab-panel {
-    gap: 4px;
+    gap: 3px;
   }
   .sh-dock-footer {
     padding: 5px 8px;

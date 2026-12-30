@@ -390,14 +390,50 @@ export function buildTrack(scene, assets, env, config) {
     return Math.max(base, base + (pitMaxOffset - base) * blend);
   }
 
-  function getLeftWallBound(sNorm) {
-    const base = getTrackHalfWidth(sNorm) + runoffLeft + getStreetExtraRunoff(sNorm);
+  function smoothstep01(t) {
+    const c = Math.max(0, Math.min(1, t));
+    return c * c * (3 - 2 * c);
+  }
+
+  function getInterlagosLeftRunoff(sNorm) {
+    if (config.id !== 'interlagos') return runoffLeft;
+    const s = wrapNorm(sNorm);
+    let t = 0;
+    if (s >= 0.59 && s <= 0.66) {
+      t = Math.min(smoothstep01((s - 0.59) / 0.014), smoothstep01((0.66 - s) / 0.014));
+    } else if (s >= 0.825 && s <= 0.885) {
+      t = Math.min(smoothstep01((s - 0.825) / 0.014), smoothstep01((0.885 - s) / 0.014));
+    }
+    return runoffLeft + (4.6 - runoffLeft) * t;
+  }
+
+  let clampedLeftBounds = null;
+  let clampedRightBounds = null;
+
+  function sampleBoundArray(arr, sNorm) {
+    const f = wrapNorm(sNorm) * samples;
+    const i0 = Math.floor(f) % samples;
+    const i1 = (i0 + 1) % samples;
+    const frac = f - Math.floor(f);
+    return arr[i0] + (arr[i1] - arr[i0]) * frac;
+  }
+
+  function getRawLeftWallBound(sNorm) {
+    const base = getTrackHalfWidth(sNorm) + getInterlagosLeftRunoff(sNorm) + getStreetExtraRunoff(sNorm);
     return pitSide < 0 ? getPitWallExpansion(sNorm, base) : base;
   }
 
-  function getRightWallBound(sNorm = 0) {
+  function getRawRightWallBound(sNorm = 0) {
     const base = getTrackHalfWidth(sNorm) + runoffRight + getStreetExtraRunoff(sNorm);
     return pitSide > 0 ? getPitWallExpansion(sNorm, base) : base;
+  }
+
+  function getLeftWallBound(sNorm) {
+    return clampedLeftBounds ? sampleBoundArray(clampedLeftBounds, sNorm) : getRawLeftWallBound(sNorm);
+  }
+
+  function getRightWallBound(sNorm = 0) {
+    return clampedRightBounds ? sampleBoundArray(clampedRightBounds, sNorm) : getRawRightWallBound(sNorm);
   }
 
   const dividerOffsetLat = pitSide * (baseHalfW + 1.9);
@@ -622,13 +658,33 @@ export function buildTrack(scene, assets, env, config) {
     return out;
   }
 
-  pitBoxDistAlong = projectToPitSpline(pitBoxPt.x, pitBoxPt.z, {}).distAlong;
+  const boxProj = projectToPitSpline(pitBoxPt.x, pitBoxPt.z, {});
+  pitBoxDistAlong = boxProj.distAlong;
   pitBoxPt.distAlong = pitBoxDistAlong;
+  pitBoxPt.pitIdx = boxProj.idx;
   pitBoxPt.pitFrac = pitTotalLength > 0 ? pitBoxDistAlong / pitTotalLength : pitBoxPt.pitFrac;
   pitSplineProjections = 0;
 
-  const leftWallPts = buildClampedBoundary(points, rights, tangents, (i) => getLeftWallBound(i / samples), -1, true);
-  const rightWallPts = buildClampedBoundary(points, rights, tangents, (i) => getRightWallBound(i / samples), 1, true);
+  const leftWallPts = buildClampedBoundary(points, rights, tangents, (i) => getRawLeftWallBound(i / samples), -1, true);
+  const rightWallPts = buildClampedBoundary(points, rights, tangents, (i) => getRawRightWallBound(i / samples), 1, true);
+  clampedLeftBounds = new Float32Array(samples);
+  clampedRightBounds = new Float32Array(samples);
+  for (let i = 0; i < samples; i++) {
+    const minBound = halfWidths[i] + 0.9;
+    const latL = -((leftWallPts[i].x - points[i].x) * rights[i].x + (leftWallPts[i].z - points[i].z) * rights[i].z);
+    if (latL < minBound) {
+      leftWallPts[i].x = points[i].x - rights[i].x * minBound;
+      leftWallPts[i].z = points[i].z - rights[i].z * minBound;
+    }
+    clampedLeftBounds[i] = Math.max(minBound, latL);
+
+    const latR = (rightWallPts[i].x - points[i].x) * rights[i].x + (rightWallPts[i].z - points[i].z) * rights[i].z;
+    if (latR < minBound) {
+      rightWallPts[i].x = points[i].x + rights[i].x * minBound;
+      rightWallPts[i].z = points[i].z + rights[i].z * minBound;
+    }
+    clampedRightBounds[i] = Math.max(minBound, latR);
+  }
   const localSearchWindow = Math.max(14, Math.min(45, Math.ceil(65 / sampleSpacing)));
 
   function auditWallFolds() {
@@ -1012,16 +1068,50 @@ export function buildTrack(scene, assets, env, config) {
           return { x: out.x, z: out.z };
         })();
 
-  // Runoff / gravel surface
-  const runoffGeo = buildRibbonGeometry(
+  // Runoff / gravel surface (left + right shoulders merged so walls never bridge over asphalt on steep curves)
+  const runoffLGeo = buildRibbonGeometry(
     samples,
     points,
-    (i) => ({ lx: leftWallPts[i].x, lz: leftWallPts[i].z, rx: rightWallPts[i].x, rz: rightWallPts[i].z, y: points[i].y }),
+    (i) => {
+      const p = points[i];
+      const r = rights[i];
+      const inOff = Math.max(0, halfWidths[i] - 0.15);
+      return {
+        lx: leftWallPts[i].x,
+        lz: leftWallPts[i].z,
+        rx: p.x - r.x * inOff,
+        rz: p.z - r.z * inOff,
+        y: p.y,
+      };
+    },
     isStreet ? 0.14 : 0.02,
     1,
     null,
     true
   );
+  const runoffRGeo = buildRibbonGeometry(
+    samples,
+    points,
+    (i) => {
+      const p = points[i];
+      const r = rights[i];
+      const inOff = Math.max(0, halfWidths[i] - 0.15);
+      return {
+        lx: p.x + r.x * inOff,
+        lz: p.z + r.z * inOff,
+        rx: rightWallPts[i].x,
+        rz: rightWallPts[i].z,
+        y: p.y,
+      };
+    },
+    isStreet ? 0.14 : 0.02,
+    1,
+    null,
+    true
+  );
+  const runoffGeo = mergeGeometries([runoffLGeo, runoffRGeo], false);
+  runoffLGeo.dispose();
+  runoffRGeo.dispose();
   const runoffMat = isStreet
     ? new THREE.MeshStandardMaterial({ color: 0x353b45, roughness: 0.92, metalness: 0.02, side: THREE.DoubleSide })
     : assets.materials.gravel;
@@ -1314,6 +1404,8 @@ export function buildTrack(scene, assets, env, config) {
     const tmpObj = new THREE.Object3D();
     const postInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 2.4, 0.16), drsPostMat, drsPostMats.length);
     const boardInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.5, 0.75, 0.18), drsBoardMat, drsBoardMats.length);
+    postInst.frustumCulled = false;
+    boardInst.frustumCulled = false;
     for (let i = 0; i < drsPostMats.length; i++) {
       const pm = drsPostMats[i];
       tmpObj.position.set(pm.x, pm.y, pm.z);

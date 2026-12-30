@@ -872,7 +872,7 @@ export function installVerifySuite({
       const box = track.pitBoxPt;
       const startPitIdx = Math.max(
         2,
-        Math.min(track.pitPoints.length - 2, Math.floor((box.pitFrac ?? 0.5) * (track.pitPoints.length - 1)) - 2)
+        Math.min(track.pitPoints.length - 2, (box.pitIdx ?? Math.floor((box.pitFrac ?? 0.5) * (track.pitPoints.length - 1))) - 2)
       );
       const startPP = track.pitPoints[startPitIdx];
       m.x = startPP.x;

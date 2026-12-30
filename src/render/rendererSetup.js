@@ -31,12 +31,18 @@ export function createRendererAndViewport(canvas, stageEl) {
   let lastQuality = '';
 
   let dynamicDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  let emaFrameMs = 16.67;
   let lowFpsAccum = 0;
   let criticalFpsAccum = 0;
   let highFpsAccum = 0;
   let lastDynAdjustMs = 0;
+  const isTouchDevice =
+    typeof window !== 'undefined' &&
+    ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0);
+  // Zero-cost future desktop High-only hook (never runs on Low/Med/mobile)
+  let highDesktopPostHook = null;
 
-  // Dual lightweight rear-view mirror RenderTargets (256x64 POT for Safari iOS RepeatWrapping, rendered alternately at ~20Hz in COCKPIT on Med/High)
+  // Dual lightweight rear-view mirror RenderTargets (256x64 POT for Safari iOS RepeatWrapping, rendered alternately in COCKPIT on Med/High)
   const mirrorRtL = new THREE.WebGLRenderTarget(256, 64, { depthBuffer: true, stencilBuffer: false });
   const mirrorRtR = new THREE.WebGLRenderTarget(256, 64, { depthBuffer: true, stencilBuffer: false });
   const mirrorCamL = new THREE.PerspectiveCamera(52, 0.118 / 0.032, 0.85, 220);
@@ -44,8 +50,23 @@ export function createRendererAndViewport(canvas, stageEl) {
   let mirrorToggle = false;
   let lastMirrorMs = 0;
 
-  function renderFrame(scene, camera) {
+  function renderFrame(scene, camera, quality = activeQuality) {
+    if (highDesktopPostHook && quality === 'high' && !isTouchDevice) {
+      highDesktopPostHook(renderer, scene, camera);
+      return;
+    }
     renderer.render(scene, camera);
+  }
+
+  function getMirrorIntervalMs() {
+    return emaFrameMs > 18.2 ? 85 : 50;
+  }
+
+  function getParticleDensityScale(quality = activeQuality) {
+    if (quality === 'low') return 0.45;
+    if (emaFrameMs > 20.5) return 0.55;
+    if (emaFrameMs > 18.5) return 0.78;
+    return 1.0;
   }
 
   function updateMirrors(scene, localCar, quality, camMode, nowMs) {
@@ -59,7 +80,7 @@ export function createRendererAndViewport(canvas, stageEl) {
     }
     rig.mirrorL.setLiveTexture?.(mirrorRtL.texture);
     rig.mirrorR.setLiveTexture?.(mirrorRtR.texture);
-    if (nowMs - lastMirrorMs < 50) return;
+    if (nowMs - lastMirrorMs < getMirrorIntervalMs()) return;
     lastMirrorMs = nowMs;
 
     const sinH = Math.sin(localCar.renderHeading);
@@ -202,45 +223,48 @@ export function createRendererAndViewport(canvas, stageEl) {
     return true;
   }
 
-  function stepDynamicResolution(fps, quality, dtSec, nowMs, onAutoDowngrade = null) {
-    if (!fps || fps <= 0) return;
+  function stepDynamicResolution(fps, quality, dtSec, nowMs, onAutoDowngrade = null, rawFrameMs = 0, isRacing = true) {
+    if (!isRacing) return;
+    const sampleMs = rawFrameMs > 0 ? Math.min(120, Math.max(4, rawFrameMs)) : fps > 0 ? 1000 / fps : 16.67;
+    emaFrameMs += (sampleMs - emaFrameMs) * 0.08;
 
-    if (fps < 35) {
+    if (emaFrameMs > 28.5) {
       criticalFpsAccum += dtSec;
-      if (criticalFpsAccum >= 5.0) {
+      if (criticalFpsAccum >= 4.5) {
         criticalFpsAccum = 0;
         let changed = false;
         if (!state.mirrorsAutoDisabled && quality !== 'low') {
           state.mirrorsAutoDisabled = true;
           changed = true;
         }
-        if (changed) onAutoDowngrade?.('FPS < 35 quá 5s: tự động tắt Gương để giữ mượt');
+        if (changed) onAutoDowngrade?.('FPS thấp kéo dài: tự động giảm tải Gương để giữ mượt');
       }
     } else {
       criticalFpsAccum = Math.max(0, criticalFpsAccum - dtSec * 0.5);
     }
 
-    if (nowMs - lastDynAdjustMs < 2500) return;
+    if (nowMs - lastDynAdjustMs < 2200) return;
     const maxCap = quality === 'low' ? 1 : quality === 'high' ? 2 : 1.5;
     const maxDpr = Math.min(window.devicePixelRatio || 1, maxCap);
-    const minDpr = Math.min(maxDpr, 1.2);
+    const minDpr = Math.min(maxDpr, quality === 'low' ? 0.85 : 1.0);
 
-    if (fps < 46) {
+    // Hysteresis: drop smoothly if sustained < ~52 FPS (>19.2ms), raise only if sustained > ~67 FPS headroom (<14.8ms)
+    if (emaFrameMs > 19.2) {
       highFpsAccum = 0;
       lowFpsAccum += dtSec;
-      if (lowFpsAccum >= 1.8 && dynamicDpr > minDpr) {
+      if (lowFpsAccum >= 1.2 && dynamicDpr > minDpr) {
         lowFpsAccum = 0;
-        dynamicDpr = Math.max(minDpr, Number((dynamicDpr - 0.2).toFixed(2)));
+        dynamicDpr = Math.max(minDpr, Number((dynamicDpr - 0.1).toFixed(2)));
         lastDynAdjustMs = nowMs;
         renderer.setPixelRatio(dynamicDpr);
         renderer.setSize(state.width, state.height, false);
       }
-    } else if (fps > 57) {
+    } else if (emaFrameMs < 14.8) {
       lowFpsAccum = 0;
       highFpsAccum += dtSec;
-      if (highFpsAccum >= 3.0 && dynamicDpr < maxDpr) {
+      if (highFpsAccum >= 3.5 && dynamicDpr < maxDpr) {
         highFpsAccum = 0;
-        dynamicDpr = Math.min(maxDpr, Number((dynamicDpr + 0.15).toFixed(2)));
+        dynamicDpr = Math.min(maxDpr, Number((dynamicDpr + 0.1).toFixed(2)));
         lastDynAdjustMs = nowMs;
         renderer.setPixelRatio(dynamicDpr);
         renderer.setSize(state.width, state.height, false);
@@ -259,5 +283,11 @@ export function createRendererAndViewport(canvas, stageEl) {
     updateMirrors,
     stepDynamicResolution,
     getDynamicDpr: () => dynamicDpr,
+    getAvgFrameMs: () => emaFrameMs,
+    getMirrorIntervalMs,
+    getParticleDensityScale,
+    setHighDesktopPostHook: (fn) => {
+      highDesktopPostHook = typeof fn === 'function' ? fn : null;
+    },
   };
 }

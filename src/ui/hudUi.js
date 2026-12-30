@@ -172,9 +172,10 @@ export function createHudUi() {
     }
 
     if (els.speedLines) {
-      const highSpd = !car.inReverse && kmh > 280 ? (kmh - 280) / 140 : 0;
-      const boostBoost = !car.inReverse && kmh > 140 && (car.drsActive || car.ersActive) ? 0.22 : 0;
-      const op = Math.min(0.48, highSpd + boostBoost);
+      const inDrone = !!stageEl?.classList.contains('drone-mode');
+      const highSpd = !inDrone && !car.inReverse && kmh > 220 ? (kmh - 220) / 130 : 0;
+      const boostBoost = !inDrone && !car.inReverse && kmh > 150 && (car.drsActive || car.ersActive) ? 0.16 : 0;
+      const op = Math.min(0.5, highSpd * 0.44 + boostBoost);
       if (Math.abs(op - lastSpeedLineOp) >= 0.01) {
         lastSpeedLineOp = op;
         els.speedLines.style.opacity = op.toFixed(2);

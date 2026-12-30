@@ -74,6 +74,8 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
     isGrandstandBackClear,
     paintGeoVertexColor,
     sampleTerrainY,
+    applyFakeSss,
+    sunDirUniform,
     detailObjects,
     rcObbGs,
   } = helpers;
@@ -364,11 +366,9 @@ export function buildInterlagosScenery(group, track, placedBounds, helpers) {
       palms.length
     );
     trunkInst.frustumCulled = false;
-    const frondInst = new THREE.InstancedMesh(
-      frondGeo,
-      new THREE.MeshStandardMaterial({ color: 0x2f6b2e, roughness: 0.86, side: THREE.DoubleSide }),
-      palms.length
-    );
+    const frondMat = new THREE.MeshStandardMaterial({ color: 0x2f6b2e, roughness: 0.86, side: THREE.DoubleSide });
+    if (applyFakeSss && sunDirUniform) applyFakeSss(frondMat, sunDirUniform, 0xd9f99d, 0.26);
+    const frondInst = new THREE.InstancedMesh(frondGeo, frondMat, palms.length);
     frondInst.frustumCulled = false;
     palms.forEach((pm, i) => {
       dummy.position.set(pm.tx, pm.y + 3.6 * pm.sc, pm.tz);

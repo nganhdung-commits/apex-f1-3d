@@ -27,10 +27,19 @@ export function createInputManager(callbacks) {
     return tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable;
   }
 
+  let droneMode = false;
+  let droneHooks = null;
+  const droneMoveOut = { right: 0, fwd: 0, up: 0, fast: false };
+
   window.addEventListener('keydown', (ev) => {
     if (isTypingTarget()) return;
     keys[ev.code] = true;
     if (ev.repeat) return;
+    if (droneMode) {
+      if (ev.code === 'Escape') droneHooks?.onExit?.();
+      else if (ev.code === 'KeyH') droneHooks?.onToggleHud?.();
+      return;
+    }
     if (ev.code === 'KeyE') callbacks.onToggleErs?.();
     else if (ev.code === 'KeyR') callbacks.onToggleDrs?.();
     else if (ev.code === 'KeyL') callbacks.onTogglePitLimiter?.();
@@ -184,12 +193,113 @@ export function createInputManager(callbacks) {
   });
 
   const glCanvas = document.getElementById('gl-canvas');
+  const dronePtrs = new Map();
+  let lastPinchDist = 0;
+  let lastMidX = 0;
+  let lastMidY = 0;
+
+  function toStageDelta(dx, dy) {
+    if (stageEl?.classList.contains('force-landscape')) {
+      return { dx: dy, dy: -dx };
+    }
+    return { dx, dy };
+  }
+
+  function clearDronePointers() {
+    dronePtrs.clear();
+    lastPinchDist = 0;
+  }
+
   if (glCanvas) {
     glCanvas.addEventListener('touchstart', blockDefault, { passive: false });
     glCanvas.addEventListener('touchmove', blockDefault, { passive: false });
+    glCanvas.addEventListener('contextmenu', blockDefault);
+
+    glCanvas.addEventListener('pointerdown', (ev) => {
+      if (!droneMode || !droneHooks) return;
+      ev.preventDefault();
+      try {
+        glCanvas.setPointerCapture(ev.pointerId);
+      } catch {
+        // Ignore
+      }
+      dronePtrs.set(ev.pointerId, {
+        x: ev.clientX,
+        y: ev.clientY,
+        button: ev.button,
+        shift: ev.shiftKey,
+      });
+      if (dronePtrs.size === 2) {
+        const it = dronePtrs.values();
+        const a = it.next().value;
+        const b = it.next().value;
+        lastPinchDist = Math.hypot(b.x - a.x, b.y - a.y);
+        lastMidX = (a.x + b.x) * 0.5;
+        lastMidY = (a.y + b.y) * 0.5;
+      }
+    });
+
+    glCanvas.addEventListener('pointermove', (ev) => {
+      if (!droneMode || !droneHooks || !dronePtrs.has(ev.pointerId)) return;
+      ev.preventDefault();
+      const prev = dronePtrs.get(ev.pointerId);
+      const rawDx = ev.clientX - prev.x;
+      const rawDy = ev.clientY - prev.y;
+      prev.x = ev.clientX;
+      prev.y = ev.clientY;
+      prev.shift = ev.shiftKey;
+
+      if (dronePtrs.size >= 2) {
+        const it = dronePtrs.values();
+        const a = it.next().value;
+        const b = it.next().value;
+        const dist = Math.hypot(b.x - a.x, b.y - a.y);
+        const midX = (a.x + b.x) * 0.5;
+        const midY = (a.y + b.y) * 0.5;
+        if (lastPinchDist > 8 && dist > 8) {
+          droneHooks.onZoom?.(lastPinchDist / dist);
+        }
+        const md = toStageDelta(midX - lastMidX, midY - lastMidY);
+        const panScale = (droneHooks.getDist?.() || 50) * 0.0022;
+        droneHooks.onPan?.(-md.dx * panScale, md.dy * panScale, 0);
+        lastPinchDist = dist;
+        lastMidX = midX;
+        lastMidY = midY;
+        return;
+      }
+
+      const d = toStageDelta(rawDx, rawDy);
+      if (prev.button === 2 || prev.button === 1 || ev.buttons === 2 || ev.buttons === 4 || prev.shift) {
+        const panScale = (droneHooks.getDist?.() || 50) * 0.0022;
+        droneHooks.onPan?.(-d.dx * panScale, d.dy * panScale, 0);
+      } else {
+        droneHooks.onOrbit?.(d.dx * 0.0065, d.dy * 0.0055);
+      }
+    });
+
+    const endDronePtr = (ev) => {
+      if (!dronePtrs.has(ev.pointerId)) return;
+      dronePtrs.delete(ev.pointerId);
+      if (dronePtrs.size < 2) lastPinchDist = 0;
+    };
+    glCanvas.addEventListener('pointerup', endDronePtr);
+    glCanvas.addEventListener('pointercancel', endDronePtr);
+    glCanvas.addEventListener('lostpointercapture', endDronePtr);
+
+    glCanvas.addEventListener(
+      'wheel',
+      (ev) => {
+        if (!droneMode || !droneHooks) return;
+        ev.preventDefault();
+        const factor = ev.deltaY > 0 ? 1.12 : 0.89;
+        droneHooks.onZoom?.(factor);
+      },
+      { passive: false }
+    );
   }
 
   function resetTouch() {
+    clearDronePointers();
     clearSlider(null);
     for (let i = 0; i < buttonHolders.length; i++) {
       const h = buttonHolders[i];
@@ -478,7 +588,38 @@ export function createInputManager(callbacks) {
   let keySteerSmooth = 0;
   let btnSteerSmooth = 0;
 
+  function setDroneMode(enabled, hooks = null) {
+    droneMode = !!enabled;
+    droneHooks = droneMode ? hooks : null;
+    resetTouch();
+    if (droneMode) {
+      state.throttle = 0;
+      state.brake = 0;
+      state.steer = 0;
+      state.lookBack = false;
+      keyThrSmooth = 0;
+      keyBrkSmooth = 0;
+      keySteerSmooth = 0;
+      btnSteerSmooth = 0;
+    }
+  }
+
+  function sampleDroneMove() {
+    droneMoveOut.right = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+    droneMoveOut.fwd = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+    droneMoveOut.up = (keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0);
+    droneMoveOut.fast = !!(keys.ShiftLeft || keys.ShiftRight);
+    return droneMoveOut;
+  }
+
   function sample(dt = 1 / 120) {
+    if (droneMode) {
+      state.throttle = 0;
+      state.brake = 0;
+      state.steer = 0;
+      state.lookBack = false;
+      return state;
+    }
     const safeDt = Math.max(0.001, Math.min(0.05, dt || 1 / 120));
     const kThrTarget = keys.KeyW || keys.ArrowUp ? 1 : 0;
     const kBrkTarget = keys.KeyS || keys.ArrowDown || keys.Space ? 1 : 0;
@@ -517,6 +658,8 @@ export function createInputManager(callbacks) {
   return {
     state,
     sample,
+    setDroneMode,
+    sampleDroneMove,
     setControlMode,
     setGamepadConfig,
     rumbleGamepad,

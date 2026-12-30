@@ -149,6 +149,9 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     paintGeoVertexColor,
     createSignTexture,
     sampleTerrainY,
+    applyFakeSss,
+    sunDirUniform,
+    sunShaftObjects,
     detailObjects,
     tunnelLights,
     rcObbGs,
@@ -336,46 +339,74 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     const spanW = bL + bR + 2.4;
     const roofCenterLat = (bR - bL) * 0.5;
 
-    // Ceiling slab (solid dark concrete)
+    // Ceiling slab (solid dark concrete with subtle edge AO)
     const roof = new THREE.BoxGeometry(spanW, 0.72, segLen + 0.55);
     quat.setFromAxisAngle(yAxis, segYaw);
     pos.set(midX + nrX * roofCenterLat, midY + tunnelH + 0.36, midZ + nrZ * roofCenterLat);
     mat4.compose(pos, quat, scl);
     roof.applyMatrix4(mat4);
-    tunParts.push(paintGeoVertexColor(roof, 0x263140, tmpCol));
+    tunParts.push(paintGeoVertexColor(roof, 0x1e293b, tmpCol));
     roof.dispose();
 
-    // Solid mountain wall on +right (NW inland side)
-    const mWall = new THREE.BoxGeometry(1.15, tunnelH + 0.8, segLen + 0.55);
+    // Solid mountain wall on +right (NW inland side) with base-to-ceiling AO darkening
+    const mWallRaw = new THREE.BoxGeometry(1.15, tunnelH + 0.8, segLen + 0.55);
+    const mWall = paintGeoVertexColor(mWallRaw, 0x475569, tmpCol);
+    mWallRaw.dispose();
+    {
+      const wp = mWall.attributes.position;
+      const wc = mWall.attributes.color;
+      for (let vi = 0; vi < wp.count; vi++) {
+        const yNorm = Math.max(0, Math.min(1, (wp.getY(vi) + tunnelH * 0.5) / tunnelH));
+        const ao = yNorm < 0.2 ? 0.58 + yNorm * 2.1 : yNorm > 0.82 ? 1.0 - (yNorm - 0.82) * 1.75 : 1.0;
+        wc.setXYZ(vi, wc.getX(vi) * ao, wc.getY(vi) * ao, wc.getZ(vi) * ao);
+      }
+    }
     pos.set(midX + nrX * (bR + 0.55), midY + tunnelH * 0.5 - 0.1, midZ + nrZ * (bR + 0.55));
     mat4.compose(pos, quat, scl);
     mWall.applyMatrix4(mat4);
-    tunParts.push(paintGeoVertexColor(mWall, 0x475569, tmpCol));
-    mWall.dispose();
+    tunParts.push(mWall);
 
     // Seaward side (-right, SE): low parapet + continuous upper lintel beam
-    const parapet = new THREE.BoxGeometry(0.95, 1.3, segLen + 0.55);
+    const parapetRaw = new THREE.BoxGeometry(0.95, 1.3, segLen + 0.55);
+    const parapet = paintGeoVertexColor(parapetRaw, 0x64748b, tmpCol);
+    parapetRaw.dispose();
+    {
+      const pp = parapet.attributes.position;
+      const pc = parapet.attributes.color;
+      for (let vi = 0; vi < pp.count; vi++) {
+        const ao = pp.getY(vi) < 0 ? 0.62 : 1.0;
+        pc.setXYZ(vi, pc.getX(vi) * ao, pc.getY(vi) * ao, pc.getZ(vi) * ao);
+      }
+    }
     pos.set(midX - nrX * (bL + 0.45), midY + 0.45, midZ - nrZ * (bL + 0.45));
     mat4.compose(pos, quat, scl);
     parapet.applyMatrix4(mat4);
-    tunParts.push(paintGeoVertexColor(parapet, 0x64748b, tmpCol));
-    parapet.dispose();
+    tunParts.push(parapet);
 
     const lintel = new THREE.BoxGeometry(1.1, 1.25, segLen + 0.55);
     pos.set(midX - nrX * (bL + 0.45), midY + tunnelH - 0.45, midZ - nrZ * (bL + 0.45));
     mat4.compose(pos, quat, scl);
     lintel.applyMatrix4(mat4);
-    tunParts.push(paintGeoVertexColor(lintel, 0x3b4858, tmpCol));
+    tunParts.push(paintGeoVertexColor(lintel, 0x334155, tmpCol));
     lintel.dispose();
 
     // Open concrete columns every 10m on seaward side (-right)
     if (distAlong >= nextColDist) {
-      const col = new THREE.BoxGeometry(1.05, tunnelH + 0.4, 1.8);
+      const colRaw = new THREE.BoxGeometry(1.05, tunnelH + 0.4, 1.8);
+      const col = paintGeoVertexColor(colRaw, 0x94a3b8, tmpCol);
+      colRaw.dispose();
+      {
+        const cp = col.attributes.position;
+        const cc = col.attributes.color;
+        for (let vi = 0; vi < cp.count; vi++) {
+          const ao = Math.abs(cp.getY(vi)) > tunnelH * 0.35 ? 0.64 : 1.0;
+          cc.setXYZ(vi, cc.getX(vi) * ao, cc.getY(vi) * ao, cc.getZ(vi) * ao);
+        }
+      }
       pos.set(midX - nrX * (bL + 0.45), midY + tunnelH * 0.5, midZ - nrZ * (bL + 0.45));
       mat4.compose(pos, quat, scl);
       col.applyMatrix4(mat4);
-      tunParts.push(paintGeoVertexColor(col, 0x94a3b8, tmpCol));
-      col.dispose();
+      tunParts.push(col);
       nextColDist = distAlong + 10.0;
     }
 
@@ -403,10 +434,19 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     quat.setFromAxisAngle(yAxis, pyaw);
     pos.set(p.x + r.x * cLat, p.y + tunnelH + 1.05, p.z + r.z * cLat);
     mat4.compose(pos, quat, scl);
-    const pBeam = new THREE.BoxGeometry(spanW, 2.2, 2.4);
+    const pBeamRaw = new THREE.BoxGeometry(spanW, 2.2, 2.4);
+    const pBeam = paintGeoVertexColor(pBeamRaw, 0x334155, tmpCol);
+    pBeamRaw.dispose();
+    {
+      const bp = pBeam.attributes.position;
+      const bc = pBeam.attributes.color;
+      for (let vi = 0; vi < bp.count; vi++) {
+        const ao = bp.getY(vi) < 0 ? 0.56 : 1.0;
+        bc.setXYZ(vi, bc.getX(vi) * ao, bc.getY(vi) * ao, bc.getZ(vi) * ao);
+      }
+    }
     pBeam.applyMatrix4(mat4);
-    tunParts.push(paintGeoVertexColor(pBeam, 0x334155, tmpCol));
-    pBeam.dispose();
+    tunParts.push(pBeam);
 
     const signPlane = new THREE.PlaneGeometry(Math.min(13.5, spanW - 2.0), 1.65);
     const isStart = ps === tunnel.startS;
@@ -414,6 +454,65 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     signPlane.translate(0, 0, isStart ? 1.25 : -1.25);
     signPlane.applyMatrix4(mat4);
     portalParts.push(signPlane);
+
+    // Fake Volumetric Light Shafts at tunnel EXIT portal (1 draw call, day/sunset only, smooth view-angle + dual-end fade)
+    if (!isStart) {
+      const shaftParts = [];
+      for (let si = 0; si < 3; si++) {
+        const sg = new THREE.PlaneGeometry(5.5 + si * 2.2, 16.5);
+        sg.rotateX(-0.78);
+        sg.rotateY((si - 1) * 0.24);
+        sg.translate((si - 1) * 3.1, -3.2, -5.8 - si * 1.4);
+        const ni = sg.index ? sg.toNonIndexed() : sg;
+        if (ni !== sg) sg.dispose();
+        shaftParts.push(ni);
+      }
+      const shaftGeo = mergeGeometries(shaftParts, false);
+      shaftParts.forEach((g) => g.dispose());
+      const shaftMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        uniforms: {
+          uColor: { value: new THREE.Color(0xfff1c9) },
+          uOpacity: { value: 0.22 },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vNView;
+          varying vec3 vViewDir;
+          void main() {
+            vUv = uv;
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            vNView = normalize(normalMatrix * normal);
+            vViewDir = normalize(-mvPos.xyz);
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uColor;
+          uniform float uOpacity;
+          varying vec2 vUv;
+          varying vec3 vNView;
+          varying vec3 vViewDir;
+          void main() {
+            float edgeX = sin(vUv.x * 3.14159265);
+            float fadeY = smoothstep(0.0, 0.24, vUv.y) * pow(1.0 - vUv.y, 1.5);
+            float viewFade = pow(abs(dot(normalize(vNView), normalize(vViewDir))), 1.35);
+            float a = edgeX * edgeX * fadeY * viewFade * uOpacity;
+            gl_FragColor = vec4(uColor * a, a);
+          }
+        `,
+      });
+      const shaftMesh = new THREE.Mesh(shaftGeo, shaftMat);
+      shaftMesh.position.set(p.x + r.x * cLat, p.y + tunnelH + 0.1, p.z + r.z * cLat);
+      shaftMesh.rotation.y = pyaw;
+      shaftMesh.renderOrder = 4;
+      group.add(shaftMesh);
+      if (sunShaftObjects) sunShaftObjects.push(shaftMesh);
+      detailObjects.push(shaftMesh);
+    }
   }
 
   if (tunParts.length > 0) {
@@ -803,11 +902,9 @@ export function buildMonacoScenery(group, track, placedBounds, helpers) {
     const palmGeo = mergeGeometries(frondParts, false);
     frondParts.forEach((g) => g.dispose());
 
-    const palmInst = new THREE.InstancedMesh(
-      palmGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide }),
-      palms.length
-    );
+    const palmMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide });
+    if (applyFakeSss && sunDirUniform) applyFakeSss(palmMat, sunDirUniform, 0xd9f99d, 0.24);
+    const palmInst = new THREE.InstancedMesh(palmGeo, palmMat, palms.length);
     palmInst.frustumCulled = false;
     palms.forEach((pm, i) => {
       dummy.position.set(pm.tx, pm.y, pm.tz);

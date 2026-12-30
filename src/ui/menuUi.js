@@ -6,6 +6,7 @@ export function createMenuUi(settings, callbacks) {
   const resultsOverlay = document.getElementById('results-overlay');
   const assetStatusEl = document.getElementById('asset-status');
   const btnResume = document.getElementById('btn-resume');
+  const btnPauseDrone = document.getElementById('btn-pause-drone');
 
   // Showroom Hub tabs
   const shTabs = Array.from(document.querySelectorAll('.sh-tab[data-sh-tab]'));
@@ -247,6 +248,11 @@ export function createMenuUi(settings, callbacks) {
   btnResume?.addEventListener('click', () => {
     hideOverlays();
     callbacks.onResumeRace?.();
+  });
+
+  btnPauseDrone?.addEventListener('click', () => {
+    hideOverlays();
+    callbacks.onOpenDroneFromPause?.();
   });
 
   btnStartRace?.addEventListener('click', () => {
@@ -532,6 +538,7 @@ export function createMenuUi(settings, callbacks) {
 
   function showMenu(canResume = false) {
     if (btnResume) btnResume.style.display = canResume ? 'inline-flex' : 'none';
+    if (btnPauseDrone) btnPauseDrone.style.display = canResume ? 'inline-flex' : 'none';
     if (menuOverlay) menuOverlay.style.display = 'flex';
   }
 

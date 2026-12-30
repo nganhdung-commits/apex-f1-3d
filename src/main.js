@@ -325,6 +325,7 @@ async function bootstrap() {
       hudEditor.open();
     },
     onStartRace(isBot) {
+      if (camRig.isDroneActive()) exitDroneMode(true);
       audio.init();
       diag.resetStats();
       input.resetTouch();
@@ -448,9 +449,16 @@ async function bootstrap() {
       audio.setRadioEnabled?.(on);
     },
     onCycleCamera() {
+      if (camRig.isDroneActive()) {
+        exitDroneMode();
+        return camRig.getModeName();
+      }
       const label = camRig.cycleMode();
       menuUi.syncCamLabel(label);
       return label;
+    },
+    onOpenDroneFromPause() {
+      enterDroneMode(true);
     },
     onControlModeChange(mode) {
       input.setControlMode(mode);
@@ -555,6 +563,10 @@ async function bootstrap() {
       hud.showBanner(`CHỌN LỐP PIT TIẾP THEO: ${comp.toUpperCase()}`, 1.8, '#38bdf8');
     },
     onMenu() {
+      if (camRig.isDroneActive()) {
+        exitDroneMode();
+        return;
+      }
       const canResume = raceState.phase === 'countdown' || raceState.phase === 'racing';
       if (canResume) {
         if (raceState.paused) {
@@ -576,6 +588,7 @@ async function bootstrap() {
       syncShowroomPanel();
     },
     onStartOnlineRace({ role, localSlotIdx, players: olPlayers, roomSettings }) {
+      if (camRig.isDroneActive()) exitDroneMode(true);
       audio.init();
       diag.resetStats();
       input.resetTouch();
@@ -708,6 +721,94 @@ async function bootstrap() {
       syncRlModeChips();
       track.updateRacingLine(raceMgr.getLocalCar(), m);
     });
+  });
+
+  // === DRONE / FREE CAM CONTROLLER (v17.2) ===
+  const btnDroneEl = document.getElementById('btn-drone');
+  const btnDroneCenterEl = document.getElementById('btn-drone-center');
+  const btnDroneHudEl = document.getElementById('btn-drone-hud');
+  const btnDroneExitEl = document.getElementById('btn-drone-exit');
+  let wasPausedBeforeDrone = false;
+  let droneFromPauseMenu = false;
+  let droneHudHidden = false;
+
+  const sampleDroneFloorY = (x, z) => {
+    if (scenery?.sampleTerrainY) return scenery.sampleTerrainY(x, z);
+    return raceMgr.getLocalCar()?.y ?? 0;
+  };
+
+  function toggleDroneHud() {
+    droneHudHidden = !droneHudHidden;
+    stageEl?.classList.toggle('drone-hide-hud', droneHudHidden);
+    if (btnDroneHudEl) btnDroneHudEl.textContent = droneHudHidden ? 'SHOW HUD' : 'HIDE HUD';
+  }
+
+  function enterDroneMode(fromPause = false) {
+    const localCar = raceMgr.getLocalCar();
+    if (!localCar) return;
+    if (!camRig.isDroneActive()) {
+      wasPausedBeforeDrone = raceState.paused;
+      droneFromPauseMenu = !!fromPause;
+      if (!settings.isOnlineRace && (raceState.phase === 'countdown' || raceState.phase === 'racing')) {
+        raceState.paused = true;
+      }
+    }
+    droneHudHidden = false;
+    stageEl?.classList.add('drone-mode');
+    stageEl?.classList.remove('drone-hide-hud');
+    if (btnDroneEl) btnDroneEl.classList.add('active');
+    if (btnDroneHudEl) btnDroneHudEl.textContent = 'HIDE HUD';
+    camRig.enterDrone(localCar, sampleDroneFloorY);
+    input.setDroneMode(true, {
+      onOrbit: (dYaw, dPitch) => camRig.orbitDrone(dYaw, dPitch),
+      onZoom: (factor) => camRig.zoomDrone(factor),
+      onPan: (r, f, u) => camRig.panDrone(r, f, u),
+      getDist: () => camRig.getDroneState().dist,
+      onExit: () => exitDroneMode(false),
+      onToggleHud: toggleDroneHud,
+    });
+  }
+
+  function exitDroneMode(silent = false) {
+    if (!camRig.isDroneActive()) return;
+    const reopenPause = !silent && droneFromPauseMenu && (raceState.phase === 'countdown' || raceState.phase === 'racing');
+    camRig.exitDrone();
+    input.setDroneMode(false);
+    droneHudHidden = false;
+    stageEl?.classList.remove('drone-mode', 'drone-hide-hud');
+    if (btnDroneEl) btnDroneEl.classList.remove('active');
+    if (btnDroneHudEl) btnDroneHudEl.textContent = 'HIDE HUD';
+    if (!silent) {
+      if (reopenPause) {
+        raceState.paused = true;
+        menuUi.showMenu(true);
+      } else {
+        raceState.paused = wasPausedBeforeDrone;
+      }
+    }
+    droneFromPauseMenu = false;
+  }
+
+  btnDroneEl?.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (camRig.isDroneActive()) exitDroneMode(false);
+    else enterDroneMode(false);
+  });
+  btnDroneCenterEl?.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    camRig.centerDrone(raceMgr.getLocalCar());
+  });
+  btnDroneHudEl?.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    toggleDroneHud();
+  });
+  btnDroneExitEl?.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    exitDroneMode(false);
   });
 
   let resizeRaf = 0;
@@ -1111,7 +1212,7 @@ async function bootstrap() {
       camRig.updateShowroom(localCar, menuDt);
       audio.update(5500, 0, 0, 0, 0, false);
       vp.renderFrame(scene, camRig.camera, settings.quality);
-      diag.recordFrame(menuDt, renderer, nowMs);
+      diag.recordFrame(menuDt, renderer, nowMs, vp.getDynamicDpr());
       return;
     }
 
@@ -1148,7 +1249,7 @@ async function bootstrap() {
       );
       audio.updateSpatialAi(followCar, cars);
       vp.renderFrame(scene, camRig.camera, settings.quality);
-      diag.recordFrame(rawDt, renderer, nowMs);
+      diag.recordFrame(rawDt, renderer, nowMs, vp.getDynamicDpr());
       return;
     }
 
@@ -1168,17 +1269,24 @@ async function bootstrap() {
     }
 
     const localCar = raceMgr.getLocalCar();
-    const inTunnel = !!track.isInTunnel?.(localCar.sNorm);
+    const droneOn = camRig.isDroneActive();
+    if (droneOn) {
+      const dm = input.sampleDroneMove();
+      camRig.updateDrone(clampedDt, dm.right, dm.fwd, dm.up, dm.fast);
+    }
+    const focusObj = droneOn ? camRig.getDroneFocus() : localCar;
+    const inTunnel = droneOn ? false : !!track.isInTunnel?.(localCar.sNorm);
     const isWetOrNight = settings.theme === 'night' || settings.theme === 'rain';
     const camMode = camRig.getMode();
-    if (stageEl) stageEl.classList.toggle('cockpit-mode', camMode === 1 && raceState.phase !== 'menu');
-    updateCarLodAndShadows(localCar);
+    if (stageEl) stageEl.classList.toggle('cockpit-mode', !droneOn && camMode === 1 && raceState.phase !== 'menu');
+    updateCarLodAndShadows(focusObj);
     for (let i = 0; i < cars.length; i++) {
-      if (cars[i].active) cars[i].updateVisuals(camMode, nowMs, cars, isWetOrNight);
+      if (cars[i].active) cars[i].updateVisuals(droneOn ? 2 : camMode, nowMs, cars, isWetOrNight);
     }
 
-    if (!raceState.paused) {
-      if (simActive && settings.theme === 'rain' && !inTunnel && localCar.speed > 18 && Math.random() < 0.45) {
+    if (!raceState.paused || droneOn) {
+      const pScale = vp.getParticleDensityScale ? vp.getParticleDensityScale(settings.quality) : 1;
+      if (!droneOn && simActive && settings.theme === 'rain' && !inTunnel && localCar.speed > 18 && Math.random() < 0.45 * pScale) {
         const fwdX = -Math.sin(localCar.heading);
         const fwdZ = -Math.cos(localCar.heading);
         scenery.particles.spawnRainSpray(
@@ -1189,14 +1297,16 @@ async function bootstrap() {
           localCar.vz
         );
       }
-      scenery.particles.update(clampedDt, camRig.camera.quaternion);
+      if (!raceState.paused) {
+        scenery.particles.update(clampedDt, camRig.camera.quaternion);
+      }
       const nearPit =
         localCar.inPitLane ||
         localCar.pitState !== 'none' ||
-        (track.pitBoxPt && Math.hypot(localCar.x - track.pitBoxPt.x, localCar.z - track.pitBoxPt.z) < 70);
+        (track.pitBoxPt && Math.hypot(focusObj.x - track.pitBoxPt.x, focusObj.z - track.pitBoxPt.z) < 70);
       scenery.updatePitCrew(localCar.pitState === 'servicing', nowMs * 0.001, nearPit);
       scenery.updateFlagPanels?.(raceState.yellowSectors, raceState.vscActive);
-      scenery.updateAmbient?.(nowMs * 0.001, localCar);
+      scenery.updateAmbient?.(nowMs * 0.001, focusObj);
     }
     ghostMgr.updatePlayback(
       localCar.lapTime,
@@ -1204,22 +1314,24 @@ async function bootstrap() {
       localCar,
       track
     );
-    scenery.updateDynamicLights?.(localCar, ((settings.theme === 'night' || settings.theme === 'rain') && settings.quality !== 'low') || inTunnel, inTunnel);
-    env.update(localCar, clampedDt, inTunnel);
-    if (raceState.phase === 'countdown') {
+    scenery.updateDynamicLights?.(focusObj, ((settings.theme === 'night' || settings.theme === 'rain') && settings.quality !== 'low') || inTunnel, inTunnel);
+    env.update(focusObj, clampedDt, inTunnel);
+    if (raceState.phase === 'countdown' && !raceState.paused) {
       raceState._cdSweepSec = (raceState._cdSweepSec || 0) + clampedDt;
-    } else {
+    } else if (raceState.phase !== 'countdown') {
       raceState._cdSweepSec = 0;
     }
-    if (raceState.phase === 'menu') {
-      camRig.updateShowroom(localCar, clampedDt);
-    } else if (raceState.phase === 'countdown' && !settings.autoTestBot && raceState._cdSweepSec < 1.5 && camMode !== 1) {
-      camRig.updateCountdownSweep?.(localCar, raceState._cdSweepSec, clampedDt);
-    } else {
-      camRig.update(localCar, clampedDt, input.state.lookBack);
+    if (!droneOn) {
+      if (raceState.phase === 'menu') {
+        camRig.updateShowroom(localCar, clampedDt);
+      } else if (raceState.phase === 'countdown' && !settings.autoTestBot && raceState._cdSweepSec < 1.5 && camMode !== 1) {
+        camRig.updateCountdownSweep?.(localCar, raceState._cdSweepSec, clampedDt);
+      } else {
+        camRig.update(localCar, clampedDt, input.state.lookBack);
+      }
     }
 
-    if (simActive) {
+    if (simActive && !droneOn) {
       if (localCar.onCurb && localCar.speed > 18) triggerHaptic(8);
       audio.update(localCar.rpm, localCar.inThrottle, localCar.slipRatio, localCar.onCurb ? localCar.kerbDepth || 0.5 : 0, localCar.speed, true, {
         drsActive: localCar.drsActive,
@@ -1242,14 +1354,14 @@ async function bootstrap() {
       }
       vp.stepDynamicResolution(diag.data.fps, settings.quality, clampedDt, nowMs, (msg) => {
         hud.showBanner(msg, 3.2, '#ff9f0a');
-      });
+      }, rawDt * 1000, true);
     } else {
       audio.update(5500, 0, 0, 0, 0, false);
     }
 
-    vp.updateMirrors(scene, localCar, settings.quality, camMode, nowMs);
+    if (!droneOn) vp.updateMirrors(scene, localCar, settings.quality, camMode, nowMs);
     vp.renderFrame(scene, camRig.camera, settings.quality);
-    diag.recordFrame(rawDt, renderer, nowMs);
+    diag.recordFrame(rawDt, renderer, nowMs, vp.getDynamicDpr());
   }
 
   window.addEventListener('beforeunload', () => {

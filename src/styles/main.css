@@ -58,10 +58,11 @@ html,body {
   pointer-events:none;
   z-index:3;
   opacity:0;
-  background:repeating-conic-gradient(from 0deg at 50% 50%,#fff0 0deg 8deg,#ffffff14 8deg 9.5deg);
-  -webkit-mask-image:radial-gradient(ellipse at center,transparent 55%,black 96%);
-  mask-image:radial-gradient(ellipse at center,transparent 55%,black 96%);
-  transition:opacity .14s ease
+  background:repeating-conic-gradient(from 0deg at 50% 50%,transparent 0deg 6.8deg,rgba(255,255,255,.11) 6.8deg 7.35deg,transparent 7.35deg 11deg);
+  -webkit-mask-image:radial-gradient(ellipse at center,transparent 70%,black 98%);
+  mask-image:radial-gradient(ellipse at center,transparent 70%,black 98%);
+  transition:opacity .12s ease;
+  will-change:opacity
 }
 #portrait-banner {
   position:absolute;
@@ -3154,3 +3155,132 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
 #mfd-box.mfd-collapsed .mfd-bb-val {
   display: none;
 }
+
+/* === DRONE / FREE CAM (v17.2) === */
+#btn-drone {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+#btn-drone.active {
+  background: rgba(14, 165, 233, 0.35);
+  border-color: #38bdf8;
+  color: #fff;
+}
+.drone-pause-btn {
+  flex: 0 0 auto;
+  padding: 0 12px;
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+#drone-bar {
+  position: absolute;
+  left: 50%;
+  bottom: max(10px, env(safe-area-inset-bottom, 10px));
+  transform: translateX(-50%);
+  z-index: 45;
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  max-width: min(96vw, 720px);
+  width: max-content;
+  background: rgba(7, 11, 20, 0.84);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.drone-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.drone-badge {
+  background: linear-gradient(135deg, #0ea5e9, #2563eb);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  padding: 3px 7px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.drone-hint {
+  font-size: 10px;
+  font-weight: 600;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.drone-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+#drone-bar .hud-btn {
+  width: auto;
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+#drone-bar .drone-exit-btn {
+  background: rgba(225, 6, 0, 0.88);
+  border-color: rgba(248, 113, 113, 0.75);
+  color: #fff;
+}
+#stage.drone-mode #controls-left,
+#stage.drone-mode #controls-right,
+#stage.drone-mode #speed-lines,
+#stage.drone-mode #input-telemetry,
+#stage.drone-mode #proximity-radar,
+#stage.drone-mode #hud-dash,
+#stage.drone-mode #pit-panel,
+#stage.drone-mode #tt-ready-overlay,
+#stage.drone-mode #start-lights {
+  display: none !important;
+}
+#stage.drone-mode #drone-bar {
+  display: flex;
+}
+#stage.drone-mode #gl-canvas {
+  cursor: grab;
+  touch-action: none;
+}
+#stage.drone-mode #gl-canvas:active {
+  cursor: grabbing;
+}
+#stage.drone-mode.drone-hide-hud #hud {
+  display: none !important;
+}
+#stage.drone-mode.drone-hide-hud #drone-bar {
+  opacity: 0.76;
+}
+@media (max-width: 900px) and (max-height: 460px) {
+  #drone-bar {
+    gap: 7px;
+    padding: 5px 8px;
+    bottom: max(6px, env(safe-area-inset-bottom, 6px));
+  }
+  .drone-hint {
+    display: none;
+  }
+  #drone-bar .hud-btn {
+    padding: 5px 8px;
+    font-size: 10px;
+  }
+}
+#stage.force-landscape #drone-bar {
+  bottom: max(8px, var(--safe-b, 8px));
+  padding: 5px 8px;
+}
+#stage.force-landscape .drone-hint {
+  display: none;
+}
+

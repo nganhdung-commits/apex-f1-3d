@@ -4,9 +4,18 @@ const targetPos = new THREE.Vector3();
 const targetLook = new THREE.Vector3();
 const smoothPos = new THREE.Vector3();
 const smoothLook = new THREE.Vector3();
+const _droneTarget = new THREE.Vector3();
+const _droneCamPos = new THREE.Vector3();
+const _droneStartPos = new THREE.Vector3();
+const _droneStartLook = new THREE.Vector3();
+const _droneDesiredPos = new THREE.Vector3();
+const _droneDesiredLook = new THREE.Vector3();
+const _droneFocus = { renderX: 0, renderY: 0, renderZ: 0, x: 0, y: 0, z: 0, vx: 0, vz: 0 };
 
 export function createCameraRig(aspect) {
-  const camera = new THREE.PerspectiveCamera(64, aspect, 0.08, 5200);
+  const BASE_FAR = 5200;
+  const DRONE_FAR = 9500;
+  const camera = new THREE.PerspectiveCamera(64, aspect, 0.08, BASE_FAR);
   const modes = ['T-CAM', 'COCKPIT', 'CHASE'];
   let modeIdx = 0;
   let trauma = 0;
@@ -15,8 +24,164 @@ export function createCameraRig(aspect) {
   let gLong = 0;
   let showroomAngle = 0.7;
 
+  // Drone / Free Cam state (strictly separate from racing modes cycle)
+  let droneActive = false;
+  let savedFar = BASE_FAR;
+  let savedFov = 64;
+  let droneYaw = 0;
+  let dronePitch = 0.56;
+  let droneDist = 52;
+  let droneEnterT = 1;
+  let droneGroundFn = null;
+  let droneDefaultY = 0;
+
   function addTrauma(amount) {
     trauma = Math.min(1, trauma + amount);
+  }
+
+  function enterDrone(focusCar, sampleGroundY = null) {
+    if (!droneActive) {
+      savedFar = camera.far || BASE_FAR;
+      savedFov = camera.fov || 64;
+      _droneStartPos.copy(camera.position);
+      camera.getWorldDirection(_droneStartLook).multiplyScalar(25).add(camera.position);
+    }
+    droneActive = true;
+    droneGroundFn = typeof sampleGroundY === 'function' ? sampleGroundY : null;
+    if (camera.far !== DRONE_FAR) {
+      camera.far = DRONE_FAR;
+      camera.updateProjectionMatrix();
+    }
+    if (focusCar) {
+      const gx = Number.isFinite(focusCar.renderX) ? focusCar.renderX : focusCar.x || 0;
+      const gy = Number.isFinite(focusCar.renderY) ? focusCar.renderY : focusCar.y || 0;
+      const gz = Number.isFinite(focusCar.renderZ) ? focusCar.renderZ : focusCar.z || 0;
+      const h = Number.isFinite(focusCar.renderHeading) ? focusCar.renderHeading : focusCar.heading || 0;
+      droneDefaultY = gy;
+      _droneTarget.set(gx, gy + 1.2, gz);
+      droneYaw = h + Math.PI * 0.18;
+      dronePitch = 0.56;
+      droneDist = 52;
+    }
+    droneEnterT = 0;
+    syncDroneFocus();
+  }
+
+  function centerDrone(focusCar) {
+    if (!focusCar) return;
+    const gx = Number.isFinite(focusCar.renderX) ? focusCar.renderX : focusCar.x || 0;
+    const gy = Number.isFinite(focusCar.renderY) ? focusCar.renderY : focusCar.y || 0;
+    const gz = Number.isFinite(focusCar.renderZ) ? focusCar.renderZ : focusCar.z || 0;
+    const h = Number.isFinite(focusCar.renderHeading) ? focusCar.renderHeading : focusCar.heading || 0;
+    _droneTarget.set(gx, gy + 1.2, gz);
+    droneYaw = h + Math.PI * 0.18;
+    dronePitch = 0.56;
+    droneDist = 52;
+    droneEnterT = 0.45;
+    syncDroneFocus();
+  }
+
+  function exitDrone() {
+    if (!droneActive) return;
+    droneActive = false;
+    droneGroundFn = null;
+    if (camera.far !== savedFar) {
+      camera.far = savedFar;
+    }
+    camera.fov = savedFov;
+    prevFov = savedFov;
+    camera.updateProjectionMatrix();
+    initialized = false;
+  }
+
+  function isDroneActive() {
+    return droneActive;
+  }
+
+  function syncDroneFocus() {
+    _droneFocus.renderX = _droneTarget.x;
+    _droneFocus.renderY = _droneTarget.y;
+    _droneFocus.renderZ = _droneTarget.z;
+    _droneFocus.x = _droneTarget.x;
+    _droneFocus.y = _droneTarget.y;
+    _droneFocus.z = _droneTarget.z;
+    return _droneFocus;
+  }
+
+  function getDroneFocus() {
+    return syncDroneFocus();
+  }
+
+  function orbitDrone(dYaw, dPitch) {
+    droneYaw -= dYaw;
+    dronePitch = Math.max(0.06, Math.min(1.48, dronePitch + dPitch));
+  }
+
+  function zoomDrone(scaleFactor) {
+    const f = Math.max(0.4, Math.min(2.5, scaleFactor || 1));
+    droneDist = Math.max(3.5, Math.min(1450, droneDist * f));
+  }
+
+  function panDrone(rightAmount, fwdAmount, upAmount = 0) {
+    const sinY = Math.sin(droneYaw);
+    const cosY = Math.cos(droneYaw);
+    // Horizontal forward points from camera toward target: (-sinY, 0, -cosY)
+    const fwdX = -sinY;
+    const fwdZ = -cosY;
+    const rightX = cosY;
+    const rightZ = -sinY;
+    _droneTarget.x += rightX * rightAmount + fwdX * fwdAmount;
+    _droneTarget.z += rightZ * rightAmount + fwdZ * fwdAmount;
+    _droneTarget.y += upAmount;
+    const minGround = droneGroundFn ? droneGroundFn(_droneTarget.x, _droneTarget.z) : droneDefaultY - 40;
+    const safeMinY = Number.isFinite(minGround) ? minGround - 1.5 : -25;
+    _droneTarget.y = Math.max(safeMinY, Math.min(720, _droneTarget.y));
+  }
+
+  function updateDrone(dt, moveRight = 0, moveFwd = 0, moveUp = 0, fast = false) {
+    if (!droneActive) return;
+    const safeDt = Math.max(0.001, Math.min(0.08, dt || 0.016));
+    if (moveRight !== 0 || moveFwd !== 0 || moveUp !== 0) {
+      const speed = Math.max(12, droneDist * 0.72) * (fast ? 2.5 : 1.0);
+      panDrone(moveRight * speed * safeDt, moveFwd * speed * safeDt, moveUp * speed * 0.75 * safeDt);
+    }
+
+    const cosP = Math.cos(dronePitch);
+    const sinP = Math.sin(dronePitch);
+    const sinY = Math.sin(droneYaw);
+    const cosY = Math.cos(droneYaw);
+    _droneDesiredPos.set(
+      _droneTarget.x + sinY * cosP * droneDist,
+      _droneTarget.y + sinP * droneDist,
+      _droneTarget.z + cosY * cosP * droneDist
+    );
+
+    const floorY = droneGroundFn ? droneGroundFn(_droneDesiredPos.x, _droneDesiredPos.z) : -35;
+    if (Number.isFinite(floorY) && _droneDesiredPos.y < floorY + 1.2) {
+      _droneDesiredPos.y = floorY + 1.2;
+    }
+    _droneDesiredLook.copy(_droneTarget);
+
+    if (droneEnterT < 1) {
+      droneEnterT = Math.min(1, droneEnterT + safeDt / 0.55);
+      const ease = droneEnterT * droneEnterT * (3 - 2 * droneEnterT);
+      _droneCamPos.lerpVectors(_droneStartPos, _droneDesiredPos, ease);
+      targetLook.lerpVectors(_droneStartLook, _droneDesiredLook, ease);
+      camera.position.copy(_droneCamPos);
+      camera.lookAt(targetLook);
+    } else {
+      const k = 1 - Math.exp(-18 * safeDt);
+      camera.position.lerp(_droneDesiredPos, k);
+      camera.lookAt(_droneDesiredLook);
+    }
+
+    const targetFov = 58;
+    if (Math.abs(camera.fov - targetFov) > 0.05) {
+      camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-7 * safeDt));
+      prevFov = camera.fov;
+      camera.updateProjectionMatrix();
+    }
+    syncDroneFocus();
   }
 
   function updateShowroom(car, dt) {
@@ -181,11 +346,15 @@ export function createCameraRig(aspect) {
       camera.rotation.z += cornerRoll + shakeRoll;
     }
 
+    // Comfort-tuned Dynamic FOV (max +8.5° total excursion for zero motion sickness)
     const baseFov = modeIdx === 1 ? 68 : modeIdx === 0 ? 63 : 60;
-    const boostFov = car.drsActive || car.ersActive ? 3.0 : 0;
-    const desiredFov = Math.min(85, baseFov + 14 * Math.pow(speedNorm, 1.35) + boostFov);
-    camera.fov += (desiredFov - camera.fov) * (1 - Math.exp(-7 * dt));
-    if (Math.abs(camera.fov - prevFov) > 0.02) {
+    const speedFov = 6.2 * Math.pow(speedNorm, 1.35);
+    const boostFov = car.drsActive || car.ersActive ? 1.5 : 0;
+    const kerbFov = kerbShakeEnv > 0.05 ? kerbShakeEnv * 0.45 : 0;
+    const bumpFov = trauma > 0.02 ? Math.min(0.8, trauma * 0.9) : 0;
+    const desiredFov = Math.min(baseFov + 8.5, baseFov + speedFov + boostFov + kerbFov + bumpFov);
+    camera.fov += (desiredFov - camera.fov) * (1 - Math.exp(-7.5 * dt));
+    if (Math.abs(camera.fov - prevFov) > 0.03) {
       prevFov = camera.fov;
       camera.updateProjectionMatrix();
     }
@@ -221,5 +390,34 @@ export function createCameraRig(aspect) {
     }
   }
 
-  return { camera, update, updateShowroom, updateCountdownSweep, addTrauma, cycleMode, setMode, getMode, getModeName };
+  return {
+    camera,
+    update,
+    updateShowroom,
+    updateCountdownSweep,
+    addTrauma,
+    cycleMode,
+    setMode,
+    getMode,
+    getModeName,
+    enterDrone,
+    exitDrone,
+    centerDrone,
+    orbitDrone,
+    zoomDrone,
+    panDrone,
+    updateDrone,
+    isDroneActive,
+    getDroneFocus,
+    getDroneState: () => ({
+      active: droneActive,
+      yaw: droneYaw,
+      pitch: dronePitch,
+      dist: droneDist,
+      far: camera.far,
+      targetX: _droneTarget.x,
+      targetY: _droneTarget.y,
+      targetZ: _droneTarget.z,
+    }),
+  };
 }

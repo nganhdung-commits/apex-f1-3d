@@ -311,7 +311,7 @@ function getSharedBrakeDiscGeo() {
 
 function getSharedBlobShadowGeo() {
   if (!sharedBlobShadowGeo) {
-    sharedBlobShadowGeo = new THREE.PlaneGeometry(2.55, 5.6);
+    sharedBlobShadowGeo = new THREE.PlaneGeometry(2.42, 5.42);
   }
   return sharedBlobShadowGeo;
 }
@@ -675,7 +675,8 @@ function buildProceduralF1Car(car, assets) {
 
   const blobShadow = new THREE.Mesh(getSharedBlobShadowGeo(), assets.materials.blobShadow);
   blobShadow.rotation.x = -Math.PI / 2;
-  blobShadow.position.set(0, 0.012, 0);
+  blobShadow.position.set(0, 0.025, 0);
+  blobShadow.renderOrder = 1;
   chassisPitchGroup.add(blobShadow);
 
   const drsPivot = new THREE.Group();
@@ -1103,7 +1104,8 @@ function buildGlbF1Car(car, assets) {
       const m = matCache.get(key);
       if (m && m.isMeshPhysicalMaterial) {
         m.clearcoat = 1.0;
-        m.clearcoatRoughness = 0.12;
+        m.clearcoatRoughness = 0.08;
+        m.envMapIntensity = 1.32;
         if (key !== 'mat_body_secondary') m.metalness = Math.max(0.25, Math.min(0.4, m.metalness || 0.28));
       }
     }

@@ -133,67 +133,152 @@ function heightCanvasToNormalTexture(canvas, strength = 2) {
   return tex;
 }
 
-function createAsphaltTextures() {
+function tileableHash(ix, iy, period) {
+  const px = ((ix % period) + period) % period;
+  const py = ((iy % period) + period) % period;
+  const s = Math.sin(px * 127.1 + py * 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+
+function tileableValueNoise(x, y, period) {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = tileableHash(ix, iy, period);
+  const b = tileableHash(ix + 1, iy, period);
+  const c = tileableHash(ix, iy + 1, period);
+  const d = tileableHash(ix + 1, iy + 1, period);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+function tileableFbm(u, v) {
+  const n1 = tileableValueNoise(u * 4, v * 4, 4) * 0.52;
+  const n2 = tileableValueNoise(u * 12, v * 12, 12) * 0.28;
+  const n3 = tileableValueNoise(u * 32, v * 32, 32) * 0.20;
+  return n1 + n2 + n3;
+}
+
+function createAsphaltTextures(maxAniso = 8) {
+  const sizeA = 512;
   const albedoCanvas = document.createElement('canvas');
-  albedoCanvas.width = 512;
-  albedoCanvas.height = 512;
+  albedoCanvas.width = sizeA;
+  albedoCanvas.height = sizeA;
   const ctx = albedoCanvas.getContext('2d');
-  const img = ctx.createImageData(512, 512);
+  const img = ctx.createImageData(sizeA, sizeA);
   const data = img.data;
-  for (let i = 0; i < data.length; i += 4) {
-    const n = ((Math.random() * 34) | 0) - 17;
-    const speck = Math.random() < 0.06 ? 16 : 0;
-    const v = Math.max(24, Math.min(70, 44 + n + speck));
-    data[i] = v - 2;
-    data[i + 1] = v;
-    data[i + 2] = v + 4;
-    data[i + 3] = 255;
+
+  // Multi-octave FBM asphalt albedo with rubbered racing line & subtle aggregate grain
+  for (let y = 0; y < sizeA; y++) {
+    const v = y / sizeA;
+    for (let x = 0; x < sizeA; x++) {
+      const u = x / sizeA;
+      const macro = tileableFbm(u, v); // 0..1
+      const patch = tileableValueNoise(u * 3 + 1.7, v * 3 + 2.3, 3);
+      const grain = (tileableHash(x, y, sizeA) - 0.5) * 26;
+      const speck = tileableHash(x + 173, y + 91, sizeA) > 0.94 ? 14 : 0;
+
+      // Twin wheel-track wear bands around u = 0.36 & 0.64
+      const dL = (u - 0.36) / 0.11;
+      const dR = (u - 0.64) / 0.11;
+      const lineWear = Math.max(0, Math.min(1, Math.exp(-dL * dL) + Math.exp(-dR * dR)));
+      const wearDark = lineWear * 13;
+
+      const base = 42 + (macro - 0.5) * 22 + (patch - 0.5) * 10 + grain * 0.65 + speck - wearDark;
+      const val = Math.max(20, Math.min(78, base));
+      const idx = (y * sizeA + x) * 4;
+      data[idx] = val - 2;
+      data[idx + 1] = val;
+      data[idx + 2] = val + 4;
+      data[idx + 3] = 255;
+    }
   }
   ctx.putImageData(img, 0, 0);
 
-  const grad = ctx.createLinearGradient(0, 0, 512, 0);
+  // Subtle shoulder rubber gradient & crisp white track edge lines
+  const grad = ctx.createLinearGradient(0, 0, sizeA, 0);
   grad.addColorStop(0, 'rgba(0,0,0,0)');
-  grad.addColorStop(0.24, 'rgba(12,13,16,0.44)');
-  grad.addColorStop(0.38, 'rgba(8,9,12,0.65)');
-  grad.addColorStop(0.5, 'rgba(16,18,22,0.34)');
-  grad.addColorStop(0.62, 'rgba(8,9,12,0.65)');
-  grad.addColorStop(0.76, 'rgba(12,13,16,0.44)');
+  grad.addColorStop(0.24, 'rgba(10,12,16,0.22)');
+  grad.addColorStop(0.38, 'rgba(6,7,10,0.42)');
+  grad.addColorStop(0.5, 'rgba(14,16,20,0.18)');
+  grad.addColorStop(0.62, 'rgba(6,7,10,0.42)');
+  grad.addColorStop(0.76, 'rgba(10,12,16,0.22)');
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 512);
-  ctx.fillStyle = '#e2e6ec';
-  ctx.fillRect(6, 0, 11, 512);
-  ctx.fillRect(495, 0, 11, 512);
+  ctx.fillRect(0, 0, sizeA, sizeA);
+  ctx.fillStyle = '#e6eaef';
+  ctx.fillRect(6, 0, 11, sizeA);
+  ctx.fillRect(sizeA - 17, 0, 11, sizeA);
 
   const map = new THREE.CanvasTexture(albedoCanvas);
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
   map.repeat.set(1, 260);
-  map.anisotropy = 8;
+  map.anisotropy = Math.min(8, Math.max(1, maxAniso));
   map.colorSpace = THREE.SRGBColorSpace;
 
+  // Synchronized 256x256 height canvas (for Sobel normalMap) & high-contrast roughness canvas
+  const sizeR = 256;
+  const heightCanvas = document.createElement('canvas');
+  heightCanvas.width = sizeR;
+  heightCanvas.height = sizeR;
+  const hCtx = heightCanvas.getContext('2d');
+  const hImg = hCtx.createImageData(sizeR, sizeR);
+  const hData = hImg.data;
+
   const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = 256;
-  roughCanvas.height = 256;
+  roughCanvas.width = sizeR;
+  roughCanvas.height = sizeR;
   const rCtx = roughCanvas.getContext('2d');
-  const rImg = rCtx.createImageData(256, 256);
+  const rImg = rCtx.createImageData(sizeR, sizeR);
   const rData = rImg.data;
-  for (let i = 0; i < rData.length; i += 4) {
-    const v = 205 + ((Math.random() * 44) | 0);
-    rData[i] = v;
-    rData[i + 1] = v;
-    rData[i + 2] = v;
-    rData[i + 3] = 255;
+
+  for (let y = 0; y < sizeR; y++) {
+    const v = y / sizeR;
+    for (let x = 0; x < sizeR; x++) {
+      const u = x / sizeR;
+      const macro = tileableFbm(u, v);
+      const fine = tileableHash(x, y, sizeR);
+      const hVal = Math.max(0, Math.min(255, Math.round(macro * 165 + fine * 90)));
+
+      // Racing line / polished damp patches: low roughness (0.14–0.28 => 36–72)
+      // Dry matte outer asphalt: high roughness (0.76–0.94 => 194–240)
+      const dL = (u - 0.36) / 0.14;
+      const dR = (u - 0.64) / 0.14;
+      const linePolish = Math.max(0, Math.min(1, Math.exp(-dL * dL) + Math.exp(-dR * dR)));
+      const dampPatch = macro > 0.59 ? Math.min(1, (macro - 0.59) * 3.8) : 0;
+      const sheen = Math.max(linePolish * 0.85, dampPatch * 0.72);
+      const dryRough = 198 + Math.round(macro * 32 + fine * 14);
+      const wetRough = 38 + Math.round(fine * 30);
+      const rVal = Math.max(32, Math.min(244, Math.round(dryRough + (wetRough - dryRough) * sheen)));
+
+      const idx = (y * sizeR + x) * 4;
+      hData[idx] = hVal;
+      hData[idx + 1] = hVal;
+      hData[idx + 2] = hVal;
+      hData[idx + 3] = 255;
+
+      rData[idx] = rVal;
+      rData[idx + 1] = rVal;
+      rData[idx + 2] = rVal;
+      rData[idx + 3] = 255;
+    }
   }
+  hCtx.putImageData(hImg, 0, 0);
   rCtx.putImageData(rImg, 0, 0);
 
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
   roughnessMap.wrapS = THREE.RepeatWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
-  roughnessMap.repeat.set(2, 260);
+  roughnessMap.repeat.set(1, 260);
+  roughnessMap.anisotropy = Math.min(4, Math.max(1, maxAniso));
 
-  const normalMap = heightCanvasToNormalTexture(roughCanvas, 2.3);
-  normalMap.repeat.set(2, 260);
+  // Normal map generated directly from synchronized heightCanvas via Sobel derivative filter
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, 2.55);
+  normalMap.repeat.set(1, 260);
+  normalMap.anisotropy = Math.min(4, Math.max(1, maxAniso));
 
   return { map, normalMap, roughnessMap };
 }
@@ -398,17 +483,68 @@ function createGrandstandTexture() {
 }
 
 function createBlobShadowTexture() {
+  const w = 256;
+  const h = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 256;
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext('2d');
-  const grad = ctx.createRadialGradient(64, 128, 12, 64, 128, 62);
-  grad.addColorStop(0, 'rgba(0,0,0,0.86)');
-  grad.addColorStop(0.65, 'rgba(0,0,0,0.50)');
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 128, 256);
-  return new THREE.CanvasTexture(canvas);
+  ctx.clearRect(0, 0, w, h);
+
+  // Soft outer penumbra
+  ctx.save();
+  ctx.translate(w * 0.5, h * 0.5);
+  ctx.scale(1.0, 1.92);
+  const outer = ctx.createRadialGradient(0, 0, 18, 0, 0, 118);
+  outer.addColorStop(0, 'rgba(0,0,0,0.68)');
+  outer.addColorStop(0.55, 'rgba(0,0,0,0.40)');
+  outer.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = outer;
+  ctx.beginPath();
+  ctx.arc(0, 0, 118, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Tight dark core under flat floor & diffuser
+  ctx.save();
+  ctx.translate(w * 0.5, h * 0.52);
+  ctx.scale(0.52, 1.48);
+  const core = ctx.createRadialGradient(0, 0, 10, 0, 0, 108);
+  core.addColorStop(0, 'rgba(0,0,0,0.72)');
+  core.addColorStop(0.7, 'rgba(0,0,0,0.38)');
+  core.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(0, 0, 108, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 4-wheel contact AO patches (FL, FR, RL, RR)
+  const wheels = [
+    [48, 128, 34, 48],
+    [208, 128, 34, 48],
+    [44, 378, 38, 52],
+    [212, 378, 38, 52],
+  ];
+  for (const [wx, wy, rx, ry] of wheels) {
+    ctx.save();
+    ctx.translate(wx, wy);
+    ctx.scale(rx / 40, ry / 40);
+    const wg = ctx.createRadialGradient(0, 0, 4, 0, 0, 40);
+    wg.addColorStop(0, 'rgba(0,0,0,0.82)');
+    wg.addColorStop(0.65, 'rgba(0,0,0,0.36)');
+    wg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = wg;
+    ctx.beginPath();
+    ctx.arc(0, 0, 40, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
 }
 
 export async function loadGameAssets(renderer) {
@@ -543,7 +679,8 @@ export async function loadGameAssets(renderer) {
     carModel.add(legacyCarScene);
   }
 
-  const asphaltProc = createAsphaltTextures();
+  const maxAniso = renderer?.capabilities?.getMaxAnisotropy?.() || 8;
+  const asphaltProc = createAsphaltTextures(maxAniso);
   const carbonProc = createCarbonTextures();
   const roomEnv = new RoomEnvironment();
   const fallbackEnvMap = pmrem.fromScene(roomEnv, 0.04).texture;
@@ -553,10 +690,10 @@ export async function loadGameAssets(renderer) {
     asphalt: new THREE.MeshStandardMaterial({
       map: asphaltAlbedo || asphaltProc.map,
       normalMap: asphaltNormal || asphaltProc.normalMap,
-      normalScale: new THREE.Vector2(0.85, 0.85),
+      normalScale: new THREE.Vector2(0.68, 0.68),
       roughnessMap: asphaltRoughness || asphaltProc.roughnessMap,
       roughness: 0.9,
-      metalness: 0.03,
+      metalness: 0.04,
       side: THREE.DoubleSide,
     }),
     carbon: new THREE.MeshStandardMaterial({
@@ -599,7 +736,7 @@ export async function loadGameAssets(renderer) {
     blobShadow: new THREE.MeshBasicMaterial({
       map: createBlobShadowTexture(),
       transparent: true,
-      opacity: 0.84,
+      opacity: 0.9,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,

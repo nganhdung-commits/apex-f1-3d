@@ -407,6 +407,29 @@ export function buildTrack(scene, assets, env, config) {
     return runoffLeft + (4.6 - runoffLeft) * t;
   }
 
+  const runoffZones = Array.isArray(config.runoffZones) && config.runoffZones.length > 0 ? config.runoffZones : null;
+
+  function circDist(a, b) {
+    const d = Math.abs(wrapNorm(a) - wrapNorm(b));
+    return d > 0.5 ? 1 - d : d;
+  }
+
+  function getCustomSideRunoff(sNorm, side, baseRunoff) {
+    if (!runoffZones) return baseRunoff;
+    const s = wrapNorm(sNorm);
+    let cur = baseRunoff;
+    for (let i = 0; i < runoffZones.length; i++) {
+      const z = runoffZones[i];
+      if (z.side !== 'both' && z.side !== side) continue;
+      const d = circDist(s, z.sCenter);
+      if (d >= z.halfSpan) continue;
+      const feather = Math.min(z.halfSpan, Math.max(0.015, Math.min(0.025, z.feather ?? 0.02)));
+      const w = smoothstep01((z.halfSpan - d) / Math.max(1e-4, feather));
+      cur += (z.targetRunoff - cur) * w;
+    }
+    return cur;
+  }
+
   let clampedLeftBounds = null;
   let clampedRightBounds = null;
 
@@ -419,12 +442,12 @@ export function buildTrack(scene, assets, env, config) {
   }
 
   function getRawLeftWallBound(sNorm) {
-    const base = getTrackHalfWidth(sNorm) + getInterlagosLeftRunoff(sNorm) + getStreetExtraRunoff(sNorm);
+    const base = getTrackHalfWidth(sNorm) + getCustomSideRunoff(sNorm, 'left', getInterlagosLeftRunoff(sNorm)) + getStreetExtraRunoff(sNorm);
     return pitSide < 0 ? getPitWallExpansion(sNorm, base) : base;
   }
 
   function getRawRightWallBound(sNorm = 0) {
-    const base = getTrackHalfWidth(sNorm) + runoffRight + getStreetExtraRunoff(sNorm);
+    const base = getTrackHalfWidth(sNorm) + getCustomSideRunoff(sNorm, 'right', runoffRight) + getStreetExtraRunoff(sNorm);
     return pitSide > 0 ? getPitWallExpansion(sNorm, base) : base;
   }
 
@@ -1127,7 +1150,8 @@ export function buildTrack(scene, assets, env, config) {
         const p = points[i];
         const r = rights[i];
         const hw = halfWidths[i];
-        return { lx: p.x - r.x * (hw + 3.6), lz: p.z - r.z * (hw + 3.6), rx: p.x - r.x * (hw + 1.15), rz: p.z - r.z * (hw + 1.15), y: p.y };
+        const outOff = Math.max(hw + 1.2, Math.min(hw + 3.6, (clampedLeftBounds ? clampedLeftBounds[i] : hw + 3.6) - 0.05));
+        return { lx: p.x - r.x * outOff, lz: p.z - r.z * outOff, rx: p.x - r.x * (hw + 1.15), rz: p.z - r.z * (hw + 1.15), y: p.y };
       },
       0.08,
       1,
@@ -1141,7 +1165,8 @@ export function buildTrack(scene, assets, env, config) {
         const p = points[i];
         const r = rights[i];
         const hw = halfWidths[i];
-        return { lx: p.x + r.x * (hw + 1.15), lz: p.z + r.z * (hw + 1.15), rx: p.x + r.x * (hw + 3.6), rz: p.z + r.z * (hw + 3.6), y: p.y };
+        const outOff = Math.max(hw + 1.2, Math.min(hw + 3.6, (clampedRightBounds ? clampedRightBounds[i] : hw + 3.6) - 0.05));
+        return { lx: p.x + r.x * (hw + 1.15), lz: p.z + r.z * (hw + 1.15), rx: p.x + r.x * outOff, rz: p.z + r.z * outOff, y: p.y };
       },
       0.08,
       1,
@@ -1569,6 +1594,8 @@ export function buildTrack(scene, assets, env, config) {
     dailyBiome: config.dailyBiome || null,
     dailyBiomeLabel: config.dailyBiomeLabel || null,
     dailyTopo: config.dailyTopo || null,
+    dailyStyle: config.dailyStyle || null,
+    runoffZones: runoffZones || [],
     defaultTheme: config.defaultTheme || null,
     hasCustomPitSpline,
     samples,

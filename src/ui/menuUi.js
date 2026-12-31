@@ -419,8 +419,10 @@ export function createMenuUi(settings, callbacks) {
     if (!meta || !track) return;
     if (track.id === 'daily') {
       const bLbl = track.dailyBiomeLabel || BIOME_LABELS[track.dailyBiome] || track.dailyBiome || 'Daily';
+      const sLbl =
+        track.dailyStyle === 'street' ? 'Đường phố' : track.dailyStyle === 'hybrid' ? 'Hybrid' : 'GP';
       const tLbl = themeLabels[settings.theme] || settings.theme;
-      meta.textContent = `${track.dailyTopo || 'Circuit'} • ${bLbl} • ${(track.totalLength / 1000).toFixed(2)} km • ${tLbl} [${track.dailySeed || ''}]`;
+      meta.textContent = `${sLbl} • ${track.dailyTopo || 'Circuit'} • ${bLbl} • ${(track.totalLength / 1000).toFixed(2)} km • ${tLbl} [${track.dailySeed || ''}]`;
     } else {
       meta.textContent = `${track.name} • ${(track.totalLength / 1000).toFixed(2)} km • ${track.type === 'street' ? 'Đường phố' : 'Trường đua'}`;
     }
@@ -596,7 +598,7 @@ export function createMenuUi(settings, callbacks) {
       assetStatusEl.textContent = `Assets Loaded: ${loaded.join(', ')}`;
       assetStatusEl.style.color = '#00e676';
     } else {
-      const appVer = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '16.1.1';
+      const appVer = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '17.4.0';
       assetStatusEl.textContent = `Assets: Procedural PBR Ready (v${appVer})`;
     }
   }

@@ -28,7 +28,7 @@ import { createOnlineLobby } from './net/onlineLobby.js';
 import { createReplayManager, listSavedReplays, deleteReplayById } from './replay/replayManager.js';
 
 async function bootstrap() {
-  const appVer = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '16.1.1';
+  const appVer = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '17.4.0';
   document.title = `APEX F1 3D — World Championship (v${appVer})`;
   const appVerTagEl = document.getElementById('app-ver-tag');
   if (appVerTagEl) appVerTagEl.textContent = `v${appVer}`;

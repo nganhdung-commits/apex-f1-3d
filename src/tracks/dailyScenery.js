@@ -130,7 +130,11 @@ export function buildDailyScenery(group, track, placedBounds, helpers) {
   } = helpers;
 
   const biome = track.dailyBiome || 'alpine';
-  const rng = mulberry32(hashString(`${track.dailySeed || 'daily'}:${biome}:scenery`));
+  const isDailyStreet = track.type === 'street';
+  const defaultMinCenter = isDailyStreet ? 17 : 26;
+  const defaultWallMargin = isDailyStreet ? 2.6 : 4.5;
+  const defaultObbTrackMargin = isDailyStreet ? 2.2 : 4.0;
+  const rng = mulberry32(hashString(`${track.dailySeed || 'daily'}:${biome}:${track.dailyStyle || 'gp'}:scenery`));
   const n = track.samples;
   const pitPts = track.pitPoints || [];
   const pitHalfW = (track.pitRange?.width || 13) * 0.5;
@@ -144,12 +148,12 @@ export function buildDailyScenery(group, track, placedBounds, helpers) {
   const scl = new THREE.Vector3(1, 1, 1);
   const yAxis = new THREE.Vector3(0, 1, 0);
 
-  // Strict safety check: >= minCenterDist (default 26m) from every road & Pit Lane point, plus wallBound + margin
-  function isSafeFromRoadAndPit(x, z, radius = 2.0, minCenterDist = 26, wallMargin = 4.5) {
+  // Strict safety check: >= minCenterDist (17m street / 26m circuit) AND >= wBound + radius + wallMargin on every road & Pit Lane point
+  function isSafeFromRoadAndPit(x, z, radius = 2.0, minCenterDist = defaultMinCenter, wallMargin = defaultWallMargin) {
     if (biome === 'coastal' && x > coastalSeaX - 18 - radius) return false;
     const minC = minCenterDist + radius * 0.35;
     const minC2 = minC * minC;
-    for (let i = 0; i < n; i += 2) {
+    for (let i = 0; i < n; i++) {
       const p = track.points[i];
       const dx = x - p.x;
       const dz = z - p.z;
@@ -160,9 +164,9 @@ export function buildDailyScenery(group, track, placedBounds, helpers) {
       const req = wBound + radius + wallMargin;
       if (d2 < req * req) return false;
     }
-    const pReq = Math.max(minCenterDist, pitHalfW + radius + 7.5);
+    const pReq = Math.max(minCenterDist, pitHalfW + radius + (isDailyStreet ? 4.5 : 7.5));
     const pReq2 = pReq * pReq;
-    for (let i = 0; i < pitPts.length; i += 2) {
+    for (let i = 0; i < pitPts.length; i++) {
       const pp = pitPts[i];
       const dx = x - pp.x;
       const dz = z - pp.z;
@@ -171,13 +175,14 @@ export function buildDailyScenery(group, track, placedBounds, helpers) {
     return true;
   }
 
-  function isObbSafeAll(obb, trackMargin = 4.0) {
+  function isObbSafeAll(obb, trackMargin = defaultObbTrackMargin) {
     if (obbOverlapsTrack(obb, track, trackMargin)) return false;
-    if (placedBounds.garage && obbIntersectsObb(obb, placedBounds.garage, 4.0)) return false;
-    if (rcObbGs && obbIntersectsObb(obb, rcObbGs, 4.0)) return false;
-    if (!isObbClearOfList(obb, placedBounds.grandstands, 3.5)) return false;
-    if (!isObbClearOfList(obb, placedBounds.landmarks, 3.5)) return false;
-    if (!isObbClearOfList(obb, placedBounds.buildings, 3.5)) return false;
+    if (placedBounds.garage && obbIntersectsObb(obb, placedBounds.garage, isDailyStreet ? 2.8 : 4.0)) return false;
+    if (rcObbGs && obbIntersectsObb(obb, rcObbGs, isDailyStreet ? 2.8 : 4.0)) return false;
+    const pad = isDailyStreet ? 2.2 : 3.5;
+    if (!isObbClearOfList(obb, placedBounds.grandstands, pad)) return false;
+    if (!isObbClearOfList(obb, placedBounds.landmarks, pad)) return false;
+    if (!isObbClearOfList(obb, placedBounds.buildings, pad)) return false;
     return true;
   }
 
@@ -211,9 +216,11 @@ export function buildDailyScenery(group, track, placedBounds, helpers) {
       const br = track.rights[bestIdx];
       const bt = track.tangents[bestIdx];
       const byaw = Math.atan2(-bt.x, -bt.z);
-      // Piers strictly >= 23.5m from centerline AND >= 4.2m outside outer barriers
-      const lOff = Math.max(23.5, track.getLeftWallBound(bs) + 4.2);
-      const rOff = Math.max(23.5, track.getRightWallBound(bs) + 4.2);
+      // Piers strictly outside outer barriers
+      const minPierOff = isDailyStreet ? 14.5 : 23.5;
+      const wallPad = isDailyStreet ? 3.2 : 4.2;
+      const lOff = Math.max(minPierOff, track.getLeftWallBound(bs) + wallPad);
+      const rOff = Math.max(minPierOff, track.getRightWallBound(bs) + wallPad);
       const lx = bp.x - br.x * lOff;
       const lz = bp.z - br.z * lOff;
       const rx = bp.x + br.x * rOff;
@@ -221,8 +228,13 @@ export function buildDailyScenery(group, track, placedBounds, helpers) {
 
       const lObb = makeObb(lx, lz, 2.2, 2.4, byaw);
       const rObb = makeObb(rx, rz, 2.2, 2.4, byaw);
-      if (!isObbSafeAll(lObb, 3.0) || !isObbSafeAll(rObb, 3.0)) continue;
-      if (!isSafeFromRoadAndPit(lx, lz, 1.8, 22.0, 2.8) || !isSafeFromRoadAndPit(rx, rz, 1.8, 22.0, 2.8)) continue;
+      if (!isObbSafeAll(lObb, isDailyStreet ? 2.0 : 3.0) || !isObbSafeAll(rObb, isDailyStreet ? 2.0 : 3.0)) continue;
+      if (
+        !isSafeFromRoadAndPit(lx, lz, 1.8, isDailyStreet ? 14.0 : 22.0, isDailyStreet ? 2.4 : 2.8) ||
+        !isSafeFromRoadAndPit(rx, rz, 1.8, isDailyStreet ? 14.0 : 22.0, isDailyStreet ? 2.4 : 2.8)
+      ) {
+        continue;
+      }
 
       const lTerrY = sampleTerrainY(lx, lz);
       const rTerrY = sampleTerrainY(rx, rz);
@@ -381,22 +393,27 @@ export function buildDailyScenery(group, track, placedBounds, helpers) {
       if (placedLodge) break;
     }
 
-    // 12 Steep-Roof Alpine Chalets around outer hillsides (>= 38m from track & Pit)
+    // Steep-Roof Alpine Chalets around outer hillsides (street mode: tighter street-aligned alpine village corridor)
     let chaletsPlaced = 0;
-    for (let i = 0; i < 32 && chaletsPlaced < 12; i++) {
-      const s = ((i + 0.35) / 32) % 1;
+    const maxChalets = isDailyStreet ? 24 : 12;
+    const chaletAttempts = isDailyStreet ? 64 : 32;
+    for (let i = 0; i < chaletAttempts && chaletsPlaced < maxChalets; i++) {
+      const s = ((i + 0.35) / chaletAttempts) % 1;
       const idx = Math.floor(s * n) % n;
       const p = track.points[idx];
       const r = track.rights[idx];
+      const t = track.tangents[idx];
       const side = i % 2 === 0 ? 1 : -1;
       const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
-      const off = Math.max(40, bound + 24 + (i % 4) * 14);
+      const off = isDailyStreet
+        ? Math.max(17, bound + 7.2 + 2.8 + (i % 3) * 5.5)
+        : Math.max(40, bound + 24 + (i % 4) * 14);
       const cx = p.x + r.x * side * off;
       const cz = p.z + r.z * side * off;
-      const cyaw = rng() * Math.PI * 2;
-      if (!isSafeFromRoadAndPit(cx, cz, 8.5, 38, 10)) continue;
-      const obb = makeObb(cx, cz, 6.8, 7.8, cyaw);
-      if (!isObbSafeAll(obb, 6.0)) continue;
+      const cyaw = isDailyStreet ? Math.atan2(t.x, t.z) : rng() * Math.PI * 2;
+      if (!isSafeFromRoadAndPit(cx, cz, isDailyStreet ? 7.0 : 8.5, isDailyStreet ? 17 : 38, isDailyStreet ? 2.6 : 10)) continue;
+      const obb = makeObb(cx, cz, 6.4, 7.2, cyaw);
+      if (!isObbSafeAll(obb, isDailyStreet ? 2.2 : 6.0)) continue;
       const ty = sampleTerrainY(cx, cz);
       obb.baseY = ty - 3.0;
       obb.terrainY = ty;
@@ -439,12 +456,14 @@ export function buildDailyScenery(group, track, placedBounds, helpers) {
       const rad = 3.2 * sc;
       const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
       for (let k = 0; k < 3; k++) {
-        const off = Math.max(28, bound + 12) + (i % 6) * 9 + k * 12;
+        const off = isDailyStreet
+          ? Math.max(17, bound + rad + 2.8) + (i % 5) * 7.5 + k * 10
+          : Math.max(28, bound + 12) + (i % 6) * 9 + k * 12;
         const tx = p.x + r.x * side * off;
         const tz = p.z + r.z * side * off;
-        if (!isSafeFromRoadAndPit(tx, tz, rad, 26, 4.5)) continue;
+        if (!isSafeFromRoadAndPit(tx, tz, rad, defaultMinCenter, defaultWallMargin)) continue;
         const tObb = makeObb(tx, tz, rad, rad, 0);
-        if (!isObbSafeAll(tObb, 3.0)) continue;
+        if (!isObbSafeAll(tObb, isDailyStreet ? 2.0 : 3.0)) continue;
         const ty = sampleTerrainY(tx, tz);
         pines.push({ x: tx, y: ty - 0.3, z: tz, sc, rot: i * 1.3 });
         placedBounds.trees.push({ x: tx, z: tz, radius: rad, baseY: ty - 0.3, terrainY: ty });
@@ -666,10 +685,12 @@ export function buildDailyScenery(group, track, placedBounds, helpers) {
       if (hotelPlaced) break;
     }
 
-    // 3. Cluster of 7 White Domed VIP Desert Tents (>= 32m from track & Pit)
+    // 3. Cluster of White Domed VIP Desert Tents / Street Pavilions
     let tents = 0;
-    for (let i = 0; i < 24 && tents < 7; i++) {
-      const s = ((0.08 + i * 0.039) % 1 + 1) % 1;
+    const maxTents = isDailyStreet ? 16 : 7;
+    const tentAttempts = isDailyStreet ? 48 : 24;
+    for (let i = 0; i < tentAttempts && tents < maxTents; i++) {
+      const s = ((0.08 + i * (0.9 / tentAttempts)) % 1 + 1) % 1;
       const idx = Math.floor(s * n) % n;
       const p = track.points[idx];
       const r = track.rights[idx];
@@ -677,12 +698,14 @@ export function buildDailyScenery(group, track, placedBounds, helpers) {
       const yaw = Math.atan2(t.x, t.z);
       const side = i % 2 === 0 ? 1 : -1;
       const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
-      const off = Math.max(34, bound + 18 + (i % 3) * 10);
+      const off = isDailyStreet
+        ? Math.max(17, bound + 7.4 + 2.8 + (i % 3) * 6)
+        : Math.max(34, bound + 18 + (i % 3) * 10);
       const vx = p.x + r.x * side * off;
       const vz = p.z + r.z * side * off;
-      if (!isSafeFromRoadAndPit(vx, vz, 8.5, 32, 8)) continue;
-      const obb = makeObb(vx, vz, 7.5, 7.5, yaw);
-      if (!isObbSafeAll(obb, 5.0)) continue;
+      if (!isSafeFromRoadAndPit(vx, vz, isDailyStreet ? 7.2 : 8.5, isDailyStreet ? 17 : 32, isDailyStreet ? 2.6 : 8)) continue;
+      const obb = makeObb(vx, vz, 7.0, 7.0, yaw);
+      if (!isObbSafeAll(obb, isDailyStreet ? 2.2 : 5.0)) continue;
       const ty = sampleTerrainY(vx, vz);
       obb.baseY = ty - 2.8;
       obb.terrainY = ty;
@@ -751,12 +774,14 @@ export function buildDailyScenery(group, track, placedBounds, helpers) {
       const sc = 0.86 + (i % 4) * 0.14;
       const rad = 3.0 * sc;
       const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
-      const off = Math.max(28, bound + 12) + (i % 5) * 10;
+      const off = isDailyStreet
+        ? Math.max(17, bound + rad + 2.8) + (i % 5) * 7.5
+        : Math.max(28, bound + 12) + (i % 5) * 10;
       const px = p.x + r.x * side * off;
       const pz = p.z + r.z * side * off;
-      if (!isSafeFromRoadAndPit(px, pz, rad, 26, 4.5)) continue;
+      if (!isSafeFromRoadAndPit(px, pz, rad, defaultMinCenter, defaultWallMargin)) continue;
       const pObb = makeObb(px, pz, rad, rad, 0);
-      if (!isObbSafeAll(pObb, 3.0)) continue;
+      if (!isObbSafeAll(pObb, isDailyStreet ? 2.0 : 3.0)) continue;
       const ty = sampleTerrainY(px, pz);
       palms.push({ x: px, y: ty - 0.28, z: pz, sc, rot: i * 1.7 });
       placedBounds.trees.push({ x: px, z: pz, radius: rad, baseY: ty - 0.28, terrainY: ty });
@@ -900,19 +925,26 @@ export function buildDailyScenery(group, track, placedBounds, helpers) {
     }
 
     let villas = 0;
-    for (let i = 0; i < 24 && villas < 8; i++) {
-      const s = ((i * 0.041 + 0.11) % 1 + 1) % 1;
+    const maxVillas = isDailyStreet ? 26 : 8;
+    const villaAttempts = isDailyStreet ? 68 : 24;
+    const streetPalette = [0xf8fafc, 0xfef3c7, 0xfde68a, 0xfed7aa, 0xe2e8f0];
+    for (let i = 0; i < villaAttempts && villas < maxVillas; i++) {
+      const s = ((i * (0.94 / villaAttempts) + 0.05) % 1 + 1) % 1;
       const idx = Math.floor(s * n) % n;
       const p = track.points[idx];
       const r = track.rights[idx];
+      const t = track.tangents[idx];
       const side = i % 2 === 0 ? -1 : 1;
       const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
-      const off = Math.max(36, bound + 20 + (i % 3) * 12);
+      const off = isDailyStreet
+        ? Math.max(17, bound + 7.0 + 2.8 + (i % 3) * 5.2)
+        : Math.max(36, bound + 20 + (i % 3) * 12);
       const vx = p.x + r.x * side * off;
       const vz = p.z + r.z * side * off;
-      if (!isSafeFromRoadAndPit(vx, vz, 8.5, 34, 8)) continue;
-      const obb = makeObb(vx, vz, 6.8, 8.0, i * 0.7);
-      if (!isObbSafeAll(obb, 5.0)) continue;
+      const vyaw = isDailyStreet ? Math.atan2(t.x, t.z) : i * 0.7;
+      if (!isSafeFromRoadAndPit(vx, vz, isDailyStreet ? 7.0 : 8.5, isDailyStreet ? 17 : 34, isDailyStreet ? 2.6 : 8)) continue;
+      const obb = makeObb(vx, vz, 6.2, 7.2, vyaw);
+      if (!isObbSafeAll(obb, isDailyStreet ? 2.2 : 5.0)) continue;
       const ty = sampleTerrainY(vx, vz);
       obb.baseY = ty - 3.0;
       obb.terrainY = ty;
@@ -920,20 +952,21 @@ export function buildDailyScenery(group, track, placedBounds, helpers) {
       villas++;
 
       pos.set(vx, ty, vz);
-      quat.setFromAxisAngle(yAxis, i * 0.7);
+      quat.setFromAxisAngle(yAxis, vyaw);
       mat4.compose(pos, quat, scl);
 
       const plinth = new THREE.BoxGeometry(11.4, 4.4, 13.4);
       plinth.translate(0, -0.8, 0);
       pushPainted(staticParts, plinth, 0xcbd5e1, mat4);
 
-      const body = new THREE.BoxGeometry(10.8, 6.4, 12.8);
-      body.translate(0, 4.6, 0);
-      pushPainted(staticParts, body, 0xf8fafc, mat4);
+      const bodyH = isDailyStreet ? 8.4 + (i % 4) * 3.6 : 6.4;
+      const body = new THREE.BoxGeometry(10.8, bodyH, 12.8);
+      body.translate(0, 1.4 + bodyH * 0.5, 0);
+      pushPainted(staticParts, body, isDailyStreet ? streetPalette[i % streetPalette.length] : 0xf8fafc, mat4);
 
       const roof = new THREE.ConeGeometry(9.6, 3.2, 4);
       roof.rotateY(Math.PI / 4);
-      roof.translate(0, 9.4, 0);
+      roof.translate(0, 1.4 + bodyH + 1.6, 0);
       pushPainted(staticParts, roof, i % 2 === 0 ? 0xea580c : 0x0284c7, mat4);
     }
 
@@ -983,12 +1016,14 @@ export function buildDailyScenery(group, track, placedBounds, helpers) {
       const sc = 0.88 + (i % 4) * 0.14;
       const rad = 3.0 * sc;
       const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
-      const off = Math.max(27, bound + 10) + (i % 5) * 8.5;
+      const off = isDailyStreet
+        ? Math.max(17, bound + rad + 2.8) + (i % 5) * 6.5
+        : Math.max(27, bound + 10) + (i % 5) * 8.5;
       const px = p.x + r.x * side * off;
       const pz = p.z + r.z * side * off;
-      if (!isSafeFromRoadAndPit(px, pz, rad, 26, 4.5)) continue;
+      if (!isSafeFromRoadAndPit(px, pz, rad, defaultMinCenter, defaultWallMargin)) continue;
       const pObb = makeObb(px, pz, rad, rad, 0);
-      if (!isObbSafeAll(pObb, 3.0)) continue;
+      if (!isObbSafeAll(pObb, isDailyStreet ? 2.0 : 3.0)) continue;
       const ty = sampleTerrainY(px, pz);
       palms.push({ x: px, y: ty - 0.26, z: pz, sc, rot: i * 1.9 });
       placedBounds.trees.push({ x: px, z: pz, radius: rad, baseY: ty - 0.26, terrainY: ty });
@@ -1103,27 +1138,31 @@ export function buildDailyScenery(group, track, placedBounds, helpers) {
 
     // 2. Skyline High-Rise Towers (1 InstancedMesh DC, base grounded at sampleTerrainY - 3.4m)
     const towers = [];
-    for (let i = 0; i < 84 && towers.length < 38; i++) {
+    const maxTowers = isDailyStreet ? 58 : 38;
+    const towerAttempts = isDailyStreet ? 128 : 84;
+    for (let i = 0; i < towerAttempts && towers.length < maxTowers; i++) {
       const s = ((i * 0.618034 + 0.04) % 1 + 1) % 1;
       const idx = Math.floor(s * n) % n;
       const p = track.points[idx];
       const r = track.rights[idx];
       const t = track.tangents[idx];
-      const yaw = Math.atan2(t.x, t.z) + ((i % 3) - 1) * 0.12;
+      const yaw = Math.atan2(t.x, t.z) + (isDailyStreet ? 0 : ((i % 3) - 1) * 0.12);
       const side = i % 2 === 0 ? 1 : -1;
-      const bw = 18 + (i % 4) * 5;
-      const bd = 18 + ((i + 2) % 4) * 5;
-      const bh = 38 + (i % 6) * 14;
+      const bw = isDailyStreet ? 13 + (i % 4) * 3.5 : 18 + (i % 4) * 5;
+      const bd = isDailyStreet ? 15 + ((i + 2) % 4) * 4 : 18 + ((i + 2) % 4) * 5;
+      const bh = isDailyStreet ? 32 + (i % 6) * 12 : 38 + (i % 6) * 14;
       const rad = Math.hypot(bw * 0.5, bd * 0.5);
       const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
 
       for (let k = 0; k < 3; k++) {
-        const off = Math.max(44, bound + rad + 14) + k * 24 + (i % 3) * 14;
+        const off = isDailyStreet
+          ? Math.max(17, bound + bw * 0.5 + 3.0) + k * 14 + (i % 3) * 5
+          : Math.max(44, bound + rad + 14) + k * 24 + (i % 3) * 14;
         const bx = p.x + r.x * side * off;
         const bz = p.z + r.z * side * off;
-        if (!isSafeFromRoadAndPit(bx, bz, rad, 38, 12)) continue;
-        const obb = makeObb(bx, bz, bw * 0.5 + 1.5, bd * 0.5 + 1.5, yaw);
-        if (!isObbSafeAll(obb, 6.0)) continue;
+        if (!isSafeFromRoadAndPit(bx, bz, isDailyStreet ? bw * 0.5 + 0.5 : rad, isDailyStreet ? 17 : 38, isDailyStreet ? 2.6 : 12)) continue;
+        const obb = makeObb(bx, bz, bw * 0.5 + (isDailyStreet ? 0.8 : 1.5), bd * 0.5 + (isDailyStreet ? 0.8 : 1.5), yaw);
+        if (!isObbSafeAll(obb, isDailyStreet ? 2.2 : 6.0)) continue;
         const ty = sampleTerrainY(bx, bz);
         obb.baseY = ty - 3.4;
         obb.terrainY = ty;
@@ -1174,12 +1213,14 @@ export function buildDailyScenery(group, track, placedBounds, helpers) {
       const sc = 0.8 + (i % 4) * 0.14;
       const rad = 3.0 * sc;
       const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
-      const off = Math.max(27, bound + 10) + (i % 4) * 8;
+      const off = isDailyStreet
+        ? Math.max(17, bound + rad + 2.8) + (i % 4) * 6.5
+        : Math.max(27, bound + 10) + (i % 4) * 8;
       const tx = p.x + r.x * side * off;
       const tz = p.z + r.z * side * off;
-      if (!isSafeFromRoadAndPit(tx, tz, rad, 26, 4.5)) continue;
+      if (!isSafeFromRoadAndPit(tx, tz, rad, defaultMinCenter, defaultWallMargin)) continue;
       const tObb = makeObb(tx, tz, rad, rad, 0);
-      if (!isObbSafeAll(tObb, 3.0)) continue;
+      if (!isObbSafeAll(tObb, isDailyStreet ? 2.0 : 3.0)) continue;
       const ty = sampleTerrainY(tx, tz);
       trees.push({ x: tx, y: ty - 0.28, z: tz, sc, rot: i * 1.4 });
       placedBounds.trees.push({ x: tx, z: tz, radius: rad, baseY: ty - 0.28, terrainY: ty });

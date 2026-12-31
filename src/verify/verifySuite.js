@@ -205,10 +205,11 @@ export function installVerifySuite({
       const track = getTrack();
       const m = raceMgr.getLocalCar();
       return {
-        version: `v${typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '16.1.1'}`,
+        version: `v${typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '17.4.0'}`,
         trackId: track.id,
         trackName: track.name,
         trackType: track.type,
+        dailyStyle: track.dailyStyle || null,
         trackLength: Math.round(track.totalLength),
         totalLaps: raceState.totalLaps,
         phase: raceState.phase,
@@ -306,11 +307,13 @@ export function installVerifySuite({
       return {
         trackId: track.id,
         name: track.name,
+        trackType: track.type,
         lengthM: Math.round(track.totalLength),
         samples: track.samples,
         dailySeed: track.dailySeed,
         dailyBiome: track.dailyBiome,
         dailyTopo: track.dailyTopo,
+        dailyStyle: track.dailyStyle || null,
         pitSide: track.pitSide,
       };
     },
@@ -323,9 +326,12 @@ export function installVerifySuite({
       const track = getTrack();
       return {
         trackId: track.id,
+        name: track.name,
+        trackType: track.type,
         dailySeed: track.dailySeed,
         dailyBiome: track.dailyBiome,
         dailyTopo: track.dailyTopo,
+        dailyStyle: track.dailyStyle || null,
         defaultTheme: cfg?.defaultTheme,
         pitSide: track.pitSide,
         lengthM: Math.round(track.totalLength),
@@ -1742,6 +1748,7 @@ export function installVerifySuite({
         trackId: track.id,
         dailySeed: track.dailySeed,
         dailyBiome: track.dailyBiome,
+        dailyStyle: track.dailyStyle || null,
         terrainPokes,
         maxWallDevM: maxWallDevRounded,
         selfIntersections,
@@ -1755,6 +1762,7 @@ export function installVerifySuite({
           missingFrustumDisable === 0,
       };
     },
+    auditFloodlights: () => getScenery().auditFloodlights?.() || { passed: false },
     auditDailySeedGhostIsolation: () => {
       const origTrackId = getTrack().id;
       const origDailySeed = TRACKS.daily?.dailySeed || '2026-12-31';

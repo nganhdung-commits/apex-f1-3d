@@ -884,37 +884,39 @@ export function buildScenery(scene, track, assets, env) {
   const colA = new THREE.Color(
     isMonacoStyle
       ? 0x475569
-      : isStreet
-        ? 0x262c36
-        : isInterlagos
-          ? 0x3a5a2c
-          : isDaily
-            ? dailyBiome === 'desert'
-              ? 0xd2a870
-              : dailyBiome === 'coastal'
-                ? 0x3d6e35
-                : dailyBiome === 'city'
-                  ? 0x4b7049
-                  : 0x3d5c37
+      : isDaily
+        ? dailyBiome === 'desert'
+          ? 0xd2a870
+          : dailyBiome === 'coastal'
+            ? 0x3d6e35
+            : dailyBiome === 'city'
+              ? 0x4b7049
+              : 0x3d5c37
+        : isStreet
+          ? 0x262c36
+          : isInterlagos
+            ? 0x3a5a2c
             : 0x4b5f38
   );
   const colB = new THREE.Color(
     isMonacoStyle
       ? 0x526071
-      : isStreet
-        ? 0x333b4a
-        : isInterlagos
-          ? 0x476b35
-          : isDaily
-            ? dailyBiome === 'desert'
-              ? 0xe2bd86
-              : dailyBiome === 'coastal'
-                ? 0x4d8242
-                : dailyBiome === 'city'
-                  ? 0x5c8258
-                  : 0x517347
+      : isDaily
+        ? dailyBiome === 'desert'
+          ? 0xe2bd86
+          : dailyBiome === 'coastal'
+            ? 0x4d8242
+            : dailyBiome === 'city'
+              ? 0x5c8258
+              : 0x517347
+        : isStreet
+          ? 0x333b4a
+          : isInterlagos
+            ? 0x476b35
             : 0x5b6e42
   );
+  const colUrbanA = new THREE.Color(0x363e4d);
+  const colUrbanB = new THREE.Color(0x454f61);
   const colMid = new THREE.Color(
     isInterlagos
       ? 0x7c4328
@@ -1056,7 +1058,7 @@ export function buildScenery(scene, track, assets, env) {
         tmpCol.copy(colA).lerp(colSand, Math.min(1, bt * 1.3));
       }
     } else {
-      if (!isStreet && dist >= 55) {
+      if ((!isStreet || isDaily) && dist >= 55) {
         const noise = Math.sin(vx * 0.006) * Math.cos(vz * 0.005) * 0.5 + 0.5;
         const hill = Math.min(1, (dist - 55) / 300);
         const hillBase = isDaily
@@ -1070,16 +1072,28 @@ export function buildScenery(scene, track, assets, env) {
           : 18 + noise * 44;
         vy = nearestY - 0.5 + hill * hill * hillBase;
       }
-      if (isStreet) {
+      if (isStreet && !isDaily) {
         tmpCol.copy(colA).lerp(colB, (Math.sin(vx * 0.02 + vz * 0.02) * 0.5 + 0.5) * 0.45);
-      } else if (vy < 8) {
-        tmpCol.copy(colA).lerp(colB, (Math.sin(vx * 0.03 + vz * 0.025) * 0.5 + 0.5) * 0.4);
-      } else if (vy < 22) {
-        tmpCol.copy(colB).lerp(colMid, (vy - 8) / 14);
-      } else if (vy < 42) {
-        tmpCol.copy(colMid).lerp(colRock, (vy - 22) / 20);
       } else {
-        tmpCol.copy(colRock).lerp(colPeak, Math.min(1, (vy - 42) / 30));
+        if (vy < 8) {
+          tmpCol.copy(colA).lerp(colB, (Math.sin(vx * 0.03 + vz * 0.025) * 0.5 + 0.5) * 0.4);
+        } else if (vy < 22) {
+          tmpCol.copy(colB).lerp(colMid, (vy - 8) / 14);
+        } else if (vy < 42) {
+          tmpCol.copy(colMid).lerp(colRock, (vy - 22) / 20);
+        } else {
+          tmpCol.copy(colRock).lerp(colPeak, Math.min(1, (vy - 42) / 30));
+        }
+        if (isDaily && isStreet && dist < 44) {
+          const urbanMix = Math.max(0, Math.min(1, (44 - dist) / 20));
+          const uBase = (Math.sin(vx * 0.025 + vz * 0.025) * 0.5 + 0.5) * 0.45;
+          const ur = colUrbanA.r + (colUrbanB.r - colUrbanA.r) * uBase;
+          const ug = colUrbanA.g + (colUrbanB.g - colUrbanA.g) * uBase;
+          const ub = colUrbanA.b + (colUrbanB.b - colUrbanA.b) * uBase;
+          tmpCol.r += (ur - tmpCol.r) * urbanMix;
+          tmpCol.g += (ug - tmpCol.g) * urbanMix;
+          tmpCol.b += (ub - tmpCol.b) * urbanMix;
+        }
       }
     }
 
@@ -1314,12 +1328,15 @@ export function buildScenery(scene, track, assets, env) {
       const t = track.tangents[idx];
       const yaw = Math.atan2(t.x, t.z);
 
-      for (const L of [78, 60]) {
+      const gsLengths = isDaily && isStreet ? [78, 60, 48] : [78, 60];
+      const gsWallPad = isDaily && isStreet ? 2.6 : 3.8;
+      const gsTrackMargin = isDaily && isStreet ? 2.2 : 3.0;
+      for (const L of gsLengths) {
         for (const side of [prefSide, -prefSide]) {
           const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
           const faceYaw = side > 0 ? yaw : yaw + Math.PI;
           for (let stepIdx = 0; stepIdx <= 4; stepIdx++) {
-            const off = bound + gsHalfD + 3.8 + stepIdx * 4.5;
+            const off = bound + gsHalfD + gsWallPad + stepIdx * 4.5;
             const gx = p.x + r.x * off * side;
             const gz = p.z + r.z * off * side;
             if (isMonacoStyle && isMonacoWaterPoint(gx, gz, isRiviera)) continue;
@@ -1328,7 +1345,7 @@ export function buildScenery(scene, track, assets, env) {
             const terrY = sampleTerrainY(gx, gz);
             if (isDaily && Math.abs(terrY - p.y) > 4.5) continue;
             const obb = makeObb(gx, gz, gsHalfD + 0.6, L * 0.5 + 0.6, faceYaw);
-            if (obbOverlapsTrack(obb, track, 3.0)) continue;
+            if (obbOverlapsTrack(obb, track, gsTrackMargin)) continue;
             if (!isObbClearOfList(obb, placedBounds.grandstands, 3.0)) continue;
             if (obbIntersectsObb(obb, rcObbGs, 3.0)) continue;
             if (!isGrandstandBackClear(gx, gz, faceYaw, gsHalfD, L, track, 26)) continue;
@@ -3573,6 +3590,9 @@ export function buildScenery(scene, track, assets, env) {
         px: p.x,
         py: p.y,
         pz: p.z,
+        side,
+        inwardX: -r.x * side,
+        inwardZ: -r.z * side,
         yaw: Math.atan2(-r.x * side, -r.z * side),
         roadYaw: Math.atan2(-t.x, -t.z),
         roadPitch,
@@ -3585,8 +3605,8 @@ export function buildScenery(scene, track, assets, env) {
   const polePartGeo = paintGeoVertexColor(polePartRaw, 0x525e70, poleColorTmp);
   polePartRaw.dispose();
   const headPartRaw = new THREE.BoxGeometry(isStreet ? 2.6 : 4.2, isStreet ? 0.7 : 1.4, 0.8);
-  headPartRaw.rotateX(0.35);
-  headPartRaw.translate(0, poleHeight * 0.5 + 0.2, 0);
+  headPartRaw.rotateX(-0.35);
+  headPartRaw.translate(0, poleHeight * 0.5 + 0.2, 0.45);
   const headPartGeo = paintGeoVertexColor(headPartRaw, 0xfff5db, poleColorTmp);
   headPartRaw.dispose();
   const poleHeadGeo = mergeGeometries([polePartGeo, headPartGeo], false);
@@ -3631,16 +3651,20 @@ export function buildScenery(scene, track, assets, env) {
 
   // Soft bulb halo + subtle crossed volumetric floodlight beams (0 extra draw calls, preserves UVs)
   const hPlane1 = new THREE.PlaneGeometry(4.2, 4.2);
+  hPlane1.translate(0, 0, 0.45);
   const hPlane2 = new THREE.PlaneGeometry(4.2, 4.2);
   hPlane2.rotateY(Math.PI / 2);
+  hPlane2.translate(0, 0, 0.45);
   const beamH = poleHeight * 0.88;
   const bPlane1 = new THREE.PlaneGeometry(5.6, beamH);
   bPlane1.translate(0, -beamH * 0.5, 0);
-  bPlane1.rotateX(0.24);
+  bPlane1.rotateX(-0.24);
+  bPlane1.translate(0, 0, 0.45);
   const bPlane2 = new THREE.PlaneGeometry(5.6, beamH);
   bPlane2.translate(0, -beamH * 0.5, 0);
   bPlane2.rotateY(Math.PI / 2);
-  bPlane2.rotateX(0.24);
+  bPlane2.rotateX(-0.24);
+  bPlane2.translate(0, 0, 0.45);
   for (const hg of [hPlane1, hPlane2]) {
     const cnt = hg.attributes.position.count;
     const hc = new Float32Array(cnt * 3);
@@ -3700,6 +3724,65 @@ export function buildScenery(scene, track, assets, env) {
   poleHeadMesh.instanceMatrix.needsUpdate = true;
   haloMesh.instanceMatrix.needsUpdate = true;
   poolMesh.instanceMatrix.needsUpdate = true;
+
+  function auditFloodlights() {
+    const posAttrHalo = haloMesh.geometry.attributes.position;
+    let sumX = 0;
+    let sumY = 0;
+    let sumZ = 0;
+    let bottomCnt = 0;
+    const yThresh = -beamH * 0.5;
+    for (let vi = 0; vi < posAttrHalo.count; vi++) {
+      const vy = posAttrHalo.getY(vi);
+      if (vy < yThresh) {
+        sumX += posAttrHalo.getX(vi);
+        sumY += vy;
+        sumZ += posAttrHalo.getZ(vi);
+        bottomCnt++;
+      }
+    }
+    const localBottom =
+      bottomCnt > 0
+        ? new THREE.Vector3(sumX / bottomCnt, sumY / bottomCnt, sumZ / bottomCnt)
+        : new THREE.Vector3(0, -beamH * Math.cos(0.24), 0.45 + beamH * Math.sin(0.24));
+
+    const instMat = new THREE.Matrix4();
+    const worldPt = new THREE.Vector3();
+    let inwardCount = 0;
+    let sidePosCount = 0;
+    let sideNegCount = 0;
+    let minDot = Infinity;
+    let maxDot = -Infinity;
+
+    for (let i = 0; i < lightPosts.length; i++) {
+      const lp = lightPosts[i];
+      haloMesh.getMatrixAt(i, instMat);
+      worldPt.copy(localBottom).applyMatrix4(instMat);
+      const dx = worldPt.x - lp.lx;
+      const dz = worldPt.z - lp.lz;
+      const dot = dx * lp.inwardX + dz * lp.inwardZ;
+      if (dot > 0) inwardCount++;
+      if (lp.side > 0) sidePosCount++;
+      else sideNegCount++;
+      if (dot < minDot) minDot = dot;
+      if (dot > maxDot) maxDot = dot;
+    }
+
+    const total = lightPosts.length;
+    return {
+      trackId: track.id,
+      isStreet,
+      totalPosts: total,
+      sidePosCount,
+      sideNegCount,
+      inwardCount,
+      inwardRatio: total > 0 ? Number((inwardCount / total).toFixed(4)) : 0,
+      minDot: total > 0 ? Number(minDot.toFixed(4)) : 0,
+      maxDot: total > 0 ? Number(maxDot.toFixed(4)) : 0,
+      localBottomZ: Number(localBottom.z.toFixed(4)),
+      passed: total > 0 && inwardCount === total && minDot > 0 && sidePosCount > 0 && sideNegCount > 0,
+    };
+  }
   poleHeadMesh.userData.nightOnly = !isStreet;
   haloMesh.userData.nightOnly = !isStreet;
   poolMesh.userData.nightOnly = !isStreet;
@@ -4360,6 +4443,7 @@ export function buildScenery(scene, track, assets, env) {
     updateDynamicLights,
     updateAmbient,
     auditSceneryOverlaps,
+    auditFloodlights,
     setQuality,
     setTheme,
     dispose,

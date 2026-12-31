@@ -1,3 +1,13 @@
+import {
+  generateDailyTrack,
+  getTodayDateSeed,
+  makeRandomDailySeed,
+  sanitizeDailySeed,
+  BIOME_LABELS,
+} from '../tracks/dailyTrackGen.js';
+
+export { getTodayDateSeed, makeRandomDailySeed, sanitizeDailySeed, BIOME_LABELS };
+
 export const FIXED_DT = 1 / 120;
 export const MAX_FRAME_DT = 0.1;
 
@@ -378,13 +388,25 @@ export const INTERLAGOS_TRACK = {
   ],
 };
 
+export const DAILY_TRACK = generateDailyTrack(getTodayDateSeed());
+
 export const TRACKS = {
   apex_gp: APEX_GP_TRACK,
   hanoi: HANOI_TRACK,
   monaco: MONACO_TRACK,
   interlagos: INTERLAGOS_TRACK,
   riviera: RIVIERA_TRACK,
+  daily: DAILY_TRACK,
 };
+
+export function setDailyTrackSeed(seedStr) {
+  const next = generateDailyTrack(seedStr);
+  for (const k of Object.keys(DAILY_TRACK)) {
+    delete DAILY_TRACK[k];
+  }
+  Object.assign(DAILY_TRACK, next);
+  return DAILY_TRACK;
+}
 
 export function getTrackConfig(id) {
   return TRACKS[id] || APEX_GP_TRACK;

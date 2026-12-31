@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FIXED_DT, MAX_FRAME_DT, getTrackConfig, getTeamById } from './config/constants.js';
+import { FIXED_DT, MAX_FRAME_DT, TRACKS, getTrackConfig, getTeamById, setDailyTrackSeed, sanitizeDailySeed } from './config/constants.js';
 import { createEventBus } from './core/eventBus.js';
 import { createSaveStore } from './state/saveStore.js';
 import { installVerifySuite } from './verify/verifySuite.js';
@@ -65,6 +65,21 @@ async function bootstrap() {
   const scene = new THREE.Scene();
   const assets = await loadGameAssets(renderer);
   const env = createEnvironment(scene, renderer, assets);
+
+  try {
+    const bootParams = new URLSearchParams(window.location.search);
+    const bootSeed = bootParams.get('seed');
+    const bootTrack = bootParams.get('track');
+    if (bootSeed) {
+      const dailyCfg = setDailyTrackSeed(sanitizeDailySeed(bootSeed));
+      if (bootTrack === 'daily') {
+        settings.trackId = 'daily';
+        if (dailyCfg?.defaultTheme) settings.theme = dailyCfg.defaultTheme;
+      }
+    }
+  } catch {
+    // Ignore malformed query string
+  }
 
   let track = buildTrack(scene, assets, env, getTrackConfig(settings.trackId));
   let scenery = buildScenery(scene, track, assets, env);
@@ -265,7 +280,12 @@ async function bootstrap() {
     scenery.setQuality(settings.quality);
     scenery.setTheme?.(settings.theme);
     env.applyTheme(settings.theme, settings.quality);
-    if (!ghostMgr.isChallenge() || ghostMgr.getActiveGhost()?.trackId !== track.id) {
+    const curAg = ghostMgr.getActiveGhost();
+    const keepChallenge =
+      ghostMgr.isChallenge() &&
+      curAg?.trackId === track.id &&
+      (track.id !== 'daily' || !curAg.dailySeed || curAg.dailySeed === track.dailySeed);
+    if (!keepChallenge) {
       ghostMgr.loadTrackGhost(track.id);
     }
     raceMgr.resetGrid(settings, null, saveStore.getTrackRecord(track.id));
@@ -318,6 +338,24 @@ async function bootstrap() {
         requestAnimationFrame(() => switchTrack(id));
       }, 60);
     },
+    onDailySeedChange(seedStr) {
+      const cfg = setDailyTrackSeed(seedStr);
+      settings.trackId = 'daily';
+      if (cfg?.defaultTheme) {
+        settings.theme = cfg.defaultTheme;
+        saveStore.patchSettings({ trackId: 'daily', theme: cfg.defaultTheme });
+        menuUi.syncThemeUi(cfg.defaultTheme);
+      } else {
+        saveStore.patchSettings({ trackId: 'daily' });
+      }
+      ghostMgr.clearGhost();
+      const metaEl = document.getElementById('menu-track-meta');
+      if (metaEl) metaEl.textContent = 'Đang sinh đường đua mới...';
+      clearTimeout(pendingTrackTimer);
+      pendingTrackTimer = setTimeout(() => {
+        requestAnimationFrame(() => switchTrack('daily'));
+      }, 40);
+    },
     onOpenOnline() {
       lobby.openLobby();
     },
@@ -345,7 +383,12 @@ async function bootstrap() {
       const isTT = settings.sessionMode === 'timetrial';
       if (!isBot && !isTT) saveStore.recordRaceStart();
       if (isTT) {
-        if (!ghostMgr.isChallenge() || ghostMgr.getActiveGhost()?.trackId !== track.id) {
+        const ag = ghostMgr.getActiveGhost();
+        const sameChallenge =
+          ghostMgr.isChallenge() &&
+          ag?.trackId === track.id &&
+          (track.id !== 'daily' || !ag.dailySeed || ag.dailySeed === track.dailySeed);
+        if (!sameChallenge) {
           ghostMgr.loadTrackGhost(track.id);
         }
       }
@@ -1001,23 +1044,40 @@ async function bootstrap() {
   });
   syncGhostShareBtn();
 
-  // Handle ?track=<id>&ghost=<payload> challenge links safely (never crashes on malformed/truncated URL)
+  // Handle ?track=<id>&seed=<seed>&ghost=<payload> challenge links safely (never crashes on malformed/truncated URL)
   try {
     const params = new URLSearchParams(window.location.search);
     const ghostParam = params.get('ghost');
     const trackParam = params.get('track');
+    const seedParam = params.get('seed');
     if (ghostParam) {
       const decoded = ghostMgr.decodeGhostPayload(ghostParam);
       if (decoded) {
         const targetTrackId = trackParam && getTrackConfig(trackParam)?.id === trackParam ? trackParam : decoded.trackId;
+        if (targetTrackId === 'daily' && seedParam) {
+          const dailyCfg = setDailyTrackSeed(sanitizeDailySeed(seedParam));
+          if (dailyCfg?.defaultTheme) {
+            settings.theme = dailyCfg.defaultTheme;
+          }
+        }
+        if (targetTrackId === 'daily') {
+          decoded.dailySeed = TRACKS.daily?.dailySeed || null;
+        }
         settings.sessionMode = 'timetrial';
-        if (track.id !== targetTrackId) switchTrack(targetTrackId);
+        if (track.id !== targetTrackId || (targetTrackId === 'daily' && track.dailySeed !== TRACKS.daily?.dailySeed)) {
+          switchTrack(targetTrackId);
+        }
         ghostMgr.setActiveGhost(decoded, { isChallenge: true });
         menuUi.syncAllSettingsUi?.(settings, saveStore.getProfile());
         menuUi.hideOverlays();
         actions.onStartRace(false);
         hud.showBanner(`Đang đua với Ghost thách đấu — PB: ${formatGhostTime(decoded.lapSec)}`, 4.0, '#00e5ff');
       }
+    } else if (trackParam === 'daily' && seedParam) {
+      if (track.id !== 'daily' || track.dailySeed !== TRACKS.daily?.dailySeed) {
+        switchTrack('daily');
+      }
+      menuUi.syncAllSettingsUi?.(settings, saveStore.getProfile());
     }
   } catch {
     // Ignore malformed query strings safely

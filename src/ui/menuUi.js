@@ -1,4 +1,4 @@
-import { TEAMS, TRACKS, getTeamById } from '../config/constants.js';
+import { TEAMS, TRACKS, getTeamById, getTodayDateSeed, makeRandomDailySeed, BIOME_LABELS } from '../config/constants.js';
 import { formatLapTime } from '../race/raceRules.js';
 
 export function createMenuUi(settings, callbacks) {
@@ -156,6 +156,7 @@ export function createMenuUi(settings, callbacks) {
   });
   bindChipGroup('theme-chips', 'theme', (val) => {
     settings.theme = val;
+    if (lastPreviewTrack?.id === 'daily') updateTrackMetaText(lastPreviewTrack);
     callbacks.onSettingChanged?.('theme', val);
     callbacks.onThemeChange?.(val);
   });
@@ -401,15 +402,58 @@ export function createMenuUi(settings, callbacks) {
     callbacks.onToggleDrs?.();
   });
 
+  const dailySeedActionsEl = document.getElementById('daily-seed-actions');
+  const btnDailyToday = document.getElementById('btn-daily-today');
+  const btnDailyRandom = document.getElementById('btn-daily-random');
+  let lastPreviewTrack = null;
+
+  const themeLabels = {
+    sunset: 'Hoàng hôn',
+    day: 'Ban ngày',
+    night: 'Đua Đêm',
+    rain: 'Trời Mưa',
+  };
+
+  function updateTrackMetaText(track) {
+    const meta = document.getElementById('menu-track-meta');
+    if (!meta || !track) return;
+    if (track.id === 'daily') {
+      const bLbl = track.dailyBiomeLabel || BIOME_LABELS[track.dailyBiome] || track.dailyBiome || 'Daily';
+      const tLbl = themeLabels[settings.theme] || settings.theme;
+      meta.textContent = `${track.dailyTopo || 'Circuit'} • ${bLbl} • ${(track.totalLength / 1000).toFixed(2)} km • ${tLbl} [${track.dailySeed || ''}]`;
+    } else {
+      meta.textContent = `${track.name} • ${(track.totalLength / 1000).toFixed(2)} km • ${track.type === 'street' ? 'Đường phố' : 'Trường đua'}`;
+    }
+  }
+
+  btnDailyToday?.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    callbacks.onDailySeedChange?.(getTodayDateSeed());
+  });
+
+  btnDailyRandom?.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    callbacks.onDailySeedChange?.(makeRandomDailySeed(TRACKS.daily?.dailySeed || ''));
+  });
+
   function syncTrackUi(trackId) {
     document.querySelectorAll('#track-chips .chip').forEach((c) => c.classList.toggle('active', c.dataset.track === trackId));
+    if (dailySeedActionsEl) {
+      dailySeedActionsEl.style.display = trackId === 'daily' ? 'flex' : 'none';
+    }
   }
 
   function syncTrackPreview(track) {
+    lastPreviewTrack = track || null;
     const canvas = document.getElementById('menu-track-preview');
-    const meta = document.getElementById('menu-track-meta');
-    if (meta && track) {
-      meta.textContent = `${track.name} • ${(track.totalLength / 1000).toFixed(2)} km • ${track.type === 'street' ? 'Đường phố' : 'Trường đua'}`;
+    if (track) {
+      updateTrackMetaText(track);
+      if (dailySeedActionsEl) {
+        dailySeedActionsEl.style.display = track.id === 'daily' ? 'flex' : 'none';
+      }
+      if (btnDailyToday && track.id === 'daily') {
+        btnDailyToday.classList.toggle('active', track.dailySeed === getTodayDateSeed());
+      }
     }
     if (!canvas || !track || !track.points || track.points.length < 4) return;
     const ctx = canvas.getContext('2d');
@@ -449,6 +493,7 @@ export function createMenuUi(settings, callbacks) {
 
   function syncThemeUi(theme) {
     document.querySelectorAll('#theme-chips .chip').forEach((c) => c.classList.toggle('active', c.dataset.theme === theme));
+    if (lastPreviewTrack?.id === 'daily') updateTrackMetaText(lastPreviewTrack);
   }
 
   function syncEnginePresetUi(preset) {
@@ -513,7 +558,10 @@ export function createMenuUi(settings, callbacks) {
       recListEl.innerHTML = Object.keys(TRACKS)
         .map((tid) => {
           const tCfg = TRACKS[tid];
-          const rec = allRecords[tid];
+          const rec =
+            tid === 'daily'
+              ? allRecords[`daily:${TRACKS.daily?.dailySeed || ''}`] || allRecords.daily
+              : allRecords[tid];
           const pbStr = rec?.bestLapSec > 0 ? formatLapTime(rec.bestLapSec) : '--:--.---';
           const tTeam = rec?.teamId ? getTeamById(rec.teamId) : null;
           return (

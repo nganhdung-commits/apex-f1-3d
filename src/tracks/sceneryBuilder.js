@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { metersToSamples, metersToNorm } from '../config/constants.js';
 import { buildMonacoScenery, isMonacoWaterPoint } from './monacoScenery.js';
 import { buildInterlagosScenery, isInterlagosLakePoint } from './interlagosScenery.js';
+import { buildDailyScenery, getDailyCoastalSeaX } from './dailyScenery.js';
 
 function createSignTexture(text, bg = '#f8fafc', fg = '#0f172a', border = '#e10600', fontSize = 42) {
   const canvas = document.createElement('canvas');
@@ -871,18 +872,88 @@ export function buildScenery(scene, track, assets, env) {
   const isRiviera = track.id === 'riviera';
   const isMonacoStyle = isMonaco || isRiviera;
   const isInterlagos = track.id === 'interlagos';
-  const terrainSegs = isMonacoStyle || isInterlagos ? 80 : 64;
+  const isDaily = track.id === 'daily';
+  const dailyBiome = isDaily ? track.dailyBiome || 'alpine' : '';
+  const dailyCoastalSeaX = isDaily && dailyBiome === 'coastal' ? getDailyCoastalSeaX(track) : Infinity;
+  const terrainSegs = isMonacoStyle || isInterlagos || isDaily ? 80 : 64;
   const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, terrainSegs, terrainSegs);
   terrainGeo.rotateX(-Math.PI / 2);
 
   const posAttr = terrainGeo.attributes.position;
   const vColors = new Float32Array(posAttr.count * 3);
-  const colA = new THREE.Color(isMonacoStyle ? 0x475569 : isStreet ? 0x262c36 : isInterlagos ? 0x3a5a2c : 0x4b5f38);
-  const colB = new THREE.Color(isMonacoStyle ? 0x526071 : isStreet ? 0x333b4a : isInterlagos ? 0x476b35 : 0x5b6e42);
-  const colMid = new THREE.Color(isInterlagos ? 0x7c4328 : 0x2d3d25);
-  const colRock = new THREE.Color(isMonacoStyle ? 0x948c7e : isInterlagos ? 0x8c4a2f : 0x6b5f4c);
-  const colPeak = new THREE.Color(isMonacoStyle ? 0x5c6b4b : 0x757168);
+  const colA = new THREE.Color(
+    isMonacoStyle
+      ? 0x475569
+      : isStreet
+        ? 0x262c36
+        : isInterlagos
+          ? 0x3a5a2c
+          : isDaily
+            ? dailyBiome === 'desert'
+              ? 0xd2a870
+              : dailyBiome === 'coastal'
+                ? 0x3d6e35
+                : dailyBiome === 'city'
+                  ? 0x4b7049
+                  : 0x3d5c37
+            : 0x4b5f38
+  );
+  const colB = new THREE.Color(
+    isMonacoStyle
+      ? 0x526071
+      : isStreet
+        ? 0x333b4a
+        : isInterlagos
+          ? 0x476b35
+          : isDaily
+            ? dailyBiome === 'desert'
+              ? 0xe2bd86
+              : dailyBiome === 'coastal'
+                ? 0x4d8242
+                : dailyBiome === 'city'
+                  ? 0x5c8258
+                  : 0x517347
+            : 0x5b6e42
+  );
+  const colMid = new THREE.Color(
+    isInterlagos
+      ? 0x7c4328
+      : isDaily
+        ? dailyBiome === 'desert'
+          ? 0xb88652
+          : dailyBiome === 'coastal'
+            ? 0x365c30
+            : dailyBiome === 'city'
+              ? 0x3b523e
+              : 0x364a33
+        : 0x2d3d25
+  );
+  const colRock = new THREE.Color(
+    isMonacoStyle
+      ? 0x948c7e
+      : isInterlagos
+        ? 0x8c4a2f
+        : isDaily
+          ? dailyBiome === 'desert'
+            ? 0x98683c
+            : dailyBiome === 'alpine'
+              ? 0x747d8a
+              : 0x6b5f4c
+          : 0x6b5f4c
+  );
+  const colPeak = new THREE.Color(
+    isMonacoStyle
+      ? 0x5c6b4b
+      : isDaily
+        ? dailyBiome === 'desert'
+          ? 0x805430
+          : dailyBiome === 'alpine'
+            ? 0xdce5f0
+            : 0x757168
+        : 0x757168
+  );
   const colWaterBed = new THREE.Color(isMonacoStyle ? 0x1e3a4c : 0x1c353d);
+  const colSand = new THREE.Color(0xe6cb96);
   const tmpCol = new THREE.Color();
   const step = Math.max(1, Math.floor(n / 600));
   const pitPts = track.pitPoints || [];
@@ -975,11 +1046,29 @@ export function buildScenery(scene, track, assets, env) {
         tmpCol.copy(colA).lerp(colB, (Math.sin(vx * 0.025 + vz * 0.02) * 0.5 + 0.5) * 0.4);
         if (clayMix > 0.02) tmpCol.lerp(colRock, clayMix * 0.72);
       }
+    } else if (isDaily && dailyBiome === 'coastal' && vx >= dailyCoastalSeaX - 32) {
+      if (vx >= dailyCoastalSeaX) {
+        vy = -3.4;
+        tmpCol.copy(colWaterBed);
+      } else {
+        const bt = (vx - (dailyCoastalSeaX - 32)) / 32;
+        vy = vy * (1 - bt) + -0.8 * bt;
+        tmpCol.copy(colA).lerp(colSand, Math.min(1, bt * 1.3));
+      }
     } else {
       if (!isStreet && dist >= 55) {
         const noise = Math.sin(vx * 0.006) * Math.cos(vz * 0.005) * 0.5 + 0.5;
         const hill = Math.min(1, (dist - 55) / 300);
-        vy = nearestY - 0.5 + hill * hill * (18 + noise * 44);
+        const hillBase = isDaily
+          ? dailyBiome === 'city'
+            ? 4 + noise * 9
+            : dailyBiome === 'desert'
+              ? 10 + noise * 22
+              : dailyBiome === 'coastal'
+                ? 14 + noise * 28
+                : 22 + noise * 48
+          : 18 + noise * 44;
+        vy = nearestY - 0.5 + hill * hill * hillBase;
       }
       if (isStreet) {
         tmpCol.copy(colA).lerp(colB, (Math.sin(vx * 0.02 + vz * 0.02) * 0.5 + 0.5) * 0.45);
@@ -1035,9 +1124,10 @@ export function buildScenery(scene, track, assets, env) {
 
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(vColors, 3));
   terrainGeo.computeVertexNormals();
-  const terrainMat = isStreet
-    ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.02 })
-    : assets.materials.grass;
+  const terrainMat =
+    isStreet || (isDaily && (dailyBiome === 'desert' || dailyBiome === 'coastal'))
+      ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0.02 })
+      : assets.materials.grass;
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
@@ -1097,7 +1187,7 @@ export function buildScenery(scene, track, assets, env) {
     pushBarrierRun(track.rightWallPts, 1, wallThick, true, false, 0, 0, wallHeight, true);
   }
 
-  if (isMonacoStyle || isInterlagos) {
+  if (isMonacoStyle || isInterlagos || isDaily) {
     const skirtPos = [];
     const skirtUv = [];
     const skirtCol = [];
@@ -1234,15 +1324,19 @@ export function buildScenery(scene, track, assets, env) {
             const gz = p.z + r.z * off * side;
             if (isMonacoStyle && isMonacoWaterPoint(gx, gz, isRiviera)) continue;
             if (isInterlagos && isInterlagosLakePoint(gx, gz)) continue;
+            if (isDaily && dailyBiome === 'coastal' && gx > dailyCoastalSeaX - 28) continue;
+            const terrY = sampleTerrainY(gx, gz);
+            if (isDaily && Math.abs(terrY - p.y) > 4.5) continue;
             const obb = makeObb(gx, gz, gsHalfD + 0.6, L * 0.5 + 0.6, faceYaw);
             if (obbOverlapsTrack(obb, track, 3.0)) continue;
             if (!isObbClearOfList(obb, placedBounds.grandstands, 3.0)) continue;
             if (obbIntersectsObb(obb, rcObbGs, 3.0)) continue;
             if (!isGrandstandBackClear(gx, gz, faceYaw, gsHalfD, L, track, 26)) continue;
+            const standY = isDaily ? terrY : p.y;
             placed = {
               gx,
               gz,
-              y: p.y,
+              y: standY,
               yaw,
               faceYaw,
               side,
@@ -1254,6 +1348,8 @@ export function buildScenery(scene, track, assets, env) {
                 L,
                 trackPtX: p.x,
                 trackPtZ: p.z,
+                baseY: isDaily ? standY - 2.8 : standY,
+                terrainY: terrY,
               },
             };
             break;
@@ -1309,8 +1405,9 @@ export function buildScenery(scene, track, assets, env) {
       gsMat4.compose(gsPos, gsQuat, gsScale);
 
       // 1. Stepped Concrete Body + 3 Yellow Stair Aisles + Rear Wall + Side Cheeks (merged 1 DC, baked vertex AO!)
-      const baseGeo = new THREE.BoxGeometry(gsTotalD, gsBaseH, L);
-      baseGeo.translate(0, gsBaseH * 0.5, 0);
+      const gsPlinth = isDaily ? 2.8 : 0;
+      const baseGeo = new THREE.BoxGeometry(gsTotalD, gsBaseH + gsPlinth, L);
+      baseGeo.translate(0, (gsBaseH - gsPlinth) * 0.5, 0);
       const basePainted = paintGeoVertexColor(baseGeo, 0x64748b, tmpCol);
       baseGeo.dispose();
       {
@@ -1979,11 +2076,12 @@ export function buildScenery(scene, track, assets, env) {
     }
   }
 
-  if (track.id === 'apex_gp') {
-    // Sculpted undulating horizon hill ridges (2 draw calls, replaces flat cones)
+  if (track.id === 'apex_gp' || (isDaily && dailyBiome === 'alpine')) {
+    // Sculpted undulating horizon hill ridges (1 merged draw call)
+    const isAlpineDaily = isDaily && dailyBiome === 'alpine';
     const hillConfigs = [
-      { rad: Math.max(spanX, spanZ) * 0.44, baseH: 72, amp: 28, phase: 0.2, rough: 0.96, baseY: -4 },
-      { rad: Math.max(spanX, spanZ) * 0.56, baseH: 128, amp: 46, phase: 1.7, rough: 0.94, baseY: -6 },
+      { rad: Math.max(spanX, spanZ) * 0.44, baseH: isAlpineDaily ? 86 : 72, amp: isAlpineDaily ? 34 : 28, phase: 0.2, rough: 0.96, baseY: -4 },
+      { rad: Math.max(spanX, spanZ) * 0.56, baseH: isAlpineDaily ? 148 : 128, amp: isAlpineDaily ? 54 : 46, phase: 1.7, rough: 0.94, baseY: -6 },
     ];
     const tmpColor = new THREE.Color();
     const hillGeos = [];
@@ -2004,15 +2102,23 @@ export function buildScenery(scene, track, assets, env) {
         const newY = yNorm * (hc.baseH + wave);
         const radRipple = 1 + Math.sin(ang * 7 + hc.phase) * 0.04 * yNorm;
         pos.setXYZ(i, vx * radRipple, newY + hc.baseY, vz * radRipple);
-        // Elevation gradient: dark meadow green -> olive -> warm earth/slate crest
+        // Elevation gradient: dark meadow green -> olive/slate -> earth or alpine snow crest
         if (yNorm < 0.42) {
           tmpColor.setRGB(0.2 + yNorm * 0.22, 0.32 + yNorm * 0.2, 0.18 + yNorm * 0.1);
-        } else if (yNorm < 0.78) {
-          const t = (yNorm - 0.42) / 0.36;
-          tmpColor.setRGB(0.29 + t * 0.12, 0.4 - t * 0.04, 0.22 + t * 0.06);
+        } else if (yNorm < 0.76) {
+          const t = (yNorm - 0.42) / 0.34;
+          if (isAlpineDaily) {
+            tmpColor.setRGB(0.26 + t * 0.22, 0.35 + t * 0.15, 0.28 + t * 0.26);
+          } else {
+            tmpColor.setRGB(0.29 + t * 0.12, 0.4 - t * 0.04, 0.22 + t * 0.06);
+          }
         } else {
-          const t = (yNorm - 0.78) / 0.22;
-          tmpColor.setRGB(0.41 + t * 0.09, 0.36 + t * 0.08, 0.28 + t * 0.15);
+          const t = (yNorm - 0.76) / 0.24;
+          if (isAlpineDaily) {
+            tmpColor.setRGB(0.48 + t * 0.4, 0.5 + t * 0.4, 0.54 + t * 0.4);
+          } else {
+            tmpColor.setRGB(0.41 + t * 0.09, 0.36 + t * 0.08, 0.28 + t * 0.15);
+          }
         }
         colors[i * 3] = tmpColor.r;
         colors[i * 3 + 1] = tmpColor.g;
@@ -2038,7 +2144,9 @@ export function buildScenery(scene, track, assets, env) {
     );
     ridge.position.set(centerX, 0, centerZ);
     group.add(ridge);
+  }
 
+  if (track.id === 'apex_gp') {
     // Distant aerial camera blimp (1 merged vertex-colored mesh)
     const hullGeo = new THREE.SphereGeometry(1, 12, 8);
     hullGeo.scale(16, 5.5, 5.5);
@@ -2596,6 +2704,14 @@ export function buildScenery(scene, track, assets, env) {
     interlagos: 'INTERLAGOS',
     riviera: 'RIVIERA GP',
     apex_gp: 'APEX GP',
+    daily:
+      dailyBiome === 'desert'
+        ? 'DESERT GP'
+        : dailyBiome === 'coastal'
+          ? 'COASTAL GP'
+          : dailyBiome === 'city'
+            ? 'CITY GP'
+            : 'ALPINE GP',
   };
   const gantryLed = new THREE.Mesh(
     new THREE.PlaneGeometry(6.4, 1.55),
@@ -2739,8 +2855,9 @@ export function buildScenery(scene, track, assets, env) {
   const rcTower = new THREE.Group();
   const rcTmpCol = new THREE.Color();
   const rcSolidParts = [];
-  const rcPodiumGeo = new THREE.BoxGeometry(10.6, 5.2, 10.6);
-  rcPodiumGeo.translate(0, 2.6, 0);
+  const rcPlinth = isDaily ? 1.5 : 0;
+  const rcPodiumGeo = new THREE.BoxGeometry(10.6, 5.2 + rcPlinth, 10.6);
+  rcPodiumGeo.translate(0, (5.2 - rcPlinth) * 0.5, 0);
   rcSolidParts.push(paintGeoVertexColor(rcPodiumGeo, 0x1e2532, rcTmpCol));
   const rcMidCoreGeo = new THREE.BoxGeometry(8.8, 10.6, 8.8);
   rcMidCoreGeo.translate(0, 10.5, 0);
@@ -2823,7 +2940,9 @@ export function buildScenery(scene, track, assets, env) {
 
   // Merge main garage shell + 3D concrete bay pilasters + cantilevered pit overhang canopy + parapet
   const gStructParts = [];
-  const gCore = new THREE.BoxGeometry(garageW, garageH, garageL);
+  const gPlinth = isDaily ? 1.5 : 0;
+  const gCore = new THREE.BoxGeometry(garageW, garageH + gPlinth, garageL);
+  if (gPlinth > 0) gCore.translate(0, -gPlinth * 0.5, 0);
   gStructParts.push(paintGeoVertexColor(gCore, 0x222938, rcTmpCol));
   // Cantilevered pit-lane roof canopy overhang on both sides for architectural depth
   const gCanopy = new THREE.BoxGeometry(garageW + 3.2, 0.55, garageL + 1.2);
@@ -2878,12 +2997,21 @@ export function buildScenery(scene, track, assets, env) {
   const gLedStrip = new THREE.Mesh(gLedGeo, new THREE.MeshBasicMaterial({ vertexColors: true }));
 
   // Crisp Paddock Club & Pit Lane roof signboard
+  const dailyGantryLabel =
+    dailyBiome === 'desert'
+      ? 'DESERT GP'
+      : dailyBiome === 'coastal'
+        ? 'COASTAL GP'
+        : dailyBiome === 'city'
+          ? 'CITY GP'
+          : 'ALPINE GP';
   const paddockTitleMap = {
     hanoi: 'HANOI PADDOCK CLUB • PIT LANE',
     monaco: 'MONACO PADDOCK CLUB • PIT LANE',
     interlagos: 'INTERLAGOS PADDOCK CLUB • PIT LANE',
     riviera: 'RIVIERA GP PADDOCK CLUB • PIT LANE',
     apex_gp: 'APEX GP PADDOCK CLUB • PIT LANE',
+    daily: `${dailyGantryLabel} PADDOCK CLUB • PIT LANE`,
   };
   const paddockSignTex = createSignTexture(
     paddockTitleMap[track.id] || 'APEX GP PADDOCK CLUB • PIT LANE',
@@ -2956,8 +3084,9 @@ export function buildScenery(scene, track, assets, env) {
   placedBounds.garage = makeObb(gx, gz, garageW * 0.5, garageL * 0.5, track.pitBoxPt.yaw);
 
   const sunShaftObjects = [];
+  let updateDailyFn = null;
   // Track-specific signature scenery modules (placed after garage OBB for 0 overlap)
-  if (isMonacoStyle || isInterlagos) {
+  if (isMonacoStyle || isInterlagos || isDaily) {
     const sceneryHelpers = {
       makeObb,
       obbIntersectsObb,
@@ -2972,6 +3101,7 @@ export function buildScenery(scene, track, assets, env) {
       sunDirUniform: env.sunDirUniform,
       sunShaftObjects,
       detailObjects,
+      buildingNightMats,
       tunnelLights,
       rcObbGs,
     };
@@ -2979,6 +3109,8 @@ export function buildScenery(scene, track, assets, env) {
       buildMonacoScenery(group, track, placedBounds, sceneryHelpers);
     } else if (isInterlagos) {
       buildInterlagosScenery(group, track, placedBounds, sceneryHelpers);
+    } else if (isDaily) {
+      updateDailyFn = buildDailyScenery(group, track, placedBounds, sceneryHelpers);
     }
   }
 
@@ -3985,6 +4117,9 @@ export function buildScenery(scene, track, assets, env) {
     if (ferrisWheelRotGroup) {
       ferrisWheelRotGroup.rotation.x = tSec * 0.14;
     }
+    if (updateDailyFn) {
+      updateDailyFn(tSec, !lastThemeIsSun);
+    }
     const hasPos = playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.z);
     const px = hasPos ? playerPos.x : 0;
     const pz = hasPos ? playerPos.z : 0;
@@ -4216,6 +4351,8 @@ export function buildScenery(scene, track, assets, env) {
   return {
     gantryLightMats,
     particles,
+    terrainMesh,
+    placedBounds,
     sampleTerrainY,
     updatePitCrew,
     updateFlagPanels,

@@ -18,6 +18,46 @@ const VALID_THEMES = new Set(['sunset', 'day', 'night', 'rain']);
 const VALID_RACING_LINE_MODES = new Set(['full', 'braking', 'off']);
 const VALID_TRACKS = new Set(Object.keys(TRACKS));
 const VALID_TEAMS = new Set(TEAMS.map((t) => t.id));
+const DAILY_SCOPED_RE = /^daily:[A-Za-z0-9_-]{1,24}$/;
+const MAX_DAILY_ENTRIES = 7;
+
+function isDailyScopedKey(k) {
+  return typeof k === 'string' && DAILY_SCOPED_RE.test(k);
+}
+
+function isValidRecordKey(k) {
+  return (VALID_TRACKS.has(k) && k !== 'daily') || isDailyScopedKey(k);
+}
+
+function resolveTrackStorageKey(trackId) {
+  if (isDailyScopedKey(trackId)) return trackId;
+  if (trackId === 'daily') {
+    const seed =
+      String(TRACKS.daily?.dailySeed || 'default')
+        .trim()
+        .replace(/[^A-Za-z0-9_-]/g, '')
+        .slice(0, 24) || 'default';
+    return `daily:${seed}`;
+  }
+  return trackId;
+}
+
+function pruneDailyMap(map, maxCount = MAX_DAILY_ENTRIES) {
+  if (!map || typeof map !== 'object') return;
+  const activeKey = resolveTrackStorageKey('daily');
+  const dailyKeys = Object.keys(map).filter((k) => isDailyScopedKey(k));
+  if (dailyKeys.length <= maxCount) return;
+  dailyKeys.sort((a, b) => {
+    if (a === activeKey) return -1;
+    if (b === activeKey) return 1;
+    const ta = Date.parse(map[a]?.updatedAt || map[a]?.savedAt || '') || 0;
+    const tb = Date.parse(map[b]?.updatedAt || map[b]?.savedAt || '') || 0;
+    return tb - ta;
+  });
+  for (let i = maxCount; i < dailyKeys.length; i++) {
+    delete map[dailyKeys[i]];
+  }
+}
 
 function createDefaultState() {
   return {
@@ -161,7 +201,7 @@ function sanitizeState(raw) {
   const records = {};
   if (raw.records && typeof raw.records === 'object') {
     for (const tid of Object.keys(raw.records)) {
-      if (!VALID_TRACKS.has(tid)) continue;
+      if (!isValidRecordKey(tid)) continue;
       const r = raw.records[tid];
       if (!r || typeof r !== 'object') continue;
       const bestLap = Number(r.bestLapSec);
@@ -179,6 +219,7 @@ function sanitizeState(raw) {
         updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : '',
       };
     }
+    pruneDailyMap(records, MAX_DAILY_ENTRIES);
   }
 
   const st = raw.stats || {};
@@ -312,7 +353,8 @@ export function createSaveStore() {
   }
 
   function getTrackRecord(trackId) {
-    const r = state.records[trackId];
+    const key = resolveTrackStorageKey(trackId);
+    const r = state.records[key];
     if (!r) return null;
     return {
       bestLapSec: r.bestLapSec,
@@ -324,10 +366,11 @@ export function createSaveStore() {
   }
 
   function recordLap(trackId, lapSec, sectorTimes = null, splitsFloat32 = null, teamId = null) {
-    if (!VALID_TRACKS.has(trackId) || !Number.isFinite(lapSec) || lapSec <= 12 || lapSec >= 3600) {
+    if ((!VALID_TRACKS.has(trackId) && !isDailyScopedKey(trackId)) || !Number.isFinite(lapSec) || lapSec <= 12 || lapSec >= 3600) {
       return { updated: false, isNewPb: false, newSectors: [false, false, false] };
     }
-    const existing = state.records[trackId] || {
+    const key = resolveTrackStorageKey(trackId);
+    const existing = state.records[key] || {
       bestLapSec: 0,
       bestSectors: [0, 0, 0],
       bestSplits: null,
@@ -364,10 +407,12 @@ export function createSaveStore() {
     }
 
     if (updated) {
-      state.records[trackId] = existing;
+      if (!existing.updatedAt) existing.updatedAt = new Date().toISOString();
+      state.records[key] = existing;
+      pruneDailyMap(state.records, MAX_DAILY_ENTRIES);
       save();
     }
-    return { updated, isNewPb, newSectors, record: getTrackRecord(trackId) };
+    return { updated, isNewPb, newSectors, record: getTrackRecord(key) };
   }
 
   function recordRaceStart() {
@@ -427,12 +472,13 @@ export function createSaveStore() {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
         for (const tid of Object.keys(parsed)) {
-          if (!VALID_TRACKS.has(tid)) continue;
+          if (!isValidRecordKey(tid)) continue;
           const g = parsed[tid];
           if (g && Array.isArray(g.samples) && g.samples.length >= 10 && Number.isFinite(g.lapSec) && g.lapSec > 10) {
             ghostCache[tid] = g;
           }
         }
+        pruneDailyMap(ghostCache, MAX_DAILY_ENTRIES);
       }
     } catch {
       ghostCache = {};
@@ -442,15 +488,31 @@ export function createSaveStore() {
 
   function getTrackGhost(trackId) {
     const map = loadGhosts();
-    return map[trackId] || null;
+    return map[resolveTrackStorageKey(trackId)] || null;
   }
 
   function saveTrackGhost(trackId, ghostData) {
-    if (!VALID_TRACKS.has(trackId) || !ghostData || !Array.isArray(ghostData.samples) || ghostData.samples.length < 10) {
+    if (
+      (!VALID_TRACKS.has(trackId) && !isDailyScopedKey(trackId)) ||
+      !ghostData ||
+      !Array.isArray(ghostData.samples) ||
+      ghostData.samples.length < 10
+    ) {
       return false;
     }
+    const key = resolveTrackStorageKey(trackId);
     const map = loadGhosts();
-    map[trackId] = ghostData;
+    map[key] = {
+      ...ghostData,
+      dailySeed:
+        trackId === 'daily'
+          ? TRACKS.daily?.dailySeed || ghostData.dailySeed || null
+          : isDailyScopedKey(trackId)
+            ? trackId.slice(6)
+            : null,
+      savedAt: new Date().toISOString(),
+    };
+    pruneDailyMap(map, MAX_DAILY_ENTRIES);
     try {
       return safeWriteStorage(GHOSTS_KEY, JSON.stringify(map));
     } catch {
@@ -459,11 +521,12 @@ export function createSaveStore() {
   }
 
   function clearTrackRecordAndGhost(trackId) {
-    if (!VALID_TRACKS.has(trackId)) return false;
-    delete state.records[trackId];
+    if (!VALID_TRACKS.has(trackId) && !isDailyScopedKey(trackId)) return false;
+    const key = resolveTrackStorageKey(trackId);
+    delete state.records[key];
     save();
     const map = loadGhosts();
-    delete map[trackId];
+    delete map[key];
     try {
       return safeWriteStorage(GHOSTS_KEY, JSON.stringify(map));
     } catch {

@@ -1,4 +1,5 @@
-import { TEAMS, getTeamById } from '../config/constants.js';
+import * as THREE from 'three';
+import { TEAMS, TRACKS, getTeamById, setDailyTrackSeed } from '../config/constants.js';
 
 export function installVerifySuite({
   scene,
@@ -302,7 +303,34 @@ export function installVerifySuite({
     setTrack: (id) => {
       switchTrack(id);
       const track = getTrack();
-      return { trackId: track.id, name: track.name, lengthM: Math.round(track.totalLength), samples: track.samples };
+      return {
+        trackId: track.id,
+        name: track.name,
+        lengthM: Math.round(track.totalLength),
+        samples: track.samples,
+        dailySeed: track.dailySeed,
+        dailyBiome: track.dailyBiome,
+        dailyTopo: track.dailyTopo,
+        pitSide: track.pitSide,
+      };
+    },
+    setDailySeed: (seedStr) => {
+      const cfg = setDailyTrackSeed(seedStr);
+      if (cfg?.defaultTheme) {
+        settings.theme = cfg.defaultTheme;
+      }
+      switchTrack('daily');
+      const track = getTrack();
+      return {
+        trackId: track.id,
+        dailySeed: track.dailySeed,
+        dailyBiome: track.dailyBiome,
+        dailyTopo: track.dailyTopo,
+        defaultTheme: cfg?.defaultTheme,
+        pitSide: track.pitSide,
+        lengthM: Math.round(track.totalLength),
+        samples: track.samples,
+      };
     },
     setTotalLaps: (laps) => {
       settings.totalLaps = Math.max(1, Math.min(50, Number(laps) || 5));
@@ -1602,6 +1630,213 @@ export function installVerifySuite({
         syncOk,
         passed: recOk && syncOk,
       };
+    },
+    auditTerrainAndGrounding: () => {
+      const track = getTrack();
+      const scenery = getScenery();
+      const n = track.samples;
+      const tMesh = scenery.terrainMesh;
+      if (tMesh) tMesh.updateMatrixWorld(true);
+
+      const ray = new THREE.Raycaster();
+      const down = new THREE.Vector3(0, -1, 0);
+      const orig = new THREE.Vector3();
+      const hits = [];
+
+      let terrainPokes = 0;
+      const rayStep = Math.max(1, Math.floor(n / 260));
+      for (let i = 0; i < n; i += rayStep) {
+        const p = track.points[i];
+        const r = track.rights[i];
+        const hw = track.halfWidths[i];
+        for (const lat of [-(hw - 0.5), 0, hw - 0.5]) {
+          const wx = p.x + r.x * lat;
+          const wz = p.z + r.z * lat;
+          const roadY = p.y + 0.14;
+          const biY = scenery.sampleTerrainY ? scenery.sampleTerrainY(wx, wz) : -999;
+          let triY = biY;
+          if (tMesh) {
+            orig.set(wx, roadY + 120, wz);
+            ray.set(orig, down);
+            hits.length = 0;
+            ray.intersectObject(tMesh, false, hits);
+            if (hits.length > 0) triY = Math.max(triY, hits[0].point.y);
+          }
+          if (triY > roadY - 0.04) terrainPokes++;
+        }
+      }
+      const pitPts = track.pitPoints || [];
+      for (let i = 0; i < pitPts.length; i += 2) {
+        const pp = pitPts[i];
+        const biY = scenery.sampleTerrainY ? scenery.sampleTerrainY(pp.x, pp.z) : -999;
+        if (biY > pp.y + 0.1) terrainPokes++;
+      }
+
+      // 3D Wall vs Physics Wall alignment deviation
+      let maxWallDevM = 0;
+      for (let i = 0; i < n; i++) {
+        const s = i / n;
+        const p = track.points[i];
+        const r = track.rights[i];
+        const lw = track.leftWallPts[i];
+        const rw = track.rightWallPts[i];
+        const latL = -((lw.x - p.x) * r.x + (lw.z - p.z) * r.z);
+        const latR = (rw.x - p.x) * r.x + (rw.z - p.z) * r.z;
+        const devL = Math.abs(latL - track.getLeftWallBound(s));
+        const devR = Math.abs(latR - track.getRightWallBound(s));
+        if (devL > maxWallDevM) maxWallDevM = devL;
+        if (devR > maxWallDevM) maxWallDevM = devR;
+      }
+
+      // 2D Self-intersections check across centerline
+      let selfIntersections = 0;
+      const ccw = (ax, az, bx, bz, cx, cz) => (cz - az) * (bx - ax) - (bz - az) * (cx - ax);
+      const chkStep = Math.max(1, Math.floor(n / 360));
+      const cPts = [];
+      for (let i = 0; i < n; i += chkStep) cPts.push(track.points[i]);
+      const cn = cPts.length;
+      for (let i = 0; i < cn; i++) {
+        const a1 = cPts[i];
+        const a2 = cPts[(i + 1) % cn];
+        for (let j = i + 2; j < cn; j++) {
+          if (i === 0 && j === cn - 1) continue;
+          const b1 = cPts[j];
+          const b2 = cPts[(j + 1) % cn];
+          const dx = a1.x - b1.x;
+          const dz = a1.z - b1.z;
+          if (dx * dx + dz * dz > 2500) continue;
+          const d1 = ccw(b1.x, b1.z, b2.x, b2.z, a1.x, a1.z);
+          const d2 = ccw(b1.x, b1.z, b2.x, b2.z, a2.x, a2.z);
+          const d3 = ccw(a1.x, a1.z, a2.x, a2.z, b1.x, b1.z);
+          const d4 = ccw(a1.x, a1.z, a2.x, a2.z, b2.x, b2.z);
+          if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+            selfIntersections++;
+          }
+        }
+      }
+
+      // Grounding check on placedBounds (no object floating > 1.5m above sampleTerrainY)
+      let floatingObjects = 0;
+      const pb = scenery.placedBounds;
+      if (pb && scenery.sampleTerrainY) {
+        for (const list of [pb.buildings || [], pb.landmarks || [], pb.grandstands || [], pb.trees || []]) {
+          for (const item of list) {
+            if (typeof item.baseY === 'number') {
+              const ty = typeof item.terrainY === 'number' ? item.terrainY : scenery.sampleTerrainY(item.x, item.z);
+              if (item.baseY - ty > 1.5) floatingObjects++;
+            }
+          }
+        }
+      }
+
+      // Check unculled InstancedMeshes
+      let missingFrustumDisable = 0;
+      scene.traverse((obj) => {
+        if (obj.isInstancedMesh && obj.frustumCulled === true && !obj.boundingSphere) {
+          missingFrustumDisable++;
+        }
+      });
+
+      const maxWallDevRounded = Number(maxWallDevM.toFixed(4));
+      return {
+        trackId: track.id,
+        dailySeed: track.dailySeed,
+        dailyBiome: track.dailyBiome,
+        terrainPokes,
+        maxWallDevM: maxWallDevRounded,
+        selfIntersections,
+        floatingObjects,
+        missingFrustumDisable,
+        passed:
+          terrainPokes === 0 &&
+          maxWallDevRounded <= 0.05 &&
+          selfIntersections === 0 &&
+          floatingObjects === 0 &&
+          missingFrustumDisable === 0,
+      };
+    },
+    auditDailySeedGhostIsolation: () => {
+      const origTrackId = getTrack().id;
+      const origDailySeed = TRACKS.daily?.dailySeed || '2026-12-31';
+      const origSaveRaw = JSON.stringify(saveStore.getState());
+      const origGhostRaw = typeof localStorage !== 'undefined' ? localStorage.getItem('apex_f1_ghosts_v1') : null;
+
+      try {
+        window.__APEX_VERIFY__.setDailySeed('QA-SEEDA');
+        const trA = getTrack();
+        const mkSamples = (tr, lapSec) => {
+          const arr = [];
+          for (let i = 0; i <= 40; i++) {
+            const sn = i / 40;
+            const idx = Math.floor(sn * tr.samples) % tr.samples;
+            const pt = tr.points[idx];
+            arr.push([Math.round(sn * lapSec * 100), Math.round(pt.x * 10), Math.round(pt.y * 10), Math.round(pt.z * 10), 0, Math.round(sn * 1000), 0]);
+          }
+          return arr;
+        };
+
+        saveStore.recordLap('daily', 71.234, [23.1, 24.0, 24.134], null, 'apex');
+        saveStore.saveTrackGhost('daily', {
+          trackId: 'daily',
+          lapSec: 71.234,
+          driverCode: 'QAA',
+          teamId: 'apex',
+          samples: mkSamples(trA, 71.234),
+        });
+        ghostMgr.loadTrackGhost('daily');
+        const urlA = ghostMgr.buildChallengeUrl('daily');
+        const hasSeedInUrl = urlA.includes('track=daily&seed=QA-SEEDA&ghost=G2');
+
+        // Switch to Seed B -> must NOT leak Seed A PB or Ghost!
+        window.__APEX_VERIFY__.setDailySeed('QA-SEEDB');
+        const recB = saveStore.getTrackRecord('daily');
+        const ghostB = saveStore.getTrackGhost('daily');
+        const activeB = ghostMgr.getActiveGhost();
+        const urlB = ghostMgr.buildChallengeUrl('daily');
+        const isolatedOnB = recB === null && ghostB === null && activeB === null && urlB === '';
+
+        // Switch back to Seed A -> must restore Seed A PB & Ghost!
+        window.__APEX_VERIFY__.setDailySeed('QA-SEEDA');
+        const recA2 = saveStore.getTrackRecord('daily');
+        const ghostA2 = saveStore.getTrackGhost('daily');
+        const restoredOnA = recA2?.bestLapSec === 71.234 && ghostA2?.lapSec === 71.234;
+
+        // Prune test: insert 9 daily seeds -> saveStore retains at most 7 daily:* entries
+        for (let k = 1; k <= 9; k++) {
+          setDailyTrackSeed(`QA-PRUNE${k}`);
+          saveStore.recordLap('daily', 70 + k * 0.1, [23, 23, 24], null, 'apex');
+          saveStore.saveTrackGhost('daily', {
+            trackId: 'daily',
+            lapSec: 70 + k * 0.1,
+            driverCode: 'PRN',
+            teamId: 'apex',
+            samples: mkSamples(trA, 70 + k * 0.1),
+          });
+        }
+        const dailyRecordCount = Object.keys(saveStore.getState().records).filter((k) => k.startsWith('daily:')).length;
+        const pruneOk = dailyRecordCount <= 7;
+
+        return {
+          hasSeedInUrl,
+          isolatedOnB,
+          restoredOnA,
+          dailyRecordCount,
+          pruneOk,
+          urlLen: urlA.length,
+          passed: hasSeedInUrl && isolatedOnB && restoredOnA && pruneOk && urlA.length < 550,
+        };
+      } finally {
+        try {
+          if (typeof localStorage !== 'undefined') {
+            localStorage.setItem('apex_f1_save_v1', origSaveRaw);
+            if (origGhostRaw === null) localStorage.removeItem('apex_f1_ghosts_v1');
+            else localStorage.setItem('apex_f1_ghosts_v1', origGhostRaw);
+          }
+        } catch {}
+        saveStore.load();
+        setDailyTrackSeed(origDailySeed);
+        switchTrack(origTrackId);
+      }
     },
   };
 }

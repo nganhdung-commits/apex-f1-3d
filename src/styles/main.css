@@ -2446,10 +2446,49 @@ html,body,#stage,#controls-left,#controls-right,#btn-gas,#btn-brake,#btn-steer-l
   border-radius: 4px;
   background: rgba(2, 6, 23, 0.65);
 }
-#menu-track-meta {
+  #menu-track-meta {
   font-size: 11px;
   font-weight: 700;
   color: #cbd5e1;
+  line-height: 1.3;
+}
+.menu-track-meta-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+.daily-seed-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.daily-seed-btn {
+  appearance: none;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(14, 165, 233, 0.14);
+  color: #e0f2fe;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+.daily-seed-btn:hover {
+  background: rgba(14, 165, 233, 0.28);
+}
+.daily-seed-btn.active {
+  background: rgba(0, 229, 255, 0.26);
+  border-color: #00e5ff;
+  color: #ffffff;
+}
+.chip.daily-track-chip {
+  border-color: rgba(56, 189, 248, 0.45);
 }
 
 /* Phase 3 & 4: Fix Replay bar & Gallery in force-landscape */

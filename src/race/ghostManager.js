@@ -526,6 +526,7 @@ export function createGhostManager({ scene, assets, saveStore }) {
 
     const ghostData = {
       trackId,
+      dailySeed: trackId === 'daily' ? TRACKS.daily?.dailySeed || null : null,
       lapSec: Math.round(lapTime * 1000) / 1000,
       driverCode: car?.driverCode || 'YOU',
       teamId: car?.team?.id || 'apex',
@@ -547,6 +548,14 @@ export function createGhostManager({ scene, assets, saveStore }) {
     return { saved: false, isNewPb: false, invalid: false, ghostData };
   }
 
+  function matchesTrackAndSeed(g, trackId) {
+    if (!g || g.trackId !== trackId) return false;
+    if (trackId === 'daily') {
+      return !g.dailySeed || g.dailySeed === (TRACKS.daily?.dailySeed || '');
+    }
+    return true;
+  }
+
   function setActiveGhost(ghostData, { isChallenge = false } = {}) {
     if (!ghostData || !Array.isArray(ghostData.samples) || ghostData.samples.length < 2) {
       activeGhost = null;
@@ -565,8 +574,13 @@ export function createGhostManager({ scene, assets, saveStore }) {
   }
 
   function loadTrackGhost(trackId) {
+    if (lastValidLocalGhost && !matchesTrackAndSeed(lastValidLocalGhost, trackId)) {
+      lastValidLocalGhost = null;
+    }
     const saved = saveStore?.getTrackGhost?.(trackId);
-    if (saved) return setActiveGhost(saved, { isChallenge: false });
+    if (saved && matchesTrackAndSeed(saved, trackId)) {
+      return setActiveGhost(saved, { isChallenge: false });
+    }
     return setActiveGhost(null);
   }
 
@@ -581,9 +595,9 @@ export function createGhostManager({ scene, assets, saveStore }) {
 
   function getShareableGhost(trackId) {
     const saved = saveStore?.getTrackGhost?.(trackId);
-    if (saved) return saved;
-    if (lastValidLocalGhost && lastValidLocalGhost.trackId === trackId) return lastValidLocalGhost;
-    if (activeGhost && !isChallengeGhost && activeGhost.trackId === trackId) return activeGhost;
+    if (saved && matchesTrackAndSeed(saved, trackId)) return saved;
+    if (matchesTrackAndSeed(lastValidLocalGhost, trackId)) return lastValidLocalGhost;
+    if (!isChallengeGhost && matchesTrackAndSeed(activeGhost, trackId)) return activeGhost;
     return null;
   }
 
@@ -716,7 +730,11 @@ export function createGhostManager({ scene, assets, saveStore }) {
     const payload = encodeGhostPayload(src);
     if (!payload) return '';
     const base = `${window.location.origin}${window.location.pathname}`;
-    return `${base}?track=${encodeURIComponent(trackId)}&ghost=${encodeURIComponent(payload)}`;
+    const seedPart =
+      trackId === 'daily' && TRACKS.daily?.dailySeed
+        ? `&seed=${encodeURIComponent(TRACKS.daily.dailySeed)}`
+        : '';
+    return `${base}?track=${encodeURIComponent(trackId)}${seedPart}&ghost=${encodeURIComponent(payload)}`;
   }
 
   function getDebugInfo() {

@@ -282,10 +282,17 @@
                   <button class="chip" data-track="monaco" type="button">Monaco (3.3 km)</button>
                   <button class="chip" data-track="interlagos" type="button">Interlagos (4.3 km)</button>
                   <button class="chip" data-track="riviera" type="button">Riviera GP (3.2 km)</button>
+                  <button class="chip daily-track-chip" data-track="daily" type="button">🎲 Daily GP</button>
                 </div>
                 <div class="menu-track-preview-row">
                   <canvas id="menu-track-preview" width="116" height="62"></canvas>
-                  <span id="menu-track-meta">Apex GP • 4.5 km • Circuit</span>
+                  <div class="menu-track-meta-wrap">
+                    <span id="menu-track-meta">Apex GP • 4.5 km • Circuit</span>
+                    <div id="daily-seed-actions" class="daily-seed-actions" style="display:none;">
+                      <button id="btn-daily-today" class="daily-seed-btn" type="button">HÔM NAY</button>
+                      <button id="btn-daily-random" class="daily-seed-btn" type="button">🎲 MAP MỚI</button>
+                    </div>
+                  </div>
                 </div>
 
                 <div class="sec-lbl">SỐ VÒNG &amp; CHẾ ĐỘ</div>

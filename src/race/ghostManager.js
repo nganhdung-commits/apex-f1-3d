@@ -526,6 +526,7 @@ export function createGhostManager({ scene, assets, saveStore }) {
 
     const ghostData = {
       trackId,
+      geoVer: trackId === 'interlagos' ? 'v17.5' : null,
       dailySeed: trackId === 'daily' ? TRACKS.daily?.dailySeed || null : null,
       lapSec: Math.round(lapTime * 1000) / 1000,
       driverCode: car?.driverCode || 'YOU',
@@ -550,6 +551,7 @@ export function createGhostManager({ scene, assets, saveStore }) {
 
   function matchesTrackAndSeed(g, trackId) {
     if (!g || g.trackId !== trackId) return false;
+    if (trackId === 'interlagos' && g.geoVer && g.geoVer !== 'v17.5') return false;
     if (trackId === 'daily') {
       return !g.dailySeed || g.dailySeed === (TRACKS.daily?.dailySeed || '');
     }
@@ -641,6 +643,7 @@ export function createGhostManager({ scene, assets, saveStore }) {
     let z = 0;
     let yaw = 0;
 
+    let ghostBank = 0;
     const hasTrackCoords = activeGhost.codec === 'G3' || (a && a.length >= 7);
     if (hasTrackCoords && track && typeof track.getPointAtNorm === 'function') {
       const snA = Math.max(0, Math.min(1, (a[5] || 0) * 0.001));
@@ -656,8 +659,10 @@ export function createGhostManager({ scene, assets, saveStore }) {
       const maxLat = Math.max(0.5, hw - 1.0);
       const clampedLat = Math.max(-maxLat, Math.min(maxLat, lat));
       track.getPointAtNorm(sNorm, clampedLat, tmpTrackPt);
+      const bankOff = typeof track.getBankOffsetY === 'function' ? track.getBankOffsetY(sNorm, clampedLat) : 0;
+      ghostBank = typeof track.getBankAngle === 'function' ? track.getBankAngle(sNorm) : 0;
       x = tmpTrackPt.x;
-      y = tmpTrackPt.y + 0.15;
+      y = tmpTrackPt.y + bankOff + 0.15;
       z = tmpTrackPt.z;
       yaw = Math.atan2(-tmpTrackPt.tx, -tmpTrackPt.tz);
     } else {
@@ -670,20 +675,23 @@ export function createGhostManager({ scene, assets, saveStore }) {
 
       if (track && typeof track.projectToTrack === 'function' && typeof track.getPointAtNorm === 'function') {
         track.projectToTrack(x, z, -1, tmpProj);
+        ghostBank = Number.isFinite(tmpProj.bankAngle) ? tmpProj.bankAngle : 0;
         const hw = typeof track.getTrackHalfWidth === 'function' ? track.getTrackHalfWidth(tmpProj.sNorm) : 6.0;
         const limit = Math.max(0.5, hw - 0.9);
         if (Math.abs(tmpProj.lateral) > limit) {
           const clampedLat = Math.max(-limit, Math.min(limit, tmpProj.lateral));
           track.getPointAtNorm(tmpProj.sNorm, clampedLat, tmpTrackPt);
+          const bankOff = typeof track.getBankOffsetY === 'function' ? track.getBankOffsetY(tmpProj.sNorm, clampedLat) : 0;
           x = tmpTrackPt.x;
-          y = tmpTrackPt.y + 0.15;
+          y = tmpTrackPt.y + bankOff + 0.15;
           z = tmpTrackPt.z;
         }
       }
     }
 
     ghostRoot.position.set(x, y, z);
-    ghostRoot.rotation.set(0, yaw, 0);
+    ghostRoot.rotation.order = 'YXZ';
+    ghostRoot.rotation.set(0, yaw, ghostBank);
 
     // Proximity Fade so Ghost never obscures player view in T-CAM/COCKPIT
     if (playerCar && Number.isFinite(playerCar.x) && Number.isFinite(playerCar.z)) {

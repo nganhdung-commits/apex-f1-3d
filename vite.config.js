@@ -13,7 +13,7 @@ export default defineConfig({
   base: './',
   publicDir: false,
   define: {
-    __APP_VERSION__: JSON.stringify(pkg.version || '17.4.0'),
+    __APP_VERSION__: JSON.stringify(pkg.version || '17.5.0'),
   },
   build: {
     outDir: rootDir,

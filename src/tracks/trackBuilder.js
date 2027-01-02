@@ -11,12 +11,14 @@ function buildRibbonGeometry(segmentCount, pointsRef, sampleFn, yOffset, vRepeat
     const idx = closed ? i % segmentCount : Math.min(i, pointsRef.length - 1);
     const s = sampleFn(idx);
     const y = Number.isFinite(s.y) ? s.y : pointsRef[idx] ? pointsRef[idx].y : 0;
+    const yL = Number.isFinite(s.yL) ? s.yL : y;
+    const yR = Number.isFinite(s.yR) ? s.yR : y;
     const pBase = i * 6;
     positions[pBase] = s.lx;
-    positions[pBase + 1] = y + yOffset;
+    positions[pBase + 1] = yL + yOffset;
     positions[pBase + 2] = s.lz;
     positions[pBase + 3] = s.rx;
-    positions[pBase + 4] = y + yOffset;
+    positions[pBase + 4] = yR + yOffset;
     positions[pBase + 5] = s.rz;
 
     const uBase = i * 4;
@@ -245,6 +247,20 @@ export function buildTrack(scene, assets, env, config) {
     curvatures[i] = Math.atan2(cross, dot) / (2 * curvStep * sampleSpacing);
   }
 
+  function smoothstep01(t) {
+    const c = Math.max(0, Math.min(1, t));
+    return c * c * (3 - 2 * c);
+  }
+
+  function circDist(a, b) {
+    const d = Math.abs(wrapNorm(a) - wrapNorm(b));
+    return d > 0.5 ? 1 - d : d;
+  }
+
+  const widthZones = Array.isArray(config.widthZones) && config.widthZones.length > 0 ? config.widthZones : null;
+  const bankZones = Array.isArray(config.bankZones) && config.bankZones.length > 0 ? config.bankZones : null;
+  const bankAngles = new Float32Array(samples);
+
   const smoothWin = Math.max(4, Math.round(28 / sampleSpacing));
   for (let i = 0; i < samples; i++) {
     let sum = 0;
@@ -258,8 +274,34 @@ export function buildTrack(scene, assets, env, config) {
     const t = Math.max(0, Math.min(1, (avgCurv - 0.0045) / 0.0155));
     const smooth = t * t * (3 - 2 * t);
     const widen = isStreet ? 1.5 : 1.35;
-    halfWidths[i] = baseHalfW + smooth * widen;
+    let hw = baseHalfW + (widthZones ? 0 : smooth * widen);
+    if (widthZones) {
+      const s = i / samples;
+      for (let zIdx = 0; zIdx < widthZones.length; zIdx++) {
+        const z = widthZones[zIdx];
+        const d = circDist(s, z.sCenter);
+        if (d >= z.halfSpan) continue;
+        const feather = Math.min(z.halfSpan, Math.max(0.015, Math.min(0.045, z.feather ?? z.halfSpan * 0.65)));
+        const w = smoothstep01((z.halfSpan - d) / Math.max(1e-4, feather));
+        hw += (z.targetWidth * 0.5 - hw) * w;
+      }
+    }
+    halfWidths[i] = hw;
     streetExtraRunoff[i] = isStreet ? smooth * 0.7 : 0;
+
+    if (bankZones) {
+      const s = i / samples;
+      let angDeg = 0;
+      for (let zIdx = 0; zIdx < bankZones.length; zIdx++) {
+        const z = bankZones[zIdx];
+        const d = circDist(s, z.sCenter);
+        if (d >= z.halfSpan) continue;
+        const feather = Math.min(z.halfSpan, Math.max(0.015, Math.min(0.05, z.feather ?? z.halfSpan * 0.65)));
+        const w = smoothstep01((z.halfSpan - d) / Math.max(1e-4, feather));
+        angDeg += (z.angleDeg - angDeg) * w;
+      }
+      bankAngles[i] = (angDeg * Math.PI) / 180;
+    }
   }
 
   function getTrackHalfWidth(sNorm) {
@@ -268,6 +310,27 @@ export function buildTrack(scene, assets, env, config) {
     const i1 = (i0 + 1) % samples;
     const frac = f - Math.floor(f);
     return halfWidths[i0] + (halfWidths[i1] - halfWidths[i0]) * frac;
+  }
+
+  function getBankAngle(sNorm) {
+    if (!bankZones) return 0;
+    const f = wrapNorm(sNorm) * samples;
+    const i0 = Math.floor(f) % samples;
+    const i1 = (i0 + 1) % samples;
+    const frac = f - Math.floor(f);
+    return bankAngles[i0] + (bankAngles[i1] - bankAngles[i0]) * frac;
+  }
+
+  function getBankOffsetY(sNorm, lateral) {
+    if (!bankZones || !lateral) return 0;
+    const bank = getBankAngle(sNorm);
+    if (Math.abs(bank) < 1e-6) return 0;
+    const hw = getTrackHalfWidth(sNorm);
+    const absLat = Math.abs(lateral);
+    const sign = lateral >= 0 ? 1 : -1;
+    const fullZone = hw + 3.65;
+    const effAbs = absLat <= fullZone ? absLat : fullZone + (absLat - fullZone) * 0.25;
+    return sign * effAbs * Math.tan(bank);
   }
 
   function getStreetExtraRunoff(sNorm) {
@@ -390,29 +453,22 @@ export function buildTrack(scene, assets, env, config) {
     return Math.max(base, base + (pitMaxOffset - base) * blend);
   }
 
-  function smoothstep01(t) {
-    const c = Math.max(0, Math.min(1, t));
-    return c * c * (3 - 2 * c);
-  }
-
   function getInterlagosLeftRunoff(sNorm) {
     if (config.id !== 'interlagos') return runoffLeft;
     const s = wrapNorm(sNorm);
     let t = 0;
-    if (s >= 0.59 && s <= 0.66) {
-      t = Math.min(smoothstep01((s - 0.59) / 0.014), smoothstep01((0.66 - s) / 0.014));
-    } else if (s >= 0.825 && s <= 0.885) {
-      t = Math.min(smoothstep01((s - 0.825) / 0.014), smoothstep01((0.885 - s) / 0.014));
+    let target = 4.4;
+    if (s >= 0.585 && s <= 0.655) {
+      t = Math.min(smoothstep01((s - 0.585) / 0.016), smoothstep01((0.655 - s) / 0.016));
+      target = 4.4;
+    } else if (s >= 0.815 && s <= 0.905) {
+      t = Math.min(smoothstep01((s - 0.815) / 0.018), smoothstep01((0.905 - s) / 0.018));
+      target = 4.2;
     }
-    return runoffLeft + (4.6 - runoffLeft) * t;
+    return runoffLeft + (target - runoffLeft) * t;
   }
 
   const runoffZones = Array.isArray(config.runoffZones) && config.runoffZones.length > 0 ? config.runoffZones : null;
-
-  function circDist(a, b) {
-    const d = Math.abs(wrapNorm(a) - wrapNorm(b));
-    return d > 0.5 ? 1 - d : d;
-  }
 
   function getCustomSideRunoff(sNorm, side, baseRunoff) {
     if (!runoffZones) return baseRunoff;
@@ -707,6 +763,11 @@ export function buildTrack(scene, assets, env, config) {
       rightWallPts[i].z = points[i].z + rights[i].z * minBound;
     }
     clampedRightBounds[i] = Math.max(minBound, latR);
+    if (bankZones) {
+      const s = i / samples;
+      leftWallPts[i].y = points[i].y + getBankOffsetY(s, -clampedLeftBounds[i]);
+      rightWallPts[i].y = points[i].y + getBankOffsetY(s, clampedRightBounds[i]);
+    }
   }
   const localSearchWindow = Math.max(14, Math.min(45, Math.ceil(65 / sampleSpacing)));
 
@@ -990,14 +1051,18 @@ export function buildTrack(scene, assets, env, config) {
       const fTan = tangents[fallbackIdx];
       bestIdx = fallbackIdx;
       sNorm = prevSNorm;
+      const fLat = (wx - fPt.x) * fRight.x + (wz - fPt.z) * fRight.z;
+      const fBank = getBankAngle(sNorm);
+      const fBankOff = getBankOffsetY(sNorm, fLat);
       out.idx = bestIdx;
-      out.lateral = (wx - fPt.x) * fRight.x + (wz - fPt.z) * fRight.z;
+      out.lateral = fLat;
       out.sNorm = sNorm;
       out.halfW = halfWidths[fallbackIdx];
       out.trackY = fPt.y;
-      out.surfaceY = fPt.y + 0.16;
+      out.surfaceY = fPt.y + fBankOff + 0.16;
       out.y = out.surfaceY;
       out.slope = Math.atan2(points[(fallbackIdx + 1) % samples].y - points[(fallbackIdx - 1 + samples) % samples].y, 2 * sampleSpacing);
+      out.bankAngle = fBank;
       out.tx = fTan.x;
       out.tz = fTan.z;
       out.rx = fRight.x;
@@ -1032,14 +1097,17 @@ export function buildTrack(scene, assets, env, config) {
     }
 
     const safeY = Number.isFinite(interpY) ? interpY : pt.y;
+    const bankAngle = inPitExpand && absLat >= hw ? 0 : getBankAngle(sNorm);
+    const bankOffY = inPitExpand && absLat >= hw ? 0 : getBankOffsetY(sNorm, lateral);
     out.idx = bestIdx;
     out.lateral = lateral;
     out.sNorm = sNorm;
     out.halfW = hw;
     out.trackY = safeY;
-    out.surfaceY = safeY + surfOff;
+    out.surfaceY = safeY + bankOffY + surfOff;
     out.y = out.surfaceY;
     out.slope = Math.atan2(pNext.y - pPrev.y, 2 * sampleSpacing);
+    out.bankAngle = bankAngle;
     out.tx = tan.x;
     out.tz = tan.z;
     out.rx = right.x;
@@ -1092,49 +1160,150 @@ export function buildTrack(scene, assets, env, config) {
         })();
 
   // Runoff / gravel surface (left + right shoulders merged so walls never bridge over asphalt on steep curves)
-  const runoffLGeo = buildRibbonGeometry(
-    samples,
-    points,
-    (i) => {
-      const p = points[i];
-      const r = rights[i];
-      const inOff = Math.max(0, halfWidths[i] - 0.15);
-      return {
-        lx: leftWallPts[i].x,
-        lz: leftWallPts[i].z,
-        rx: p.x - r.x * inOff,
-        rz: p.z - r.z * inOff,
-        y: p.y,
-      };
-    },
-    isStreet ? 0.14 : 0.02,
-    1,
-    null,
-    true
-  );
-  const runoffRGeo = buildRibbonGeometry(
-    samples,
-    points,
-    (i) => {
-      const p = points[i];
-      const r = rights[i];
-      const inOff = Math.max(0, halfWidths[i] - 0.15);
-      return {
-        lx: p.x + r.x * inOff,
-        lz: p.z + r.z * inOff,
-        rx: rightWallPts[i].x,
-        rz: rightWallPts[i].z,
-        y: p.y,
-      };
-    },
-    isStreet ? 0.14 : 0.02,
-    1,
-    null,
-    true
-  );
-  const runoffGeo = mergeGeometries([runoffLGeo, runoffRGeo], false);
-  runoffLGeo.dispose();
-  runoffRGeo.dispose();
+  const runoffParts = [];
+  if (bankZones) {
+    runoffParts.push(
+      buildRibbonGeometry(
+        samples,
+        points,
+        (i) => {
+          const p = points[i];
+          const r = rights[i];
+          const s = i / samples;
+          const hw = halfWidths[i];
+          const inOff = Math.max(0, hw - 0.15);
+          const midOff = Math.min(clampedLeftBounds[i], hw + 3.65);
+          return {
+            lx: p.x - r.x * midOff,
+            lz: p.z - r.z * midOff,
+            rx: p.x - r.x * inOff,
+            rz: p.z - r.z * inOff,
+            yL: p.y + getBankOffsetY(s, -midOff),
+            yR: p.y + getBankOffsetY(s, -inOff),
+          };
+        },
+        isStreet ? 0.14 : 0.02,
+        1,
+        null,
+        true
+      ),
+      buildRibbonGeometry(
+        samples,
+        points,
+        (i) => {
+          const p = points[i];
+          const r = rights[i];
+          const s = i / samples;
+          const hw = halfWidths[i];
+          const midOff = Math.min(clampedLeftBounds[i], hw + 3.65);
+          return {
+            lx: leftWallPts[i].x,
+            lz: leftWallPts[i].z,
+            rx: p.x - r.x * midOff,
+            rz: p.z - r.z * midOff,
+            yL: leftWallPts[i].y,
+            yR: p.y + getBankOffsetY(s, -midOff),
+          };
+        },
+        isStreet ? 0.14 : 0.02,
+        1,
+        null,
+        true
+      ),
+      buildRibbonGeometry(
+        samples,
+        points,
+        (i) => {
+          const p = points[i];
+          const r = rights[i];
+          const s = i / samples;
+          const hw = halfWidths[i];
+          const inOff = Math.max(0, hw - 0.15);
+          const midOff = Math.min(clampedRightBounds[i], hw + 3.65);
+          return {
+            lx: p.x + r.x * inOff,
+            lz: p.z + r.z * inOff,
+            rx: p.x + r.x * midOff,
+            rz: p.z + r.z * midOff,
+            yL: p.y + getBankOffsetY(s, inOff),
+            yR: p.y + getBankOffsetY(s, midOff),
+          };
+        },
+        isStreet ? 0.14 : 0.02,
+        1,
+        null,
+        true
+      ),
+      buildRibbonGeometry(
+        samples,
+        points,
+        (i) => {
+          const p = points[i];
+          const r = rights[i];
+          const s = i / samples;
+          const hw = halfWidths[i];
+          const midOff = Math.min(clampedRightBounds[i], hw + 3.65);
+          return {
+            lx: p.x + r.x * midOff,
+            lz: p.z + r.z * midOff,
+            rx: rightWallPts[i].x,
+            rz: rightWallPts[i].z,
+            yL: p.y + getBankOffsetY(s, midOff),
+            yR: rightWallPts[i].y,
+          };
+        },
+        isStreet ? 0.14 : 0.02,
+        1,
+        null,
+        true
+      )
+    );
+  } else {
+    runoffParts.push(
+      buildRibbonGeometry(
+        samples,
+        points,
+        (i) => {
+          const p = points[i];
+          const r = rights[i];
+          const inOff = Math.max(0, halfWidths[i] - 0.15);
+          return {
+            lx: leftWallPts[i].x,
+            lz: leftWallPts[i].z,
+            rx: p.x - r.x * inOff,
+            rz: p.z - r.z * inOff,
+            y: p.y,
+          };
+        },
+        isStreet ? 0.14 : 0.02,
+        1,
+        null,
+        true
+      ),
+      buildRibbonGeometry(
+        samples,
+        points,
+        (i) => {
+          const p = points[i];
+          const r = rights[i];
+          const inOff = Math.max(0, halfWidths[i] - 0.15);
+          return {
+            lx: p.x + r.x * inOff,
+            lz: p.z + r.z * inOff,
+            rx: rightWallPts[i].x,
+            rz: rightWallPts[i].z,
+            y: p.y,
+          };
+        },
+        isStreet ? 0.14 : 0.02,
+        1,
+        null,
+        true
+      )
+    );
+  }
+  const runoffGeo = mergeGeometries(runoffParts, false);
+  for (let i = 0; i < runoffParts.length; i++) runoffParts[i].dispose();
   const runoffMat = isStreet
     ? new THREE.MeshStandardMaterial({ color: 0x353b45, roughness: 0.92, metalness: 0.02, side: THREE.DoubleSide })
     : assets.materials.gravel;
@@ -1149,9 +1318,19 @@ export function buildTrack(scene, assets, env, config) {
       (i) => {
         const p = points[i];
         const r = rights[i];
+        const s = i / samples;
         const hw = halfWidths[i];
+        const inOff = hw + 1.15;
         const outOff = Math.max(hw + 1.2, Math.min(hw + 3.6, (clampedLeftBounds ? clampedLeftBounds[i] : hw + 3.6) - 0.05));
-        return { lx: p.x - r.x * outOff, lz: p.z - r.z * outOff, rx: p.x - r.x * (hw + 1.15), rz: p.z - r.z * (hw + 1.15), y: p.y };
+        return {
+          lx: p.x - r.x * outOff,
+          lz: p.z - r.z * outOff,
+          rx: p.x - r.x * inOff,
+          rz: p.z - r.z * inOff,
+          y: p.y,
+          yL: p.y + getBankOffsetY(s, -outOff),
+          yR: p.y + getBankOffsetY(s, -inOff),
+        };
       },
       0.08,
       1,
@@ -1164,9 +1343,19 @@ export function buildTrack(scene, assets, env, config) {
       (i) => {
         const p = points[i];
         const r = rights[i];
+        const s = i / samples;
         const hw = halfWidths[i];
+        const inOff = hw + 1.15;
         const outOff = Math.max(hw + 1.2, Math.min(hw + 3.6, (clampedRightBounds ? clampedRightBounds[i] : hw + 3.6) - 0.05));
-        return { lx: p.x + r.x * (hw + 1.15), lz: p.z + r.z * (hw + 1.15), rx: p.x + r.x * outOff, rz: p.z + r.z * outOff, y: p.y };
+        return {
+          lx: p.x + r.x * inOff,
+          lz: p.z + r.z * inOff,
+          rx: p.x + r.x * outOff,
+          rz: p.z + r.z * outOff,
+          y: p.y,
+          yL: p.y + getBankOffsetY(s, inOff),
+          yR: p.y + getBankOffsetY(s, outOff),
+        };
       },
       0.08,
       1,
@@ -1190,8 +1379,17 @@ export function buildTrack(scene, assets, env, config) {
     (i) => {
       const p = points[i];
       const r = rights[i];
+      const s = i / samples;
       const hw = halfWidths[i];
-      return { lx: p.x - r.x * hw, lz: p.z - r.z * hw, rx: p.x + r.x * hw, rz: p.z + r.z * hw, y: p.y };
+      return {
+        lx: p.x - r.x * hw,
+        lz: p.z - r.z * hw,
+        rx: p.x + r.x * hw,
+        rz: p.z + r.z * hw,
+        y: p.y,
+        yL: p.y + getBankOffsetY(s, -hw),
+        yR: p.y + getBankOffsetY(s, hw),
+      };
     },
     0.15,
     1,
@@ -1264,7 +1462,16 @@ export function buildTrack(scene, assets, env, config) {
     const rPt = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
     getPointAtNorm(s, lat - 1.45, lPt);
     getPointAtNorm(s, lat + 1.45, rPt);
-    entrySamples.push({ lx: lPt.x, lz: lPt.z, rx: rPt.x, rz: rPt.z, y: lPt.y });
+    const inPitExp = isInPitRange(s);
+    entrySamples.push({
+      lx: lPt.x,
+      lz: lPt.z,
+      rx: rPt.x,
+      rz: rPt.z,
+      y: lPt.y,
+      yL: lPt.y + (inPitExp && Math.abs(lat - 1.45) >= hw ? 0 : getBankOffsetY(s, lat - 1.45)),
+      yR: rPt.y + (inPitExp && Math.abs(lat + 1.45) >= hw ? 0 : getBankOffsetY(s, lat + 1.45)),
+    });
   }
   const entryGeo = buildRibbonGeometry(entrySamples.length - 1, entrySamples, (i) => entrySamples[i], 0.1525, 12, null, false);
   const entryMesh = new THREE.Mesh(
@@ -1289,8 +1496,17 @@ export function buildTrack(scene, assets, env, config) {
     (i) => {
       const p = points[i];
       const r = rights[i];
+      const s = i / samples;
       const hw = halfWidths[i];
-      return { lx: p.x - r.x * (hw + 1.3), lz: p.z - r.z * (hw + 1.3), rx: p.x - r.x * (hw - 0.12), rz: p.z - r.z * (hw - 0.12), y: p.y };
+      return {
+        lx: p.x - r.x * (hw + 1.3),
+        lz: p.z - r.z * (hw + 1.3),
+        rx: p.x - r.x * (hw - 0.12),
+        rz: p.z - r.z * (hw - 0.12),
+        y: p.y,
+        yL: p.y + getBankOffsetY(s, -(hw + 1.3)),
+        yR: p.y + getBankOffsetY(s, -(hw - 0.12)),
+      };
     },
     0.195,
     1,
@@ -1303,8 +1519,17 @@ export function buildTrack(scene, assets, env, config) {
     (i) => {
       const p = points[i];
       const r = rights[i];
+      const s = i / samples;
       const hw = halfWidths[i];
-      return { lx: p.x + r.x * (hw - 0.12), lz: p.z + r.z * (hw - 0.12), rx: p.x + r.x * (hw + 1.3), rz: p.z + r.z * (hw + 1.3), y: p.y };
+      return {
+        lx: p.x + r.x * (hw - 0.12),
+        lz: p.z + r.z * (hw - 0.12),
+        rx: p.x + r.x * (hw + 1.3),
+        rz: p.z + r.z * (hw + 1.3),
+        y: p.y,
+        yL: p.y + getBankOffsetY(s, hw - 0.12),
+        yR: p.y + getBankOffsetY(s, hw + 1.3),
+      };
     },
     0.195,
     1,
@@ -1325,8 +1550,17 @@ export function buildTrack(scene, assets, env, config) {
     (i) => {
       const p = points[i];
       const r = rights[i];
+      const s = i / samples;
       const off = optOffsets[i];
-      return { lx: p.x + r.x * (off - 1.75), lz: p.z + r.z * (off - 1.75), rx: p.x + r.x * (off + 1.75), rz: p.z + r.z * (off + 1.75), y: p.y };
+      return {
+        lx: p.x + r.x * (off - 1.75),
+        lz: p.z + r.z * (off - 1.75),
+        rx: p.x + r.x * (off + 1.75),
+        rz: p.z + r.z * (off + 1.75),
+        y: p.y,
+        yL: p.y + getBankOffsetY(s, off - 1.75),
+        yR: p.y + getBankOffsetY(s, off + 1.75),
+      };
     },
     0.151,
     24,
@@ -1361,8 +1595,9 @@ export function buildTrack(scene, assets, env, config) {
       polygonOffsetUnits: -4,
     })
   );
-  startLineMesh.rotation.order = 'YXZ';
+  startLineMesh.rotation.order = 'YZX';
   startLineMesh.rotation.y = Math.atan2(-tangents[0].x, -tangents[0].z);
+  startLineMesh.rotation.z = bankAngles[0] || 0;
   startLineMesh.rotation.x = -Math.PI / 2;
   startLineMesh.position.set(points[0].x, points[0].y + 0.153, points[0].z);
   group.add(startLineMesh);
@@ -1398,8 +1633,9 @@ export function buildTrack(scene, assets, env, config) {
     const yaw = Math.atan2(-t.x, -t.z);
 
     const drsLine = new THREE.Mesh(new THREE.PlaneGeometry(halfWidths[idx] * 2, 2.0), drsLineMat);
-    drsLine.rotation.order = 'YXZ';
+    drsLine.rotation.order = 'YZX';
     drsLine.rotation.y = yaw;
+    drsLine.rotation.z = bankAngles[idx] || 0;
     drsLine.rotation.x = -Math.PI / 2;
     drsLine.position.set(p.x, p.y + 0.154, p.z);
     group.add(drsLine);
@@ -1409,8 +1645,9 @@ export function buildTrack(scene, assets, env, config) {
     const dp = points[dIdx];
     const dt = tangents[dIdx];
     const detLine = new THREE.Mesh(new THREE.PlaneGeometry(halfWidths[dIdx] * 2, 0.75), drsDetMat);
-    detLine.rotation.order = 'YXZ';
+    detLine.rotation.order = 'YZX';
     detLine.rotation.y = Math.atan2(-dt.x, -dt.z);
+    detLine.rotation.z = bankAngles[dIdx] || 0;
     detLine.rotation.x = -Math.PI / 2;
     detLine.position.set(dp.x, dp.y + 0.1538, dp.z);
     group.add(detLine);
@@ -1421,8 +1658,9 @@ export function buildTrack(scene, assets, env, config) {
       const lat = (side > 0 ? getRightWallBound(s) : getLeftWallBound(s)) + 0.65;
       const bx = p.x + r.x * side * lat;
       const bz = p.z + r.z * side * lat;
-      drsPostMats.push({ x: bx, y: p.y + 1.2, z: bz, yaw: 0 });
-      drsBoardMats.push({ x: bx, y: p.y + 2.35, z: bz, yaw });
+      const baseY = p.y + getBankOffsetY(s, side * lat);
+      drsPostMats.push({ x: bx, y: baseY + 1.2, z: bz, yaw: 0 });
+      drsBoardMats.push({ x: bx, y: baseY + 2.35, z: bz, yaw });
     }
   }
   if (drsPostMats.length > 0) {
@@ -1456,18 +1694,20 @@ export function buildTrack(scene, assets, env, config) {
   const rlIdx = [];
   for (let i = 0; i <= samples; i++) {
     const idx = i % samples;
+    const s = idx / samples;
     const p = points[idx];
     const r = rights[idx];
     const off = optOffsets[idx];
     const cx = p.x + r.x * off;
     const cz = p.z + r.z * off;
-    const cy = p.y + 0.152;
+    const cyL = p.y + getBankOffsetY(s, off - 0.34) + 0.152;
+    const cyR = p.y + getBankOffsetY(s, off + 0.34) + 0.152;
     const pBase = i * 6;
     rlPos[pBase] = cx - r.x * 0.34;
-    rlPos[pBase + 1] = cy;
+    rlPos[pBase + 1] = cyL;
     rlPos[pBase + 2] = cz - r.z * 0.34;
     rlPos[pBase + 3] = cx + r.x * 0.34;
-    rlPos[pBase + 4] = cy;
+    rlPos[pBase + 4] = cyR;
     rlPos[pBase + 5] = cz + r.z * 0.34;
 
     const uBase = i * 4;
@@ -1596,12 +1836,16 @@ export function buildTrack(scene, assets, env, config) {
     dailyTopo: config.dailyTopo || null,
     dailyStyle: config.dailyStyle || null,
     runoffZones: runoffZones || [],
+    bankZones: bankZones || [],
+    widthZones: widthZones || [],
+    brakingZones: Array.isArray(config.brakingZones) ? config.brakingZones : null,
     defaultTheme: config.defaultTheme || null,
     hasCustomPitSpline,
     samples,
     sampleSpacing,
     trackWidth,
     halfWidths,
+    bankAngles,
     runoffLeft,
     runoffRight,
     runoffWidth,
@@ -1639,6 +1883,8 @@ export function buildTrack(scene, assets, env, config) {
     drsZones,
     bounds: { minX, maxX, minZ, maxZ },
     getTrackHalfWidth,
+    getBankAngle,
+    getBankOffsetY,
     getDividerLat,
     getPitEntryWidth,
     isInPitRange,

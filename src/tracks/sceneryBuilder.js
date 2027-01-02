@@ -964,6 +964,17 @@ export function buildScenery(scene, track, assets, env) {
   const clampRadius = Math.max(46, cellSize * 1.45);
   const clampR2 = clampRadius * clampRadius;
   const terrainHeights = new Float32Array(posAttr.count);
+  const trackLowY = new Float32Array(n);
+  for (let k = 0; k < n; k++) {
+    const bank = track.bankAngles ? track.bankAngles[k] : 0;
+    if (bank !== 0) {
+      const s = k / n;
+      const maxB = Math.max(track.getLeftWallBound(s), track.getRightWallBound(s));
+      trackLowY[k] = track.points[k].y - Math.abs(maxB * Math.tan(bank));
+    } else {
+      trackLowY[k] = track.points[k].y;
+    }
+  }
 
   for (let i = 0; i < posAttr.count; i++) {
     const vx = posAttr.getX(i) + centerX;
@@ -976,15 +987,16 @@ export function buildScenery(scene, track, assets, env) {
     let minNearbyY = Infinity;
     for (let k = 0; k < n; k += step) {
       const p = track.points[k];
+      const lowY = trackLowY[k];
       const dx = vx - p.x;
       const dz = vz - p.z;
       const d2 = dx * dx + dz * dz;
       if (d2 < bestD2) {
         bestD2 = d2;
-        nearestY = p.y;
+        nearestY = lowY;
       }
-      if (d2 < clampR2 && p.y < minNearbyY) {
-        minNearbyY = p.y;
+      if (d2 < clampR2 && lowY < minNearbyY) {
+        minNearbyY = lowY;
       }
     }
     for (let k = 0; k < pitPts.length; k += pitStep) {
@@ -1032,7 +1044,7 @@ export function buildScenery(scene, track, assets, env) {
       }
     } else if (isInterlagos) {
       if (isInterlagosLakePoint(vx, vz)) {
-        vy = -3.0;
+        vy = -4.2;
         tmpCol.copy(colWaterBed);
       } else {
         const inSlopeZone = (vx < -160 && vz > 60) || (vx > 600 && vz < 340);
@@ -1343,13 +1355,14 @@ export function buildScenery(scene, track, assets, env) {
             if (isInterlagos && isInterlagosLakePoint(gx, gz)) continue;
             if (isDaily && dailyBiome === 'coastal' && gx > dailyCoastalSeaX - 28) continue;
             const terrY = sampleTerrainY(gx, gz);
-            if (isDaily && Math.abs(terrY - p.y) > 4.5) continue;
+            if ((isDaily || isInterlagos) && Math.abs(terrY - p.y) > 4.5) continue;
             const obb = makeObb(gx, gz, gsHalfD + 0.6, L * 0.5 + 0.6, faceYaw);
             if (obbOverlapsTrack(obb, track, gsTrackMargin)) continue;
             if (!isObbClearOfList(obb, placedBounds.grandstands, 3.0)) continue;
             if (obbIntersectsObb(obb, rcObbGs, 3.0)) continue;
             if (!isGrandstandBackClear(gx, gz, faceYaw, gsHalfD, L, track, 26)) continue;
-            const standY = isDaily ? terrY : p.y;
+            const standY = isDaily || isInterlagos ? terrY : p.y;
+            const standPlinth = isDaily ? 2.8 : isInterlagos ? 3.8 : 0;
             placed = {
               gx,
               gz,
@@ -1365,7 +1378,7 @@ export function buildScenery(scene, track, assets, env) {
                 L,
                 trackPtX: p.x,
                 trackPtZ: p.z,
-                baseY: isDaily ? standY - 2.8 : standY,
+                baseY: standY - standPlinth,
                 terrainY: terrY,
               },
             };
@@ -1422,7 +1435,7 @@ export function buildScenery(scene, track, assets, env) {
       gsMat4.compose(gsPos, gsQuat, gsScale);
 
       // 1. Stepped Concrete Body + 3 Yellow Stair Aisles + Rear Wall + Side Cheeks (merged 1 DC, baked vertex AO!)
-      const gsPlinth = isDaily ? 2.8 : 0;
+      const gsPlinth = isDaily ? 2.8 : isInterlagos ? 3.8 : 0;
       const baseGeo = new THREE.BoxGeometry(gsTotalD, gsBaseH + gsPlinth, L);
       baseGeo.translate(0, (gsBaseH - gsPlinth) * 0.5, 0);
       const basePainted = paintGeoVertexColor(baseGeo, 0x64748b, tmpCol);
@@ -2596,14 +2609,26 @@ export function buildScenery(scene, track, assets, env) {
     group.add(new THREE.Mesh(spBannerGeo, new THREE.MeshStandardMaterial({ map: spBannerTex, roughness: 0.42, metalness: 0.08 })));
   }
 
-  // Braking distance boards (150, 100, 50)
+  // Braking distance boards (150m, 100m, 50m) — reusable config.brakingZones + grounded InstancedMesh posts (<= 2 DCs)
   const brkMarkers = [
     { label: '150', meters: 150 },
     { label: '100', meters: 100 },
     { label: '50', meters: 50 },
   ];
-  const boardGeo = new THREE.BoxGeometry(1.8, 1.2, 0.16);
-  const brkZones = detectBrakingZones(track);
+  const boardGeo = new THREE.BoxGeometry(1.9, 1.25, 0.16);
+  const customBrkZones = Array.isArray(track.brakingZones) && track.brakingZones.length > 0 ? track.brakingZones : null;
+  const resolvedBrkZones = customBrkZones
+    ? customBrkZones.map((z) => ({
+        sNorm: ((Number(z.sNorm) % 1) + 1) % 1,
+        side: z.side === -1 ? -1 : 1,
+        custom: true,
+      }))
+    : detectBrakingZones(track).map((zIdx) => ({
+        zIdx,
+        sNorm: zIdx / n,
+        side: track.curvatures[zIdx] > 0 ? -1 : 1,
+        custom: false,
+      }));
   const pitCheckNorm = metersToNorm(45, track);
 
   const brkAtlas = document.createElement('canvas');
@@ -2611,6 +2636,7 @@ export function buildScenery(scene, track, assets, env) {
   brkAtlas.height = 112 * brkMarkers.length;
   const brkCtx = brkAtlas.getContext('2d');
   const brkParts = [];
+  const brkPosts = [];
   const brkMat4 = new THREE.Matrix4();
   const brkQuat = new THREE.Quaternion();
   const brkPos = new THREE.Vector3();
@@ -2633,36 +2659,94 @@ export function buildScenery(scene, track, assets, env) {
     const vStart = (brkMarkers.length - 1 - rowIdx) / brkMarkers.length;
     const vSpan = 1 / brkMarkers.length;
     const offSamples = metersToSamples(bm.meters, track);
-    brkZones.forEach((zIdx) => {
-      const idx = (zIdx - offSamples + n) % n;
-      const s = idx / n;
+    const offNorm = metersToNorm(bm.meters, track);
+    resolvedBrkZones.forEach((bzEntry) => {
+      const s = bzEntry.custom
+        ? (((bzEntry.sNorm - offNorm) % 1) + 1) % 1
+        : ((bzEntry.zIdx - offSamples + n) % n) / n;
+      const idx = Math.floor(s * n) % n;
       if (track.isInTunnel?.(s)) return;
       const p = track.points[idx];
       const r = track.rights[idx];
       const t = track.tangents[idx];
-      let side = track.curvatures[zIdx] > 0 ? -1 : 1;
-      const nearPit = track.isInPitRange(s) || track.isInPitRange((s + pitCheckNorm) % 1) || track.isInPitRange((s - pitCheckNorm + 1) % 1);
-      if (side === pitSide && nearPit) side = -pitSide;
+      let side = bzEntry.side;
+      if (!bzEntry.custom) {
+        const nearPit =
+          track.isInPitRange(s) ||
+          track.isInPitRange((s + pitCheckNorm) % 1) ||
+          track.isInPitRange((s - pitCheckNorm + 1) % 1);
+        if (side === pitSide && nearPit) side = -pitSide;
+      } else if (side === pitSide && track.isLeftWallCutAtIndex?.(idx)) {
+        side = -pitSide;
+      }
       const bound = side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s);
-      const lat = bound + 1.15;
+      const lat = bound + 1.35;
+      const bx = p.x + r.x * side * lat;
+      const bz = p.z + r.z * side * lat;
+      let hitsOtherSection = false;
+      for (let k = 0; k < n; k += 2) {
+        const pk = track.points[k];
+        const dxk = bx - pk.x;
+        const dzk = bz - pk.z;
+        if (dxk * dxk + dzk * dzk > 1600) continue;
+        const tk = track.tangents[k];
+        if (Math.abs(dxk * tk.x + dzk * tk.z) > track.sampleSpacing * 2.4) continue;
+        const rk = track.rights[k];
+        const latk = dxk * rk.x + dzk * rk.z;
+        const sk = k / n;
+        const bk = latk >= 0 ? track.getRightWallBound(sk) : track.getLeftWallBound(sk);
+        if (Math.abs(latk) < bk + 0.45) {
+          hitsOtherSection = true;
+          break;
+        }
+      }
+      if (hitsOtherSection) return;
+
+      const wallY = p.y + (track.getBankOffsetY?.(s, side * lat) || 0);
+      const terrY = sampleTerrainY(bx, bz);
+      const boardY = wallY + 2.25;
+      const botY = Math.min(terrY, wallY) - 1.8;
+      const yaw = Math.atan2(-t.x, -t.z);
+
       const g = boardGeo.clone();
       const uvAttr = g.attributes.uv;
       for (let u = 0; u < uvAttr.count; u++) {
         uvAttr.setY(u, vStart + uvAttr.getY(u) * vSpan);
       }
-      brkPos.set(p.x + r.x * side * lat, p.y + 2.25, p.z + r.z * side * lat);
-      brkQuat.setFromAxisAngle(brkYAxis, Math.atan2(-t.x, -t.z));
+      brkPos.set(bx, boardY, bz);
+      brkQuat.setFromAxisAngle(brkYAxis, yaw);
       brkMat4.compose(brkPos, brkQuat, brkScl);
       g.applyMatrix4(brkMat4);
       brkParts.push(g);
+      brkPosts.push({ bx, bz, topY: boardY, botY, yaw, terrY });
     });
   });
+  boardGeo.dispose();
   if (brkParts.length > 0) {
     const brkTex = new THREE.CanvasTexture(brkAtlas);
     brkTex.colorSpace = THREE.SRGBColorSpace;
     const mergedBrk = mergeGeometries(brkParts, false);
     brkParts.forEach((g) => g.dispose());
     group.add(new THREE.Mesh(mergedBrk, new THREE.MeshBasicMaterial({ map: brkTex })));
+
+    const brkPostInst = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.18, 1.0, 0.18),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.48, metalness: 0.65 }),
+      brkPosts.length
+    );
+    brkPostInst.frustumCulled = false;
+    for (let i = 0; i < brkPosts.length; i++) {
+      const bp = brkPosts[i];
+      const h = Math.max(1.5, bp.topY - bp.botY);
+      dummy.position.set(bp.bx, bp.botY + h * 0.5, bp.bz);
+      dummy.rotation.set(0, bp.yaw, 0);
+      dummy.scale.set(1, h, 1);
+      dummy.updateMatrix();
+      brkPostInst.setMatrixAt(i, dummy.matrix);
+    }
+    dummy.scale.set(1, 1, 1);
+    brkPostInst.instanceMatrix.needsUpdate = true;
+    group.add(brkPostInst);
   }
 
   // Start gantry & FIA 5 lights (steel truss + reflective glass + LED track board)
@@ -2779,10 +2863,14 @@ export function buildScenery(scene, track, assets, env) {
       while (s < 0) s += 1;
       const lat = i % 2 === 0 ? -2.4 : 2.4;
       track.getPointAtNorm(s, lat, tmpPt);
-      dummy.position.set(tmpPt.x, tmpPt.y + 0.155, tmpPt.z);
-      dummy.rotation.set(0, Math.atan2(-tmpPt.tx, -tmpPt.tz), 0);
+      const bankOff = track.getBankOffsetY?.(s, lat) || 0;
+      const bankAng = track.getBankAngle?.(s) || 0;
+      dummy.position.set(tmpPt.x, tmpPt.y + bankOff + 0.155, tmpPt.z);
+      dummy.rotation.order = 'YXZ';
+      dummy.rotation.set(0, Math.atan2(-tmpPt.tx, -tmpPt.tz), bankAng);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
+      dummy.rotation.order = 'XYZ';
       gridMesh.setMatrixAt(i, dummy.matrix);
     }
     gridMesh.instanceMatrix.needsUpdate = true;
@@ -2804,8 +2892,21 @@ export function buildScenery(scene, track, assets, env) {
         const t = track.tangents[i];
         const off = track.optOffsets[i] * 0.7;
         const yaw = Math.atan2(-t.x, -t.z);
-        rubberPts.push({ x: p.x + r.x * (off - 0.82), y: p.y + 0.152, z: p.z + r.z * (off - 0.82), yaw });
-        rubberPts.push({ x: p.x + r.x * (off + 0.82), y: p.y + 0.152, z: p.z + r.z * (off + 0.82), yaw });
+        const bank = track.bankAngles ? track.bankAngles[i] : 0;
+        rubberPts.push({
+          x: p.x + r.x * (off - 0.82),
+          y: p.y + (track.getBankOffsetY?.(s, off - 0.82) || 0) + 0.152,
+          z: p.z + r.z * (off - 0.82),
+          yaw,
+          bank,
+        });
+        rubberPts.push({
+          x: p.x + r.x * (off + 0.82),
+          y: p.y + (track.getBankOffsetY?.(s, off + 0.82) || 0) + 0.152,
+          z: p.z + r.z * (off + 0.82),
+          yaw,
+          bank,
+        });
       }
       if (curvHere > 0.0055 && i % 8 === 0) {
         const s = i / n;
@@ -2818,7 +2919,7 @@ export function buildScenery(scene, track, assets, env) {
             const bound = (side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + 0.55;
             tecProPts.push({
               x: p.x + r.x * side * bound,
-              y: p.y + 0.6,
+              y: p.y + (track.getBankOffsetY?.(s, side * bound) || 0) + 0.6,
               z: p.z + r.z * side * bound,
               yaw: Math.atan2(-t.x, -t.z),
               red: (tecProPts.length % 2) === 0,
@@ -2836,13 +2937,15 @@ export function buildScenery(scene, track, assets, env) {
         rubberPts.length
       );
       rubberMesh.frustumCulled = false;
+      dummy.rotation.order = 'YXZ';
       rubberPts.forEach((rp, idx) => {
         dummy.position.set(rp.x, rp.y, rp.z);
-        dummy.rotation.set(0, rp.yaw, 0);
+        dummy.rotation.set(0, rp.yaw, rp.bank || 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         rubberMesh.setMatrixAt(idx, dummy.matrix);
       });
+      dummy.rotation.order = 'XYZ';
       rubberMesh.instanceMatrix.needsUpdate = true;
       group.add(rubberMesh);
     }
@@ -2872,7 +2975,7 @@ export function buildScenery(scene, track, assets, env) {
   const rcTower = new THREE.Group();
   const rcTmpCol = new THREE.Color();
   const rcSolidParts = [];
-  const rcPlinth = isDaily ? 1.5 : 0;
+  const rcPlinth = isDaily ? 1.5 : isInterlagos ? 2.5 : 0;
   const rcPodiumGeo = new THREE.BoxGeometry(10.6, 5.2 + rcPlinth, 10.6);
   rcPodiumGeo.translate(0, (5.2 - rcPlinth) * 0.5, 0);
   rcSolidParts.push(paintGeoVertexColor(rcPodiumGeo, 0x1e2532, rcTmpCol));
@@ -2957,7 +3060,7 @@ export function buildScenery(scene, track, assets, env) {
 
   // Merge main garage shell + 3D concrete bay pilasters + cantilevered pit overhang canopy + parapet
   const gStructParts = [];
-  const gPlinth = isDaily ? 1.5 : 0;
+  const gPlinth = isDaily ? 1.5 : isInterlagos ? 2.5 : 0;
   const gCore = new THREE.BoxGeometry(garageW, garageH + gPlinth, garageL);
   if (gPlinth > 0) gCore.translate(0, -gPlinth * 0.5, 0);
   gStructParts.push(paintGeoVertexColor(gCore, 0x222938, rcTmpCol));
@@ -3272,11 +3375,17 @@ export function buildScenery(scene, track, assets, env) {
     const p = track.points[idx];
     const r = track.rights[idx];
     const t = track.tangents[idx];
-    const lat = pitSide * (track.getTrackHalfWidth(s) - 1.9 + Math.max(0, i - 3) * 1.1);
-    dummy.position.set(p.x + r.x * lat, p.y + 0.1535, p.z + r.z * lat);
-    dummy.rotation.set(0, Math.atan2(-t.x, -t.z) - pitSide * 0.14, 0);
+    const hw = track.getTrackHalfWidth(s);
+    const lat = pitSide * (hw - 1.9 + Math.max(0, i - 3) * 1.1);
+    const inPitExp = track.isInPitRange(s) && Math.abs(lat) >= hw;
+    const bankOff = inPitExp ? 0 : track.getBankOffsetY?.(s, lat) || 0;
+    const bankAng = inPitExp ? 0 : track.getBankAngle?.(s) || 0;
+    dummy.position.set(p.x + r.x * lat, p.y + bankOff + 0.1535, p.z + r.z * lat);
+    dummy.rotation.order = 'YXZ';
+    dummy.rotation.set(0, Math.atan2(-t.x, -t.z) - pitSide * 0.14, bankAng);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
+    dummy.rotation.order = 'XYZ';
     pitArrowInst.setMatrixAt(i, dummy.matrix);
   }
   pitArrowInst.instanceMatrix.needsUpdate = true;
@@ -4307,7 +4416,7 @@ export function buildScenery(scene, track, assets, env) {
     const bound = (side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + 0.55;
     flagPanels.push({
       x: p.x + r.x * side * bound,
-      y: p.y + 2.3,
+      y: p.y + (track.getBankOffsetY?.(s, side * bound) || 0) + 2.3,
       z: p.z + r.z * side * bound,
       yaw: Math.atan2(-t.x, -t.z),
       sector: Math.min(2, Math.floor(s * 3)),
@@ -4365,7 +4474,11 @@ export function buildScenery(scene, track, assets, env) {
       const p = track.points[i];
       const r = track.rights[i];
       const bound = (side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + 0.65;
-      tireStacks.push({ x: p.x + r.x * side * bound, y: p.y + 0.55, z: p.z + r.z * side * bound });
+      tireStacks.push({
+        x: p.x + r.x * side * bound,
+        y: p.y + (track.getBankOffsetY?.(s, side * bound) || 0) + 0.55,
+        z: p.z + r.z * side * bound,
+      });
     }
   }
   if (tireStacks.length > 0) {
@@ -4410,7 +4523,12 @@ export function buildScenery(scene, track, assets, env) {
     const t = track.tangents[i];
     const side = (i / 22) % 2 === 0 ? 1 : -1;
     const bound = (side > 0 ? track.getRightWallBound(s) : track.getLeftWallBound(s)) + 0.55;
-    spBoards.push({ x: p.x + r.x * side * bound, y: p.y + 1.55, z: p.z + r.z * side * bound, yaw: Math.atan2(-t.x, -t.z) });
+    spBoards.push({
+      x: p.x + r.x * side * bound,
+      y: p.y + (track.getBankOffsetY?.(s, side * bound) || 0) + 1.55,
+      z: p.z + r.z * side * bound,
+      yaw: Math.atan2(-t.x, -t.z),
+    });
   }
   if (spBoards.length > 0) {
     const spTex = createSponsorBoardTexture();

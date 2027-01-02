@@ -20,16 +20,21 @@ const VALID_TRACKS = new Set(Object.keys(TRACKS));
 const VALID_TEAMS = new Set(TEAMS.map((t) => t.id));
 const DAILY_SCOPED_RE = /^daily:[A-Za-z0-9_-]{1,24}$/;
 const MAX_DAILY_ENTRIES = 7;
+export const INTERLAGOS_STORAGE_KEY = 'interlagos:v17.5';
+export const INTERLAGOS_GEO_VER = 'v17.5';
 
 function isDailyScopedKey(k) {
   return typeof k === 'string' && DAILY_SCOPED_RE.test(k);
 }
 
 function isValidRecordKey(k) {
-  return (VALID_TRACKS.has(k) && k !== 'daily') || isDailyScopedKey(k);
+  if (k === INTERLAGOS_STORAGE_KEY) return true;
+  if (k === 'interlagos' || k === 'daily') return false;
+  return VALID_TRACKS.has(k) || isDailyScopedKey(k);
 }
 
-function resolveTrackStorageKey(trackId) {
+export function resolveTrackStorageKey(trackId) {
+  if (trackId === 'interlagos' || trackId === INTERLAGOS_STORAGE_KEY) return INTERLAGOS_STORAGE_KEY;
   if (isDailyScopedKey(trackId)) return trackId;
   if (trackId === 'daily') {
     const seed =
@@ -366,7 +371,12 @@ export function createSaveStore() {
   }
 
   function recordLap(trackId, lapSec, sectorTimes = null, splitsFloat32 = null, teamId = null) {
-    if ((!VALID_TRACKS.has(trackId) && !isDailyScopedKey(trackId)) || !Number.isFinite(lapSec) || lapSec <= 12 || lapSec >= 3600) {
+    if (
+      (!VALID_TRACKS.has(trackId) && !isDailyScopedKey(trackId) && trackId !== INTERLAGOS_STORAGE_KEY) ||
+      !Number.isFinite(lapSec) ||
+      lapSec <= 12 ||
+      lapSec >= 3600
+    ) {
       return { updated: false, isNewPb: false, newSectors: [false, false, false] };
     }
     const key = resolveTrackStorageKey(trackId);
@@ -493,7 +503,7 @@ export function createSaveStore() {
 
   function saveTrackGhost(trackId, ghostData) {
     if (
-      (!VALID_TRACKS.has(trackId) && !isDailyScopedKey(trackId)) ||
+      (!VALID_TRACKS.has(trackId) && !isDailyScopedKey(trackId) && trackId !== INTERLAGOS_STORAGE_KEY) ||
       !ghostData ||
       !Array.isArray(ghostData.samples) ||
       ghostData.samples.length < 10
@@ -504,6 +514,7 @@ export function createSaveStore() {
     const map = loadGhosts();
     map[key] = {
       ...ghostData,
+      geoVer: key === INTERLAGOS_STORAGE_KEY ? INTERLAGOS_GEO_VER : ghostData.geoVer || null,
       dailySeed:
         trackId === 'daily'
           ? TRACKS.daily?.dailySeed || ghostData.dailySeed || null
@@ -521,7 +532,7 @@ export function createSaveStore() {
   }
 
   function clearTrackRecordAndGhost(trackId) {
-    if (!VALID_TRACKS.has(trackId) && !isDailyScopedKey(trackId)) return false;
+    if (!VALID_TRACKS.has(trackId) && !isDailyScopedKey(trackId) && trackId !== INTERLAGOS_STORAGE_KEY) return false;
     const key = resolveTrackStorageKey(trackId);
     delete state.records[key];
     save();

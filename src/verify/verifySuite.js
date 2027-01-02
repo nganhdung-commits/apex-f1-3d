@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { TEAMS, TRACKS, getTeamById, setDailyTrackSeed } from '../config/constants.js';
+import { CAR_SPEC, TEAMS, TRACKS, getTeamById, setDailyTrackSeed } from '../config/constants.js';
+import { createSaveStore } from '../state/saveStore.js';
 
 export function installVerifySuite({
   scene,
@@ -205,7 +206,7 @@ export function installVerifySuite({
       const track = getTrack();
       const m = raceMgr.getLocalCar();
       return {
-        version: `v${typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '17.4.0'}`,
+        version: `v${typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '17.5.0'}`,
         trackId: track.id,
         trackName: track.name,
         trackType: track.type,
@@ -1652,13 +1653,15 @@ export function installVerifySuite({
       let terrainPokes = 0;
       const rayStep = Math.max(1, Math.floor(n / 260));
       for (let i = 0; i < n; i += rayStep) {
+        const s = i / n;
         const p = track.points[i];
         const r = track.rights[i];
         const hw = track.halfWidths[i];
         for (const lat of [-(hw - 0.5), 0, hw - 0.5]) {
           const wx = p.x + r.x * lat;
           const wz = p.z + r.z * lat;
-          const roadY = p.y + 0.14;
+          const bankOff = track.getBankOffsetY ? track.getBankOffsetY(s, lat) : 0;
+          const roadY = p.y + bankOff + 0.14;
           const biY = scenery.sampleTerrainY ? scenery.sampleTerrainY(wx, wz) : -999;
           let triY = biY;
           if (tMesh) {
@@ -1843,6 +1846,279 @@ export function installVerifySuite({
         } catch {}
         saveStore.load();
         setDailyTrackSeed(origDailySeed);
+        switchTrack(origTrackId);
+      }
+    },
+    focusDroneAtSNorm: (sNorm = 0.078, opts = {}) => {
+      const track = getTrack();
+      const scenery = getScenery();
+      const pt = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
+      track.getPointAtNorm(sNorm, opts.lateral || 0, pt);
+      const bankOff = track.getBankOffsetY ? track.getBankOffsetY(sNorm, opts.lateral || 0) : 0;
+      const heading = Math.atan2(-pt.tx, -pt.tz);
+      raceState.paused = true;
+      menuUi.hideOverlays();
+      const hudEl = document.getElementById('hud');
+      if (hudEl && opts.hideHud) hudEl.style.display = 'none';
+      camRig.exitDrone();
+      camRig.enterDrone(
+        {
+          renderX: pt.x,
+          renderY: pt.y + bankOff + (opts.targetYOffset ?? 0.5),
+          renderZ: pt.z,
+          renderHeading: heading + (opts.yawOffset || 0),
+        },
+        scenery.sampleTerrainY
+      );
+      if (typeof opts.pitch === 'number') {
+        camRig.orbitDrone(0, opts.pitch - 0.56);
+      }
+      if (typeof opts.dist === 'number') {
+        camRig.zoomDrone(opts.dist / 52);
+      }
+      for (let i = 0; i < 48; i++) {
+        camRig.updateDrone(0.05, 0, 0, 0, false);
+      }
+      renderer.render(scene, camRig.camera);
+      return {
+        x: Number(camRig.camera.position.x.toFixed(1)),
+        y: Number(camRig.camera.position.y.toFixed(1)),
+        z: Number(camRig.camera.position.z.toFixed(1)),
+        targetX: Number(pt.x.toFixed(1)),
+        targetY: Number((pt.y + bankOff).toFixed(1)),
+        targetZ: Number(pt.z.toFixed(1)),
+      };
+    },
+    auditInterlagos1to1: () => {
+      const origTrackId = getTrack().id;
+      const origSaveRaw = typeof localStorage !== 'undefined' ? localStorage.getItem('apex_f1_save_v1') : null;
+      const origGhostRaw = typeof localStorage !== 'undefined' ? localStorage.getItem('apex_f1_ghosts_v1') : null;
+
+      try {
+        const trackOrder = Object.keys(TRACKS);
+        const trackOrderOk =
+          JSON.stringify(trackOrder) ===
+          JSON.stringify(['apex_gp', 'hanoi', 'monaco', 'interlagos', 'riviera', 'daily']);
+
+        switchTrack('interlagos');
+        const tr = getTrack();
+        const n = tr.samples;
+        let minY = Infinity;
+        let maxY = -Infinity;
+        let maxGrade = 0;
+        let t1MinR = Infinity;
+        let globalMinR = Infinity;
+        for (let i = 0; i < n; i++) {
+          const p = tr.points[i];
+          const pPrev = tr.points[(i - 1 + n) % n];
+          const pNext = tr.points[(i + 1) % n];
+          if (p.y < minY) minY = p.y;
+          if (p.y > maxY) maxY = p.y;
+          const g = Math.abs(pNext.y - pPrev.y) / (2 * tr.sampleSpacing);
+          if (g > maxGrade) maxGrade = g;
+          const k = tr.curvatures[i];
+          const R = Math.abs(k) > 1e-6 ? 1 / Math.abs(k) : 9999;
+          if (R < globalMinR) globalMinR = R;
+          const s = i / n;
+          if (s >= 0.06 && s <= 0.088 && k < 0 && R < t1MinR) t1MinR = R;
+        }
+        const elevSpan = maxY - minY;
+        const maxGradePct = maxGrade * 100;
+
+        const bankDegAt = (s) => Number(((tr.getBankAngle(s) * 180) / Math.PI).toFixed(2));
+        const widthAt = (s) => Number((tr.getTrackHalfWidth(s) * 2).toFixed(2));
+        const banks = {
+          t1: bankDegAt(0.076),
+          t2: bankDegAt(0.097),
+          t3: bankDegAt(0.144),
+          t4: bankDegAt(0.322),
+          t6: bankDegAt(0.495),
+          t10: bankDegAt(0.688),
+          t13: bankDegAt(0.805),
+          pit: bankDegAt(0.990),
+        };
+        const widths = {
+          sennaS: widthAt(0.085),
+          t4: widthAt(0.322),
+          infield: widthAt(0.600),
+        };
+
+        let hasGravelTraps = false;
+        let hasReservoirs = false;
+        scene.traverse((o) => {
+          if (o.name === 'interlagos_gravel_traps') hasGravelTraps = true;
+          if (o.name === 'interlagos_reservoirs') hasReservoirs = true;
+        });
+
+        // 4-wheel contact planar check on 5.5° banked Subida dos Boxes (s = 0.805) for local & AI car
+        const testPt = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
+        tr.getPointAtNorm(0.805, 1.5, testPt);
+        const testProj = {};
+        tr.projectToTrack(testPt.x, testPt.z, -1, testProj);
+        const checkCarWheels = (car) => {
+          const saved = { x: car.x, y: car.y, z: car.z, h: car.heading, rb: car.roadBank, rs: car.roadSlope, p: car.pitch, r: car.roll };
+          car.x = testPt.x;
+          car.z = testPt.z;
+          car.y = testProj.surfaceY;
+          car.renderX = car.x;
+          car.renderY = car.y;
+          car.renderZ = car.z;
+          car.heading = Math.atan2(-testPt.tx, -testPt.tz);
+          car.renderHeading = car.heading;
+          car.roadSlope = testProj.slope;
+          car.roadBank = testProj.bankAngle;
+          car.pitch = 0;
+          car.roll = 0;
+          car.suspensionBump = 0;
+          car.updateVisuals?.(0, 5000, cars, false);
+          car.visualRig?.root?.updateMatrixWorld(true);
+          const rig = car.visualRig;
+          let maxErr = 0;
+          if (rig?.chassisPitchGroup) {
+            const fz = CAR_SPEC.frontAxleZ;
+            const rz = CAR_SPEC.rearAxleZ;
+            const hw = CAR_SPEC.halfTrackWidth;
+            const corners = [
+              new THREE.Vector3(-hw, 0, -fz),
+              new THREE.Vector3(hw, 0, -fz),
+              new THREE.Vector3(-hw, 0, rz),
+              new THREE.Vector3(hw, 0, rz),
+            ];
+            const wp = {};
+            for (const cPt of corners) {
+              cPt.applyMatrix4(rig.chassisPitchGroup.matrixWorld);
+              tr.projectToTrack(cPt.x, cPt.z, testProj.idx, wp);
+              const err = Math.abs(cPt.y - wp.surfaceY);
+              if (err > maxErr) maxErr = err;
+            }
+          }
+          car.x = saved.x; car.y = saved.y; car.z = saved.z;
+          car.renderX = saved.x; car.renderY = saved.y; car.renderZ = saved.z;
+          car.heading = saved.h; car.renderHeading = saved.h;
+          car.roadBank = saved.rb; car.roadSlope = saved.rs;
+          car.pitch = saved.p; car.roll = saved.r;
+          car.updateVisuals?.(0, 5016, cars, false);
+          return Number(maxErr.toFixed(4));
+        };
+        const localWheelErrM = checkCarWheels(raceMgr.getLocalCar());
+        const aiCar = cars.find((c) => c.controllerType === 'ai') || cars[1];
+        const aiWheelErrM = aiCar ? checkCarWheels(aiCar) : 0;
+
+        // Ghost isolation check: pre-v17.5 'interlagos' ignored, 'apex_gp'/'hanoi'/'monaco'/'riviera'/'daily:*' preserved, new 'interlagos:v17.5' saved
+        const dummySamples = Array.from({ length: 16 }, (_, i) => [i * 500, 0, 0, 0, 0, Math.round((i / 15) * 1000), 0]);
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(
+            'apex_f1_save_v1',
+            JSON.stringify({
+              schemaVersion: 1,
+              records: {
+                apex_gp: { bestLapSec: 75.111, bestSectors: [25, 25, 25.111], teamId: 'apex' },
+                hanoi: { bestLapSec: 88.222, bestSectors: [29, 29, 30.222], teamId: 'apex' },
+                monaco: { bestLapSec: 72.333, bestSectors: [24, 24, 24.333], teamId: 'apex' },
+                riviera: { bestLapSec: 69.444, bestSectors: [23, 23, 23.444], teamId: 'apex' },
+                'daily:2026-12-31': { bestLapSec: 79.555, bestSectors: [26, 26, 27.555], teamId: 'apex' },
+                interlagos: { bestLapSec: 64.999, bestSectors: [21, 21, 22.999], teamId: 'apex' },
+              },
+            })
+          );
+          localStorage.setItem(
+            'apex_f1_ghosts_v1',
+            JSON.stringify({
+              apex_gp: { trackId: 'apex_gp', lapSec: 75.111, samples: dummySamples },
+              interlagos: { trackId: 'interlagos', lapSec: 64.999, samples: dummySamples },
+            })
+          );
+        }
+        const tempStore = createSaveStore();
+        const legacyInterlagosFiltered =
+          tempStore.getTrackRecord('interlagos') === null &&
+          tempStore.getTrackGhost('interlagos') === null;
+        const otherTracksPreserved =
+          tempStore.getTrackRecord('apex_gp')?.bestLapSec === 75.111 &&
+          tempStore.getTrackGhost('apex_gp')?.lapSec === 75.111 &&
+          tempStore.getTrackRecord('hanoi')?.bestLapSec === 88.222 &&
+          tempStore.getTrackRecord('monaco')?.bestLapSec === 72.333 &&
+          tempStore.getTrackRecord('riviera')?.bestLapSec === 69.444 &&
+          tempStore.getState().records['daily:2026-12-31']?.bestLapSec === 79.555;
+        tempStore.recordLap('interlagos', 71.456, [23.5, 24.1, 23.856], null, 'apex');
+        tempStore.saveTrackGhost('interlagos', {
+          trackId: 'interlagos',
+          lapSec: 71.456,
+          samples: dummySamples,
+        });
+        const newV175Persisted =
+          tempStore.getTrackRecord('interlagos')?.bestLapSec === 71.456 &&
+          tempStore.getState().records['interlagos:v17.5']?.bestLapSec === 71.456 &&
+          tempStore.getTrackGhost('interlagos')?.geoVer === 'v17.5';
+
+        const lengthM = Number(tr.totalLength.toFixed(2));
+        const t1R = Number(t1MinR.toFixed(2));
+        const minR = Number(globalMinR.toFixed(2));
+        const spanM = Number(elevSpan.toFixed(2));
+        const gradePct = Number(maxGradePct.toFixed(2));
+
+        const passed =
+          trackOrderOk &&
+          Math.abs(lengthM - 4309) <= 15 &&
+          t1R >= 22 &&
+          t1R <= 26.5 &&
+          minR >= 15 &&
+          spanM >= 30 &&
+          spanM <= 36 &&
+          gradePct <= 8.5 &&
+          banks.t1 > 3.8 &&
+          banks.t2 < -2.8 &&
+          banks.t3 > 4.2 &&
+          banks.t4 > 3.2 &&
+          banks.t6 < -4.2 &&
+          banks.t10 > 3.8 &&
+          banks.t13 > 4.8 &&
+          Math.abs(banks.pit) < 0.05 &&
+          Math.abs(widths.sennaS - 16.0) <= 0.15 &&
+          Math.abs(widths.t4 - 15.5) <= 0.15 &&
+          widths.infield >= 13.0 &&
+          widths.infield <= 13.6 &&
+          hasGravelTraps &&
+          hasReservoirs &&
+          Array.isArray(tr.brakingZones) &&
+          tr.brakingZones.length === 4 &&
+          localWheelErrM <= 0.02 &&
+          aiWheelErrM <= 0.02 &&
+          legacyInterlagosFiltered &&
+          otherTracksPreserved &&
+          newV175Persisted;
+
+        return {
+          trackOrderOk,
+          lengthM,
+          t1SennaSR: t1R,
+          globalMinR: minR,
+          minY: Number(minY.toFixed(2)),
+          maxY: Number(maxY.toFixed(2)),
+          elevSpanM: spanM,
+          maxGradePct: gradePct,
+          banks,
+          widths,
+          hasGravelTraps,
+          hasReservoirs,
+          brakingZonesCount: tr.brakingZones?.length || 0,
+          localWheelErrM,
+          aiWheelErrM,
+          legacyInterlagosFiltered,
+          otherTracksPreserved,
+          newV175Persisted,
+          passed,
+        };
+      } finally {
+        try {
+          if (typeof localStorage !== 'undefined') {
+            if (origSaveRaw === null) localStorage.removeItem('apex_f1_save_v1');
+            else localStorage.setItem('apex_f1_save_v1', origSaveRaw);
+            if (origGhostRaw === null) localStorage.removeItem('apex_f1_ghosts_v1');
+            else localStorage.setItem('apex_f1_ghosts_v1', origGhostRaw);
+          }
+        } catch {}
+        saveStore.load();
         switchTrack(origTrackId);
       }
     },

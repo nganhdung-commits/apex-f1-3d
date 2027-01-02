@@ -19,17 +19,32 @@ export function wrapAngle(a) {
 function computeWheelSurfacePlane(car, track, centerProj, fwdX, fwdZ, rightX, rightZ, isLocal) {
   const baseY = Number.isFinite(centerProj.surfaceY) ? centerProj.surfaceY : centerProj.center ? centerProj.center.y + 0.16 : 0.16;
   if (!isLocal) {
+    const tSlope = Number.isFinite(centerProj.slope) ? Math.tan(centerProj.slope) : 0;
+    const tBank = Number.isFinite(centerProj.bankAngle) ? Math.tan(centerProj.bankAngle) : 0;
+    const tx = centerProj.tx || 0;
+    const tz = centerProj.tz ?? -1;
+    const rx = centerProj.rx ?? 1;
+    const rz = centerProj.rz || 0;
+    const dYdFwd = (fwdX * tx + fwdZ * tz) * tSlope + (fwdX * rx + fwdZ * rz) * tBank;
+    const dYdRight = (rightX * tx + rightZ * tz) * tSlope + (rightX * rx + rightZ * rz) * tBank;
+    const fz = CAR_SPEC.frontAxleZ;
+    const raz = CAR_SPEC.rearAxleZ;
+    const hw = CAR_SPEC.halfTrackWidth;
+    const flY = baseY + fz * dYdFwd - hw * dYdRight;
+    const frY = baseY + fz * dYdFwd + hw * dYdRight;
+    const rlY = baseY - raz * dYdFwd - hw * dYdRight;
+    const rrY = baseY - raz * dYdFwd + hw * dYdRight;
     if (car.wheelSurfaceY) {
-      car.wheelSurfaceY[0] = baseY;
-      car.wheelSurfaceY[1] = baseY;
-      car.wheelSurfaceY[2] = baseY;
-      car.wheelSurfaceY[3] = baseY;
+      car.wheelSurfaceY[0] = flY;
+      car.wheelSurfaceY[1] = frY;
+      car.wheelSurfaceY[2] = rlY;
+      car.wheelSurfaceY[3] = rrY;
     } else {
-      car.wheelSurfaceY = [baseY, baseY, baseY, baseY];
+      car.wheelSurfaceY = [flY, frY, rlY, rrY];
     }
     surfOut.surfaceY = baseY;
-    surfOut.roadSlope = Number.isFinite(centerProj.slope) ? centerProj.slope : 0;
-    surfOut.roadBank = 0;
+    surfOut.roadSlope = Math.atan(dYdFwd);
+    surfOut.roadBank = Math.atan(dYdRight);
     return surfOut;
   }
 
@@ -62,9 +77,9 @@ function computeWheelSurfacePlane(car, track, centerProj, fwdX, fwdZ, rightX, ri
   const rightY = 0.5 * (frY + rrY);
   const avgY = 0.25 * (flY + frY + rlY + rrY);
 
-  surfOut.surfaceY = Math.max(baseY, avgY);
+  surfOut.surfaceY = Math.max(baseY - 0.01, avgY);
   surfOut.roadSlope = Math.atan2(frontY - rearY, CAR_SPEC.wheelbase);
-  surfOut.roadBank = Math.atan2(leftY - rightY, hw * 2);
+  surfOut.roadBank = Math.atan2(rightY - leftY, hw * 2);
   return surfOut;
 }
 

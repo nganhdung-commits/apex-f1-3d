@@ -315,7 +315,7 @@ export function createRaceManager(initialTrack, audio, initialLightMats, onBanne
       car.prevHeading = car.heading;
       car.renderHeading = car.heading;
       car.roadSlope = Number.isFinite(tmpProj.slope) ? tmpProj.slope : 0;
-      car.roadBank = 0;
+      car.roadBank = Number.isFinite(tmpProj.bankAngle) ? tmpProj.bankAngle : 0;
       car.wheelSurfaceY = [sy, sy, sy, sy];
       car.vx = 0;
       car.vz = 0;

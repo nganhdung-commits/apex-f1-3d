@@ -563,7 +563,9 @@ export function createMenuUi(settings, callbacks) {
           const rec =
             tid === 'daily'
               ? allRecords[`daily:${TRACKS.daily?.dailySeed || ''}`] || allRecords.daily
-              : allRecords[tid];
+              : tid === 'interlagos'
+                ? allRecords['interlagos:v17.5']
+                : allRecords[tid];
           const pbStr = rec?.bestLapSec > 0 ? formatLapTime(rec.bestLapSec) : '--:--.---';
           const tTeam = rec?.teamId ? getTeamById(rec.teamId) : null;
           return (
@@ -598,7 +600,7 @@ export function createMenuUi(settings, callbacks) {
       assetStatusEl.textContent = `Assets Loaded: ${loaded.join(', ')}`;
       assetStatusEl.style.color = '#00e676';
     } else {
-      const appVer = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '17.4.0';
+      const appVer = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '17.5.0';
       assetStatusEl.textContent = `Assets: Procedural PBR Ready (v${appVer})`;
     }
   }
